@@ -1,0 +1,12 @@
+{
+  "title": "LETTERS FROM A WORLD WITHOUT US",
+  "stack": "aframe",
+  "description": "Two systems that never address each other — MASS, which perceives matter, and PATH, which perceives connectivity — talk only by changing one shared computational world; their language is Tracery. Walk the gold sky-walks between generated megastructures in a flat view on any screen or in VR on Quest 3, read the event log with real causes, step the world cycle by cycle.",
+  "description_ru": "Две системы, не обращающиеся друг к другу, — MASS, воспринимающая материю, и PATH, воспринимающая связность, — говорят только тем, что меняют один общий вычислительный мир; их язык — Tracery. Пройдите по золотым настилам между сгенерированными мегаструктурами в плоском виде на любом экране или в VR на Quest 3, читайте журнал событий с настоящими причинами, прокручивайте мир по циклам.",
+  "tags": [
+    "WebXR",
+    "A-Frame",
+    "Tracery",
+    "Quest 3"
+  ]
+}

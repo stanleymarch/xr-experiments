@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1, viewport-fit=cover" name="viewport"/>
+<meta content="#0b0e12" name="theme-color"/>
+<meta content="Письма из пространства — художественно-исследовательский WebXR-опыт: две системы меняют общее пространство, и только так говорят друг с другом." name="description"/>
+<title>Письма из пространства — мир, посредством которого они говорят</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Geologica:wght@300;400;500;600;700&amp;family=Unbounded:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="style.css" rel="stylesheet"/>
+<!-- A-Frame 1.8.0 с CDN (THREE r184 внутри): трекинг, стерео и рендер. В head, до сцены, как требует A-Frame. -->
+<script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+<!--
+  ПИСЬМА ИЗ ПРОСТРАНСТВА · LETTERS FROM A WORLD WITHOUT US — практическая работа № 2.
+  Разметка экранной части. Опыт без сборки: эта разметка, style.css и ES-модули в src/.
+  Порядок: пролог (#intro) → живой вид (#live-ui) → окно «как это устроено» (#rules-modal).
+  Мир рисуется в a-scene (src/render), в шлеме DOM не виден — там интерфейс рисует src/view/xr-shell.js.
+-->
+</head>
+<body>
+<!-- ── Экранный опыт ── -->
+<main class="experience" id="experience">
+<!-- Сцена (создаётся в src/app.js первым кадром): мир уже живёт, пока читается пролог. -->
+<div aria-label="Пространство двух систем" class="stage" id="stage"></div>
+<div aria-hidden="true" class="vignette"></div>
+<div aria-hidden="true" class="noise-overlay"></div>
+<!-- ── Шапка ── -->
+<header class="masthead">
+<div class="brand-lockup"><span aria-hidden="true" class="brand-mark"><i></i><i></i></span><div class="brand-text"><b>LETTERS <span>//</span> SPACE</b><small data-i18n="brandSmall">АДРЕСАТ НЕ ОПРЕДЕЛЁН</small></div></div>
+<div class="masthead-right"><div aria-label="Язык" class="lang-switch" role="group"><button aria-label="Русский" aria-pressed="true" class="lang-button" data-lang="ru" type="button">RU</button><button aria-label="English" aria-pressed="false" class="lang-button" data-lang="en" type="button">EN</button></div><span class="system-dot"></span><span data-i18n="status" id="system-status">МИР ЖИВЁТ БЕЗ ВАС</span><span class="masthead-divider"></span><span data-i18n="practice">ПРАКТИКА / 02</span></div>
+</header>
+<!-- ── Пролог ── -->
+<section aria-labelledby="intro-heading" class="intro-screen" id="intro">
+<div class="intro-content">
+<div class="eyebrow"><span class="eyebrow-line"></span> <span data-i18n="course">ПРОЕКТИРОВАНИЕ (НЕ)ЧЕЛОВЕЧЕСКИХ СИСТЕМ</span></div>
+<div class="intro-heading-wrap">
+<div class="pretitle" data-i18n="pretitle">ПРАКТИЧЕСКАЯ РАБОТА № 2 / ЯЗЫК НЕЧЕЛОВЕЧЕСКОГО АДРЕСАТА</div>
+<h1 id="intro-heading" data-i18n="title">ПИСЬМА<br/><em>ИЗ ПРОСТРАНСТВА</em></h1>
+<p class="intro-lead" data-i18n="lead">Две системы меняют общее пространство —<br/>и только так говорят друг с другом.</p>
+</div>
+<p class="intro-copy" data-i18n="introCopy">MASS видит одну лишь материю. PATH — одну лишь связность. Ни словаря, ни канала, ни намерения что-то сообщить: поставленный монолит для одной — плотность, для другой — перекрытый путь. Мир, в который вы входите, — накопленная история этого разговора. Он не был построен для вас и продолжается без вас.</p>
+<div class="intro-principles">
+<div><span class="number">01</span><span data-i18n="principle1">Ни слова, ни сообщения — только изменения среды</span></div>
+<div><span class="number">02</span><span data-i18n="principle2">Мир строится без вас — и продолжит без вас</span></div>
+<div><span class="number">03</span><span data-i18n="principle3">Разговор можно слушать, читать — и в него можно вмешаться</span></div>
+</div>
+<blockquote class="intro-quote" data-i18n="quote">«Мы создаём не мир, в котором машины разговаривают. Мы создаём мир, посредством которого они разговаривают.»</blockquote>
+<div class="intro-actions">
+<button class="button-primary" id="start-button" type="button"><span data-i18n="start">Войти в мир</span><span aria-hidden="true" class="button-arrow">↗</span></button>
+<button class="button-ghost" id="intro-vr-button" type="button"><span data-i18n="vrLabel">VR-мир</span> <span aria-hidden="true">◈</span></button>
+<button class="button-ghost" data-i18n="rulesOpen" id="read-rules-button" type="button">Как это устроено <span>＋</span></button>
+</div>
+<div class="intro-footnote" data-i18n="footnote"><span class="rule-glyph">◈</span> Наденьте наушники: у каждого события есть место и голос.</div>
+</div>
+<div class="intro-side-note"><span data-i18n="sideNote">ДВЕ СИСТЕМЫ · ОДНА СРЕДА</span><span class="side-rule"></span><span id="intro-cycle">ЦИКЛ 000</span></div>
+</section>
+<!-- ── Живой вид ── -->
+<section aria-label="Наблюдение" class="live-ui is-hidden" id="live-ui">
+<!-- Переключатель восприятия: человеческое, MASS, PATH; исследователь — поверх любого. -->
+<div class="view-switch" role="group">
+<span class="tiny-label" data-i18n="viewTitle">ВОСПРИЯТИЕ</span>
+<div class="segment"><button class="seg-button active" data-view="human" type="button" data-i18n="viewHuman">Человек</button><button class="seg-button seg-mass" data-view="mass" type="button">MASS</button><button class="seg-button seg-path" data-view="path" type="button">PATH</button></div>
+<button aria-pressed="false" class="seg-button seg-research" id="research-toggle" type="button"><span data-i18n="viewResearch">Исследователь</span></button>
+</div>
+<!-- Легенда текущего восприятия. -->
+<div class="legend" id="legend"><span class="legend-mass" data-i18n="legendMass">материя</span><span class="legend-path" data-i18n="legendPath">связность</span><span class="legend-human" data-i18n="legendHuman">человек</span><p id="legend-note">Вы видите мир, как его увидел бы архитектор: массы, линии, туман. Никакой из систем он так не дан.</p></div>
+<!-- Последнее высказывание: кто говорит, по какому правилу Tracery, как символы разворачиваются в слова и что из этого вышло. -->
+<div class="live-caption"><p class="caption-line"><b class="chip" id="caption-system">MASS</b><span class="caption-engine" id="caption-engine">TRACERY</span><code id="caption-rule">#new_density#</code><span id="caption-effect"></span><span id="caption-cause"></span></p><p class="caption-steps" id="caption-steps"><span class="lit">#seed#:#volume#:#extent#</span></p><p id="caption-text">Мир говорит. Слушайте.</p></div>
+<!-- Аномалии: то, что стоит посмотреть исследователю. -->
+<div class="anomalies" id="anomalies"></div>
+<!-- Журнал (режим исследователя). -->
+<aside aria-label="Журнал событий" class="journal is-hidden" id="journal">
+<div class="journal-head"><span class="tiny-label" data-i18n="journalTitle">ЖУРНАЛ СОБЫТИЙ</span><label class="check"><input id="journal-erode" type="checkbox"/><span data-i18n="journalErode">эрозия и гашение</span></label><button aria-label="Скрыть журнал" class="icon-button" id="journal-close" type="button">×</button></div>
+<div class="journal-cols"><span>#</span><span data-i18n="colWho">кто</span><span data-i18n="colWhat">высказывание</span><span data-i18n="colWhy">причина</span></div>
+<div class="journal-list" id="journal-list"></div>
+</aside>
+<!-- Разбор выбранного: кто его породил и на что оно ответило. -->
+<aside aria-label="Разбор объекта" class="inspector is-hidden" id="inspector">
+<div class="inspector-top"><span class="tiny-label" data-i18n="inspectorTitle">ПРОИСХОЖДЕНИЕ</span><button aria-label="Скрыть разбор" class="icon-button" id="inspector-close" type="button">×</button></div>
+<h3 class="inspector-name" id="inspector-name">Структура</h3>
+<p class="inspector-desc" id="inspector-desc"></p>
+<div class="chain" id="inspector-chain"></div>
+<p class="inspector-note" data-i18n="inspectorNote">Причины взяты из записей по ячейкам, а не подобраны: событие видит только то, что реально меняло его область.</p>
+<button class="text-button" data-i18n="focusButton" id="inspector-focus" type="button">Показать в мире <span>⌖</span></button>
+</aside>
+<!-- Показания мира (режим исследователя). -->
+<div class="metrics is-hidden" id="metrics">
+<div><span data-i18n="mCycle">ЦИКЛ</span><strong id="stat-cycle">0</strong></div>
+<div><span data-i18n="mMatter">МАТЕРИЯ</span><strong id="stat-matter">0</strong></div>
+<div><span data-i18n="mRoutes">МАРШРУТЫ</span><strong id="stat-routes">0</strong></div>
+<div><span class="mass-text" data-i18n="mMassPath">MASS ← PATH</span><strong id="stat-mass-path">0</strong></div>
+<div><span class="path-text" data-i18n="mPathMass">PATH ← MASS</span><strong id="stat-path-mass">0</strong></div>
+<div><span data-i18n="mChain">САМАЯ ДЛИННАЯ ЦЕПОЧКА</span><strong id="stat-chain">0</strong></div>
+</div>
+<!-- Нижняя панель: время, вмешательство, инструменты. -->
+<div class="live-bottom">
+<div class="transport">
+<button class="tool-button" id="play-button" title="Пауза" type="button"><span id="play-icon">Ⅱ</span><small id="play-label">ПАУЗА</small></button>
+<button class="tool-button" id="step-button" title="Один цикл" type="button"><span>▸|</span><small data-i18n="step">ШАГ</small></button>
+<div class="speed" role="group"><button data-speed="1" type="button">×1</button><button data-speed="4" type="button">×4</button><button data-speed="16" type="button">×16</button></div>
+</div>
+<div class="tools" role="group">
+<span class="tiny-label" data-i18n="toolTitle">ВЫ</span>
+<button class="tool-button active" data-tool="look" title="Наблюдать" type="button"><span>◎</span><small data-i18n="toolLook">СМОТРЕТЬ</small></button>
+<button class="tool-button tool-mass" data-tool="place" title="Поставить монолит" type="button"><span>▮</span><small data-i18n="toolPlace">ПОСТАВИТЬ</small></button>
+<button class="tool-button tool-path" data-tool="remove" title="Убрать структуру" type="button"><span>▯</span><small data-i18n="toolRemove">УБРАТЬ</small></button>
+<button class="tool-button" id="walk-button" title="Прогулка по земле" type="button"><span>⌂</span><small id="walk-label">ПРОГУЛКА</small></button>
+</div>
+<div class="control-tray">
+<button class="tool-button" id="sound-button" title="Звук" type="button"><span id="sound-icon">♪</span><small id="sound-label">ЗВУК: ВКЛ.</small></button>
+<button class="tool-button" id="export-button" title="Скачать журнал" type="button"><span>⇩</span><small data-i18n="export">ЖУРНАЛ ↓</small></button>
+<button class="tool-button" id="new-world-button" title="Новый мир" type="button"><span>⟳</span><small data-i18n="newWorld">НОВЫЙ МИР</small></button>
+<button class="tool-button" id="rules-button" title="Как это устроено" type="button"><span>?</span><small data-i18n="rulesLabel">ПРАВИЛА</small></button>
+<button class="tool-button tool-button-accent" id="vr-button" title="Перейти в VR" type="button"><span>◈</span><small data-i18n="vrLabel">VR-МИР</small></button>
+</div>
+<div class="live-readout"><span>SEED <b id="seed-readout">0000</b></span><span id="time-readout">ЦИКЛ 000</span><span id="stock-readout">—</span></div>
+</div>
+<div class="touch-hint" id="touch-hint" data-i18n="touchHint">Перетаскивайте, чтобы осмотреться · колесо — ближе</div>
+</section>
+<!-- ── Окно «как это устроено» ── -->
+<section aria-labelledby="rules-heading" aria-modal="true" class="modal-screen is-hidden" id="rules-modal" role="dialog">
+<div class="modal-backdrop" data-close-modal=""></div>
+<div class="modal-panel">
+<button aria-label="Закрыть" class="modal-close" id="modal-close" type="button">×</button>
+<div class="eyebrow"><span class="eyebrow-line"></span> <span data-i18n="rulesEyebrow">ПРАКТИЧЕСКАЯ РАБОТА № 2 / ОСНОВАНИЯ И ПРАВИЛА</span></div>
+<h2 data-i18n="rulesTitle" id="rules-heading">Мир, посредством которого<br/><em>они говорят</em></h2>
+<p class="modal-introduction" data-i18n="rulesIntro">Почти всякий виртуальный мир построен человеком для человека. Здесь предложено обратное: мир, который никто не проектировал как место для посещения. В нём действуют две системы с разными органами восприятия, и их единственный способ общения — изменение общего пространства. Человек может войти в него как исследователь чужой культуры, с которой невозможно заговорить обычным способом, — а среда продолжит меняться у него на глазах.</p>
+<div class="modal-section-label"><span>01</span> <span data-i18n="foundations">ОТКУДА ЭТО ВЗЯЛОСЬ</span></div>
+<div class="concept-grid">
+<article class="concept-card"><span class="concept-source" data-i18n="c1Source">ДЕЛЁЗ И ГВАТТАРИ / ЖЕЛАНИЕ КАК ПРОИЗВОДСТВО</span><h3 data-i18n="c1Title">Избыток производит связи, связи производят избыток</h3><p data-i18n="c1Text">Желание здесь — не нехватка, а продуктивный процесс. Когда у PATH есть свободная длина и нечего отвечать, она тратит её на тупик, который ни к чему не ведёт. Тупик меняет плотность — и MASS начинает строить рядом. Ни у одной из них нет цели; каждая связь создаёт условие для следующей.</p></article>
+<article class="concept-card"><span class="concept-source" data-i18n="c2Source">ОЗНАЧАЮЩАЯ СЕМИОТИКА</span><h3 data-i18n="c2Title">Стена не означает — она мешает</h3><p data-i18n="c2Text">Как феромон муравья, стена не нуждается в толковании: она сразу меняет то, что возможно. Поэтому здесь нет словаря в духе «сфера означает приветствие». Значение высказывания — это его операционное последствие для того, кто его воспринимает.</p></article>
+<article class="concept-card"><span class="concept-source" data-i18n="c3Source">БАТАЙ / ОБЩАЯ ЭКОНОМИКА</span><h3 data-i18n="c3Title">Трата без возврата</h3><p data-i18n="c3Text">Построенное стареет и осыпается по слою за цикл, выращенные маршруты гаснут, вещество им не возвращается. Ограниченность ресурсов — не техническая помеха, а часть поведения: именно она не даёт миру превратиться в бесконечное накопление.</p></article>
+<article class="concept-card"><span class="concept-source" data-i18n="c4Source">ВИНЕР / ОБРАТНАЯ СВЯЗЬ</span><h3 data-i18n="c4Title">Следствие становится новой причиной</h3><p data-i18n="c4Text">Результат действия каждой системы становится частью входа другой. Среда — одновременно канал, носитель информации и память предыдущих взаимодействий. Но петля не обязана сходиться к одному оптимальному состоянию.</p></article>
+<article class="concept-card"><span class="concept-source" data-i18n="c5Source">ПРОЖИВАЕМОЕ ТЕЛО / МУЛЬТИПЛИКАЦИЯ ОРГАНОВ</span><h3 data-i18n="c5Title">Тело системы — поле её сенсоров</h3><p data-i18n="c5Text">Как кошка, для которой квартира и карта запахов — часть её тела, система здесь не персонаж, а распределённый орган: двенадцать якорей PATH, сто восемь областей ощущения MASS. Пространство входит в их телесность — и для каждого оно разное.</p></article>
+<article class="concept-card concept-card-wide"><span class="concept-source" data-i18n="c6Source">ВИРТУАЛЬНОЕ И АКТУАЛЬНОЕ</span><h3 data-i18n="c6Title">Возможность и акт</h3><p data-i18n="c6Text">PATH ощущает возможность — свободный путь между якорями — но соединением для неё обладает только выращенный маршрут. Как желудь, который виртуален по отношению к дереву, свободный путь остаётся возможным, пока в него не вложена длина.</p></article>
+</div>
+<div class="modal-section-label"><span>02</span> <span data-i18n="howTitle">КАК ЭТО УСТРОЕНО</span></div>
+<div class="rule-card-grid">
+<div><b data-i18n="r1Title">МИР И ЖУРНАЛ</b><p data-i18n="r1Text">Мир — сетка 48 × 25 × 48 вокселей по два метра. Каждая ячейка помнит, каким событием её записали или очистили, поэтому причины в журнале <em>вычисляются</em>, а не приписываются. Событие знает, что оно наблюдало; наблюдаемое — кто на него ответил.</p></div>
+<div><b class="mass-text" data-i18n="r2Title">СЕНСОР MASS</b><p data-i18n="r2Text">Сто восемь областей 8 × 8 × 8. Плотность, доля поверхности, граничащей с пустотой, и чужие записи. Собственное тело — не новость: на свои постройки и свою эрозию MASS не реагирует. Ответ имеет приоритет над инициативой: одно высказывание отвечает на одно изменение. После ответа на изменение область пять циклов приходит в себя; если мир отказал ей в месте, она помнит услышанное и пробует другой формой.</p></div>
+<div><b class="path-text" data-i18n="r3Title">СЕНСОР PATH</b><p data-i18n="r3Text">Двенадцать якорей и решётка с шагом восемь метров по горизонтали и четыре по вертикали. Ощущается наименее дорогой свободный путь с зазором 3 × 3 × 3; соединёнными якоря считаются только через выращенную сеть. Перекрытый маршрут — препятствие; возможный, но не выращенный, — новая связь. Выращенный маршрут — настил с поручнями: по нему можно ходить, а свежий маршрут PATH держит и на препятствие отвечает только проходом. Пересекаясь, настилы оставляют под верхним два с лишним метра: маршрут, закрывающий проход под другим, мир отклоняет.</p></div>
+<div><b data-i18n="r4Title">ГРАММАТИКИ TRACERY</b><p data-i18n="r4Text">Сенсор называет класс, грамматика разворачивает его в строку «операция:форма:размах», интерпретатор проверяет её законность и применяет — или отклоняет с причиной. Грамматики лежат рядом отдельными файлами: их можно править и смотреть, что изменится.</p></div>
+<div><b data-i18n="r5Title">ЧТО ДЕЛАЛА ЯЗЫКОВАЯ МОДЕЛЬ</b><p data-i18n="r5Text">Бриф и художественная постановка — автора. Правила мира, грамматики, код и тексты предложены языковой моделью и проверены измерением: убирали по одной системе и по одной ветке грамматики и смотрели, что изменится. <strong>Во время опыта модель ничего не генерирует.</strong> Каждое высказывание разворачивает локальная грамматика по seed.</p></div>
+<div><b class="legend-human" data-i18n="r6Title">ВЫ И МИР БЕЗ ВАС</b><p data-i18n="r6Text">Поставленный вами монолит — не команда, а событие среды: системы узнают о нём только через сенсоры. Такое большое изменение MASS не может не заметить — но удастся ли ей на него ответить и выйдет ли из этого цепочка последствий, решает место. Место, где вы стоите, никто не застраивает. Без вас мир идёт теми же правилами.</p></div>
+</div>
+<div class="modal-section-label"><span>03</span> <span data-i18n="manifestTitle">МАНИФЕСТ</span><span class="manifest-count" id="manifest-count"></span></div>
+<div class="manifest" data-i18n-html="manifest" id="manifest"></div>
+<blockquote class="modal-conclusion" data-i18n="conclusion">«Мы создаём не мир, в котором машины разговаривают. Мы создаём мир, посредством которого они разговаривают.»</blockquote>
+<button class="button-primary" id="modal-done" type="button"><span data-i18n="modalDone">Продолжить наблюдение</span><span>↗</span></button>
+</div>
+</section>
+<div aria-live="polite" class="toast" id="toast" role="status"></div>
+<div class="boot-error is-hidden" id="boot-error" role="alert" data-i18n="bootError">Не удалось запустить пространство. Проверьте соединение: A-Frame загружается с aframe.io.</div>
+<div class="xr-overlay is-hidden" id="xr-overlay"><div class="xr-overlay-text"><b>LETTERS <span>//</span> SPACE</b><small data-i18n="xrGuide">ЛЕВЫЙ СТИК: ХОДЬБА · ПРАВЫЙ: ПОВОРОТ · Y: МЕНЮ</small></div><button data-i18n="xrBack" id="xr-back-button" type="button">← Назад к наблюдению</button></div>
+</main>
+<!-- Сборка опыта: ES-модули без сборки. -->
+<script type="module" src="src/app.js"></script>
+</body>
+</html>

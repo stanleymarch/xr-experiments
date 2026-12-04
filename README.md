@@ -7,7 +7,7 @@
 **Живой каталог:** <https://stanleymarch.github.io/xr-experiments/>  
 **Автор:** <https://staniverse.xyz>
 
-- **[`apps/`](apps/)** — все опыты каталога, по папке на каждый: MR-опыты на Meta Immersive Web SDK (Quest 3 и Android WebXR), 8th Wall / A-Frame camera-AR со своей webpack-сборкой и статические опыты без сборки (p5.js + A-Frame).
+- **[`apps/`](apps/)** — все опыты, по папке на каждый: MR-опыты на Meta Immersive Web SDK (Quest 3 и Android WebXR), 8th Wall / A-Frame camera-AR со своей webpack-сборкой и статические опыты без сборки (p5.js, A-Frame + Tracery). Не все показаны на главной — см. «Каталог» и «Вне каталога».
 - **[`docs/ideas/`](docs/ideas/)** — замыслы, которые не входят в текущий каталог и не имеют кода.
 - Новый опыт — новая папка в `apps/`; его зависимости и жизненный цикл не смешиваются с соседними.
 
@@ -17,10 +17,52 @@ GitHub Actions собирает все опыты из `apps/` в единый `
 
 ## Каталог
 
-Три MR-опыта на Meta Immersive Web SDK. Первые два работают с одной идеей:
-измеренная комната — не подложка для 3D-объектов, а сама материя произведения.
-Но материал разный: в REALITY//FIELD это геометрия, в WEATHER//ROOM — погода.
-Третий, AGENT//BODY, населяет комнату собеседником — ИИ-компаньоном с телом.
+Здесь — опыты главной страницы: то, что подтверждено проверками, которые можно перезапустить
+(наборы в `apps/<имя>/test/` и документ со статусом). Опыт без таких подтверждений публикуется
+по прямому адресу, но из каталога снят — такие перечислены в разделе «Вне каталога» ниже.
+
+- [WEATHER//ROOM](#weatherroom--погода-за-окном-как-материал-комнаты) — погода за окном как материал комнаты.
+- [Knockdown, Portal, Sea Battle](#8th-wall--a-frame-камерные-ar-опыты) — камерные AR-опыты на 8th Wall / A-Frame.
+- [LANTERN // VOID](#lantern--void--генеративная-экология-вычислительных-тел) — генеративная экология вычислительных тел.
+- [«Письма из пространства»](#письма-из-пространства--две-системы-говорящие-через-среду) — две системы, говорящие через среду.
+
+### WEATHER//ROOM — погода за окном как материал комнаты
+
+**О чём.** Комната становится физическим воплощением погоды за окном. Если
+с юго-запада дует ветер 8 м/с, поток частиц действительно проходит через
+пространство с этого направления. Дождь падает на горизонтальные поверхности.
+Облачность гасит виртуальный свет. Температура меняет цвет, плотность и
+подвижность воздуха. Давление поднимает или опускает условный потолок
+атмосферы.
+
+**Как играется.** Время здесь тоже становится предметом. Шкала
+**−24h ← NOW → +24h** позволяет рукой проматывать вчерашний дождь, нынешний
+ветер и завтрашнее прояснение, не делая новый сетевой запрос на каждом кадре.
+Панель показывает источник данных и координаты, с которыми работает опыт.
+
+**Как устроено.** Источник — [Open-Meteo](https://open-meteo.com/): API не
+требует ключа или регистрации. Один запрос при открытии приносит почасовой
+ряд, после чего визуализация и перемотка работают локально. Если провайдер
+недоступен, включаются MET Norway, затем wttr.in, затем явно помеченный
+синтетический сценарий; геолокацию можно заменить ручной точкой.
+
+**С чем связано.** Та же идея, что в REALITY//FIELD, но материал — не
+геометрия, а состояние атмосферы. Погодные mappings, провайдеры и результаты
+runtime-приёмки — в [README WEATHER//ROOM](apps/weather-room/README.md).
+
+**Статус.** Работает как нативное IWSDK-приложение; runtime-проверка в IWER
+описана в README приложения. Физический Quest 3 и Android — по той же
+оговорке, что выше.
+
+**Открыть:** <https://stanleymarch.github.io/xr-experiments/iwsdk/weather-room/>
+
+## Вне каталога
+
+Эти два опыта собраны и опубликованы по прямым адресам, но с главной страницы сняты: в репозитории
+для них нет наборов проверок и документа со статусом, которые можно перезапустить, поэтому
+работоспособность текущей сборки ничем не подтверждена. Код на месте. Чтобы опыт вернулся в каталог,
+нужно пройти проверку — как у соседних опытов (тесты в `apps/<имя>/test/`, документ со статусом) —
+и убрать строку `"listed": false` из его `exp.json`.
 
 ### REALITY//FIELD — комната как упругое поле
 
@@ -64,36 +106,6 @@ Android пока не проверялись — `adb devices` пуст.
 
 **Открыть:** <https://stanleymarch.github.io/xr-experiments/iwsdk/reality-field/>
 
-### WEATHER//ROOM — погода за окном как материал комнаты
-
-**О чём.** Комната становится физическим воплощением погоды за окном. Если
-с юго-запада дует ветер 8 м/с, поток частиц действительно проходит через
-пространство с этого направления. Дождь падает на горизонтальные поверхности.
-Облачность гасит виртуальный свет. Температура меняет цвет, плотность и
-подвижность воздуха. Давление поднимает или опускает условный потолок
-атмосферы.
-
-**Как играется.** Время здесь тоже становится предметом. Шкала
-**−24h ← NOW → +24h** позволяет рукой проматывать вчерашний дождь, нынешний
-ветер и завтрашнее прояснение, не делая новый сетевой запрос на каждом кадре.
-Панель показывает источник данных и координаты, с которыми работает опыт.
-
-**Как устроено.** Источник — [Open-Meteo](https://open-meteo.com/): API не
-требует ключа или регистрации. Один запрос при открытии приносит почасовой
-ряд, после чего визуализация и перемотка работают локально. Если провайдер
-недоступен, включаются MET Norway, затем wttr.in, затем явно помеченный
-синтетический сценарий; геолокацию можно заменить ручной точкой.
-
-**С чем связано.** Та же идея, что в REALITY//FIELD, но материал — не
-геометрия, а состояние атмосферы. Погодные mappings, провайдеры и результаты
-runtime-приёмки — в [README WEATHER//ROOM](apps/weather-room/README.md).
-
-**Статус.** Работает как нативное IWSDK-приложение; runtime-проверка в IWER
-описана в README приложения. Физический Quest 3 и Android — по той же
-оговорке, что выше.
-
-**Открыть:** <https://stanleymarch.github.io/xr-experiments/iwsdk/weather-room/>
-
 ### AGENT//BODY — ИИ-компаньон с телом
 
 **О чём.** В комнату приходит не эффект, а собеседник: VRM-аватар Ава и одна
@@ -113,8 +125,9 @@ OpenRouter; «читальный зал» — процедурная комна�
 телепортом и хаптикой. Дев-сервером управляет IWSDK CLI: отдельный Vite не
 запускать — см. [README приложения](apps/agent-body/README.md).
 
-**Статус.** Интегрирован в общий каталог и сборку (`apps/agent-body`); его
-runtime-настройки (IWSDK rc.2, postinstall-патч) сохранены без изменений.
+**Статус.** В сборке (`apps/agent-body`); его runtime-настройки (IWSDK rc.2,
+postinstall-патч) сохранены без изменений. В каталоге главной страницы не показан
+(нет перезапускаемых проверок — см. начало раздела).
 
 **Открыть:** <https://stanleymarch.github.io/xr-experiments/iwsdk/agent-body/>
 
@@ -164,8 +177,8 @@ npx http-server _site -c-1 -p 8090
 ## Структура репозитория
 
 ```text
-apps/                     все опыты каталога, по папке на опыт:
-  weather-room/           Meta IWSDK — как reality-field/, agent-body/
+apps/                     все опыты, по папке на опыт:
+  weather-room/           Meta IWSDK — в каталоге; reality-field/, agent-body/ — те же сборки, вне каталога
   sea-battle/             8th Wall / A-Frame с webpack-сборкой — как knockdown/, portal/
   lantern-void/           статический опыт без сборки (p5.js + A-Frame)
   world-without-us/       статический опыт без сборки (A-Frame + Tracery)
@@ -181,6 +194,7 @@ _site/                    генерируемый Pages artifact
 - **IWSDK:** `apps/<name>/` с `package.json` — сборщик сам выполнит `npm ci` и `npm run build`, результат в `dist/`.
 - **8th Wall / A-Frame:** `apps/<name>/` с `config/webpack.config.js`, который выпускает `dist/`; npm scripts — по образцу `sea-battle`.
 - **Без сборки** (p5.js и т. п.): `apps/<name>/` с `index.html` — папка публикуется как есть. В `exp.json` укажи `"stack"`: это раздел каталога и первая часть адреса (у LANTERN — `p5/lantern-void/`, у «Писем из пространства» — `aframe/world-without-us/`).
+- **Снять с главной, не снимая с публикации:** в `exp.json` опыта поставь `"listed": false` — опыт по-прежнему собирается и открывается по прямому адресу, но не попадает в `manifest.json`, а главная страница рисуется только из него. Убери строку, чтобы опыт вернулся в каталог.
 
 Локальные `.omp/` и `.agents/` (включая копии внутри приложений) исключены из
 Git: настройки моделей, сессии, промпты и генерируемые skills не являются
@@ -255,4 +269,4 @@ with that serial as `headsetId`, exact `runtimeTarget` copied from
 
 ## English summary
 
-Adaptive WebXR art experiments, designed for Meta Quest 3 first and kept meaningful on phone AR and desktop. Three Meta IWSDK mixed-reality experiences live under `apps/`: **REALITY//FIELD** turns the measured room into an elastic membrane that answers a strike with a travelling wave, **WEATHER//ROOM** manifests local weather around you on a −24h/NOW/+24h timeline, and **AGENT//BODY** (migrated whole from the standalone `agent-body` repository) hosts an embodied AI companion — a VRM avatar with local WebGPU LLM and on-device speech. Three 8th Wall camera-AR experiments live under `apps/` as well, next to the static p5.js + A-Frame piece **LANTERN // VOID**, a generative ecology of computational bodies. The room itself is the medium; unrealised concepts are archived in `docs/ideas/` rather than promised in the catalog.
+Adaptive WebXR art experiments, designed for Meta Quest 3 first and kept meaningful on phone AR and desktop. **WEATHER//ROOM** (Meta IWSDK) manifests local weather around you on a −24h/NOW/+24h timeline; three 8th Wall camera-AR experiments and two static no-build pieces live under `apps/` as well — **LANTERN // VOID** (p5.js + A-Frame), a generative ecology of computational bodies, and **LETTERS FROM A WORLD WITHOUT US** (A-Frame + Tracery), two systems whose only way to talk is changing a shared world. Two more IWSDK experiences, **REALITY//FIELD** and **AGENT//BODY**, are built and published at their own addresses but kept off the landing page until they have rerunnable checks (see «Вне каталога»). The room itself is the medium; unrealised concepts are archived in `docs/ideas/` rather than promised in the catalog.

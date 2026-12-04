@@ -45,6 +45,9 @@ function titleize(name) {
 // Every experience may carry an exp.json next to its entry point:
 // { "title": "...", "description": "...", "description_ru": "...", "tags": ["..."] }
 // A static experiment also names the catalog section it belongs to via "stack".
+// "listed": false keeps the experience published at its own address but out of
+// manifest.json, so the landing page does not offer it. Use it for experiences
+// that are not verified yet; remove the flag to list it again.
 function readMeta(dir, name) {
   let meta = {}
   try {
@@ -58,7 +61,13 @@ function readMeta(dir, name) {
     ...(meta.description_ru ? {description_ru: meta.description_ru} : {}),
     tags: Array.isArray(meta.tags) ? meta.tags : [],
     ...(meta.stack ? {stack: meta.stack} : {}),
+    listed: meta.listed !== false,
   }
+}
+// Manifest entry for an experience; null when the experience is not listed.
+const manifestEntry = (meta, entry) => {
+  const {listed, ...rest} = meta
+  return listed ? {...entry, ...rest} : null
 }
 
 function buildOne(name) {
@@ -108,13 +117,15 @@ function assemble(webpackNames, npmNames, staticNames) {
   fs.copyFileSync(path.join(root, 'index.html'), path.join(siteDir, 'index.html'))
 
   const manifest = []
+  // Публикуется всё; в каталог главной страницы попадают только перечисленные (listed).
+  const add = (meta, entry) => { const row = manifestEntry(meta, entry); if (row) manifest.push(row); }
 
   // 8th Wall: webpack output from dist/.
   for (const name of webpackNames) {
     const dist = path.join(appsDir, name, 'dist')
     if (!isDir(dist)) throw new Error(`App "${name}" produced no dist/`)
     fs.cpSync(dist, path.join(siteDir, '8thwall', name), {recursive: true})
-    manifest.push({stack: '8thwall', name, path: `8thwall/${name}/`, ...readMeta(appsDir, name)})
+    add(readMeta(appsDir, name), {stack: '8thwall', name, path: `8thwall/${name}/`})
   }
   // Meta IWSDK: vite output from dist/.
   if (npmNames.length > 0) fs.mkdirSync(path.join(siteDir, 'iwsdk'), {recursive: true})
@@ -122,7 +133,7 @@ function assemble(webpackNames, npmNames, staticNames) {
     const dist = path.join(appsDir, name, 'dist')
     if (!isDir(dist)) throw new Error(`IWSDK app "${name}" produced no dist/`)
     fs.cpSync(dist, path.join(siteDir, 'iwsdk', name), {recursive: true, filter: SITE_FILTER})
-    manifest.push({stack: 'iwsdk', name, path: `iwsdk/${name}/`, ...readMeta(appsDir, name)})
+    add(readMeta(appsDir, name), {stack: 'iwsdk', name, path: `iwsdk/${name}/`})
   }
   // Static experiments: the source folder is the publishable artifact.
   // The catalog section comes from exp.json ("stack"), so a p5.js piece is
@@ -132,7 +143,7 @@ function assemble(webpackNames, npmNames, staticNames) {
     if (!meta.stack) throw new Error(`Static experiment "${name}": exp.json must name its catalog "stack"`)
     fs.mkdirSync(path.join(siteDir, meta.stack), {recursive: true})
     fs.cpSync(path.join(appsDir, name), path.join(siteDir, meta.stack, name), {recursive: true, filter: STATIC_FILTER})
-    manifest.push({...meta, name, path: `${meta.stack}/${name}/`})
+    add(meta, {name, path: `${meta.stack}/${name}/`})
   }
 
   fs.writeFileSync(path.join(siteDir, 'manifest.json'), JSON.stringify(manifest, null, 2))

@@ -30,10 +30,19 @@ jobs:
             apps/weather-room/package-lock.json
             apps/agent-body/package-lock.json
 
+      # Сеть и реестр — преходящие сбои: до трёх попыток с паузой. Сами шаги сборки без повтора:
+      # там падение — настоящий дефект, повтор его только скроет.
       - name: Install dependencies
-        run: npm ci
+        run: |
+          for attempt in 1 2 3; do
+            if npm ci; then exit 0; fi
+            echo "npm ci: попытка $attempt не удалась"
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 15
+          done
 
       - name: Build experiments
+        # Без повтора: падение сборки — настоящий дефект, повтор его только скроет.
         run: npm run build
         env:
           # onnxruntime-node postinstall (transitive dep of IWSDK apps) downloads
@@ -51,8 +60,15 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      # Обёртка повтора отдаёт выходы завернутого шага одной JSON-строкой (outputs.outputs),
+      # поэтому URL среды читается из неё, а не из steps.deployment.outputs.page_url.
+      url: ${{ fromJSON(steps.deployment.outputs.outputs).page_url }}
     steps:
+      # Ошибки GitHub Pages бывают временными — до трёх попыток с паузой.
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: Wandalen/wretry.action@v3
+        with:
+          action: actions/deploy-pages@v4
+          attempt_limit: 3
+          attempt_delay: 20000

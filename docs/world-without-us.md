@@ -111,6 +111,10 @@
 5. `publish-check.mjs` — опубликованный артефакт тем же фильтром, что `scripts/build-all.js`:
    каталог с разделом опыта на обоих языках, опыт загружается из опубликованной папки, `test/` и
    `exp.json` не опубликованы. Полный `build-all` выполняется в CI Pages.
+6. `catalog-retry-check.mjs <папка-сайта>` — главная страница каталога в headless-браузере: обычная
+   загрузка, осечка → повтор самому, четыре осечки → надпись и кнопка «повторить», пустой каталог без
+   петли (9 проверок). Запускается на `_site` после `npm run build`; её же проверка — на главной
+   нет опыта, снятого с каталога (`"listed": false` в его `exp.json`).
 
 **Что может проверить только устройство (Quest 3):** настоящий трекинг головы и контроллеров,
 читаемость меню и табличек в реальном шлеме, комфорт ходьбы по пандусам без виньетки, звук в
@@ -130,10 +134,13 @@ node apps/world-without-us/test/core.test.mjs              # ядро: самы�
 node apps/world-without-us/test/flat-e2e.mjs               # плоский режим (нужен apps/weather-room/node_modules — Playwright)
 node apps/world-without-us/test/xr-scenarios.mjs           # шлем на имитации сессии
 node apps/world-without-us/test/iwer-run.mjs               # эмулятор (порт 8081), без окна
+node apps/world-without-us/test/catalog-retry-check.mjs _site   # главная каталога (после npm run build)
 ```
 
 Адрес на Pages: <https://stanleymarch.github.io/xr-experiments/aframe/world-without-us/> —
-каталог собирает его из `apps/world-without-us/exp.json` (`"stack": "aframe"`).
+каталог собирает его из `apps/world-without-us/exp.json` (`"stack": "aframe"`). Опыт входит в каталог
+главной страницы (перечислен в `manifest.json`); как опыт снимается с главной, не снимаясь с
+публикации, — в корневом `README.md`, раздел «Добавить новый опыт».
 
 ## Открытые вопросы автора
 

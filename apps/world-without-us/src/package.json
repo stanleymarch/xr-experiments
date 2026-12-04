@@ -1,0 +1,5 @@
+{
+  "type": "module",
+  "private": true,
+  "description": "Only marks src/ as ES modules for Node tests; the experience itself has no build step (the app folder has no package.json on purpose)."
+}

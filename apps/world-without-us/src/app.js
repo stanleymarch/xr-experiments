@@ -59,6 +59,7 @@ const boot = async () => {
   // ── камера и место посетителя ──
   const cam = new FlatCamera(cameraEl, sim, { onMode: (m) => ui.setWalk(m === 'walk') });
   cam.floorAt = (x, z, y) => view.floorAt(x, z, y);   // пол под ногами: настил дорожки или земля
+  cam.deckBlocked = (x, z, y) => view.deckBlocked(x, z, y);   // плита чужого настила на высоте тела — непроходима (и в шлеме: там та же cam.free)
   cam.start = sim.startPose();                        // первая прогулка начинается у подножия входного пандуса
   const listener = { position: [0, 1.7, 40], forward: [0, 0, -1], up: [0, 1, 0] };
   const v3a = new THREE.Vector3(), v3b = new THREE.Vector3(), v3c = new THREE.Vector3(), v3d = new THREE.Vector3();
@@ -195,6 +196,9 @@ const boot = async () => {
   };
 
   // ── новый мир ──
+  // Адрес страницы получает сид: тот же seed — тот же мир; ссылку можно сохранить и открыть снова.
+  const seedUrl = (seed) => { try { const u = new URL(location.href); u.searchParams.set('seed', seed); return u.pathname + u.search + u.hash; } catch (_) { return location.href; } };
+  const showSeedInAddress = (seed) => { try { history.replaceState(null, '', seedUrl(seed)); } catch (_) { /* в песочнице адрес менять нельзя */ } };
   const newWorld = (seed = 1000 + Math.floor(Math.random() * 8999)) => {
     const fresh = createSim({ seed });
     for (let i = 0; i < PRE_RUN; i++) fresh.step();
@@ -204,7 +208,8 @@ const boot = async () => {
     cam.start = sim.startPose(); cam.walkStarted = false;
     ui.resetJournal(); ui.inspector(null); ui.setAnomalies([]);
     view.rebuildAll();
-    // новый мир — новый вход: посетитель снова стоит у подножия входного пандуса
+    showSeedInAddress(seed); xr.refresh();   // в шлеме сид показан в меню
+    // новый мир — новый вход: посетитель снова стоит на площадке входного якоря
     if (st.inVr) xr.place(); else if (st.started && cam.mode === 'walk') cam.land();
     feed(Math.max(1, sim.events.length - JOURNAL_SEED + 1), false);
     ui.setReadouts({ cycle: sim.cycle, seed: sim.seed, stockMass: Math.round(sim.mass.state.stock), stockPath: Math.round(sim.path.state.stock) });
@@ -227,13 +232,14 @@ const boot = async () => {
       reserve();
     },
     onAction: (id) => actions[id] && actions[id](),
-    state: () => ({ paused: st.paused, speed: st.speed, soundOn: !audio.isMuted(), view: st.view }),
+    state: () => ({ paused: st.paused, speed: st.speed, soundOn: !audio.isMuted(), view: st.view, seed: sim.seed }),
   });
   const actions = {
     mode: () => { const modes = ['human', 'mass', 'path'], next = modes[(modes.indexOf(st.view) + 1) % 3]; setView(next); },
     time: () => setPaused(!st.paused),
     step: () => { setPaused(true); step(); },
     sound: () => { const on = audio.isMuted(); audio.setMuted(!on); ui.setSound(on, audio.diagnostics().state !== 'unavailable'); },
+    exit: () => xr.exit(),   // из шлема — в браузерный вид, где видна ссылка на каталог
   };
   const setView = (mode) => { st.view = mode; view.setView(mode); ui.setView(mode); xr.setView(mode); };
   const setPaused = (yes) => { st.paused = yes; ui.setPaused(yes); xr.setPaused(yes); };
@@ -278,11 +284,25 @@ const boot = async () => {
     ui.toast(ui.T().saved);
   });
   ui.on('newWorld', () => ui.toast(ui.T().newWorldMade.replace('{seed}', newWorld())));
+  // сид из поля: тот же seed — тот же мир
+  const setSeed = (value) => {
+    const n = Math.floor(Number(value));
+    if (!(n >= 1 && n <= 999999)) { ui.toast(ui.T().seedBad); return null; }
+    newWorld(n);
+    return n;
+  };
+  ui.on('seed', (value) => { const n = setSeed(value); if (n !== null) ui.toast(ui.T().seedMade.replace('{seed}', n)); });
+  ui.on('copySeed', async () => {
+    const url = location.origin + location.pathname + '?seed=' + sim.seed;
+    try { await navigator.clipboard.writeText(url); ui.toast(ui.T().seedCopied); }
+    catch (_) { ui.toast(ui.T().seedCopyFail.replace('{url}', url)); }
+  });
   ui.on('exit-vr', () => xr.exit());
   ui.on('lang', () => xr.retranslate());
   ui.on('escape', () => select(null));   // Esc только снимает выбор: из прогулки выходят кнопкой O или «Обзор»
 
   // ── стартовые показания ──
+  showSeedInAddress(sim.seed);   // обновление страницы открывает тот же мир
   ui.setSpeed(st.speed); ui.setPaused(false); ui.setTool('look'); ui.setView('human'); ui.setSound(true, true);
   ui.setReadouts({ cycle: sim.cycle, seed: sim.seed, stockMass: Math.round(sim.mass.state.stock), stockPath: Math.round(sim.path.state.stock) });
   refreshMetrics();
@@ -342,6 +362,8 @@ const boot = async () => {
     place: (x, z, e) => { const from = sim.events.length + 1; const ok = sim.humanPlace(x, z, e || 2); feed(from); refreshMetrics(); return ok; },
     remove: (id) => { const from = sim.events.length + 1; const ok = sim.humanRemove(id); feed(from); refreshMetrics(); return ok; },
     newWorld,
+    setSeed,
+    seedUrl: () => location.origin + location.pathname + '?seed=' + sim.seed,
     camera: () => ({ mode: cam.mode, pos: cam.obj.position.toArray().map((v) => +v.toFixed(2)), walk: { x: +cam.walk.pos.x.toFixed(2), y: +cam.walk.y.toFixed(2), z: +cam.walk.pos.z.toFixed(2) } }),
     clickAt: (nx, ny) => click({ x: nx, y: ny }),
     transparencies: () => view.transparencyInventory(),

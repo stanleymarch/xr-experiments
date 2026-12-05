@@ -1,20 +1,20 @@
-// ШЛЕМ. Всё, что относится к сессии в гарнитуре: ходьба и поворот стиками, меню из четырёх
-// кнопок перед глазами, луч с наведением и кликом. О мире оболочка не знает — только hooks.
+// ШЛЕМ. Всё, что относится к сессии в гарнитуре: ходьба и поворот стиками, меню из пяти
+// кнопок перед глазами (пятая — выход), луч с наведением и кликом. О мире оболочка не знает — только hooks.
 //
 // Уроки настоящих сессий (LANTERN // VOID, Quest 3), зашитые сюда:
 //   • голова — это THREE-камера сцены (sceneEl.camera); сущность камеры в сессии обнулена;
 //   • ничего не ставится по нулевой позе: «вход» фиксируется только после настоящего кадра позы;
 //   • открытое меню не запирает стики;
 //   • панель непрозрачна и рисуется поверх мира (renderOrder 1000, без проверки глубины);
-//   • буквы не меньше 1.49° на дистанции панели; панель в 1.4 м, на 12° ниже уровня глаз.
+//   • буквы не меньше 1.49° на дистанции панели; панель в 1,4 м, на 12° ниже уровня глаз.
 import THREE from '../render/three.js';
 
-const PANEL_W = 1.0, PANEL_H = 0.66, PANEL_DIST = 1.4, PANEL_BELOW = 12 * Math.PI / 180, MIN_Y = 0.6;
+const PANEL_W = 1.0, PANEL_H = 0.72, PANEL_DIST = 1.4, PANEL_BELOW = 12 * Math.PI / 180, MIN_Y = 0.6;
 const CANVAS = 1024, PX = CANVAS / PANEL_W;         // пикселей на метр
-const FONT = 64;                                     // ≈ 0.045 м высоты прописной = 1.84° на 1.4 м
-const BUTTONS = 4, HEADER = 0.11;
-const SPEED = 1.35;                                // м/с: лимит плавного движения без виньетки по чек-листу Meta — 1.4 м/с
-const BUTTON_H = (PANEL_H - HEADER - 0.03) / BUTTONS;
+const FONT = 64;                                     // ≈ 0.045 м высоты прописной = 1.84° на 1,4 м
+const BUTTONS = 5, HEADER = 0.11, FOOTER = 0.07;   // восприятие, время, шаг, звук, выход; в подвале — сид мира
+const SPEED = 1.35;                                // м/с: лимит плавного движения без виньетки по чек-листу Meta — 1,4 м/с
+const BUTTON_H = (PANEL_H - HEADER - FOOTER - 0.03) / BUTTONS;
 
 export function installXrShell(deps) {
   const { sceneEl, canStand, onEnter, onExit, onAction, state } = deps;
@@ -60,10 +60,14 @@ export function installXrShell(deps) {
     if (sessionActive) return;
     sessionActive = true; poseSeen = false; announced = false; frames = 0;
   }
-  sceneEl.addEventListener('enter-vr', () => { if (presenting()) sessionStart(); });
+  // После «выйти» сессия закрывается не сразу: событие выхода уже пришло, а рендерер ещё презентует —
+  // до события end самой сессии. Это не новая сессия: в таком окне (3 с) презентующий рендерер не подхватывается.
+  let ignorePresentingUntil = 0;
+  sceneEl.addEventListener('enter-vr', () => { ignorePresentingUntil = 0; if (presenting()) sessionStart(); });
   sceneEl.addEventListener('exit-vr', () => {
     if (!sessionActive) return;
     sessionActive = false; poseSeen = false; announced = false;
+    ignorePresentingUntil = performance.now() + 3000;
     menu.close(); caption.hide(); stickLeft.active = false; stickRight.armed = true;
     guard('exit', () => onExit && onExit());
   });
@@ -97,7 +101,11 @@ export function installXrShell(deps) {
     el.classList.add('ws-menu-button');
     buttons.push({ el, id: '', title: '', note: '', active: false, index: i });
   }
-  let hovered = -1, open = false, lastYaw = 0;
+  let hovered = -1, open = false, lastYaw = 0, header = {};
+  // setTitle({ seed }) — строка подвала справа; 56 px на 1 м с 1,4 м → прописная 1,6° (минимум Meta — 1,49°).
+  // Отдельная строка, а не заголовок: название опыта (22 знака по 64 px) занимает ~0,8 м из 1,0 м — вместе не помещаются.
+  const SEED_FONT = 56;
+  function setTitle(note) { header = note || {}; draw(); }
   function draw() {
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
@@ -109,6 +117,10 @@ export function installXrShell(deps) {
     ctx.font = `500 ${FONT}px Geologica, Arial, sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.fillText(T().title, 36, HEADER * PX * 0.56);
+    if (header.seed) {   // сид мира — в шлеме нет адресной строки; по этому числу мир открывается снова
+      ctx.textAlign = 'right'; ctx.font = `500 ${SEED_FONT}px "JetBrains Mono", Consolas, monospace`; ctx.fillStyle = '#b9c2cb';
+      ctx.fillText(header.seed, w - 36, h - FOOTER * PX * 0.5); ctx.textAlign = 'left';
+    }
     for (const b of buttons) {
       const top = h / 2 - y1Of(b) * PX, bh = (y1Of(b) - y0Of(b)) * PX;
       const hot = b.index === hovered;
@@ -146,6 +158,7 @@ export function installXrShell(deps) {
     close() { open = false; menuEl.object3D.visible = false; line.visible = false; aim(false); },
     toggle() { open ? menu.close() : menu.open(); },
     isOpen: () => open,
+    setTitle,
     setButtons(list) {
       list.forEach((b, i) => Object.assign(buttons[i], { id: b.id, title: b.title, note: b.note, active: !!b.active }));
       if (open) draw();
@@ -253,10 +266,10 @@ export function installXrShell(deps) {
       const head = headPosition(), f = headForward();
       let fx = f.x, fz = f.z;
       const len = Math.hypot(fx, fz) || 1; fx /= len; fz /= len;
-      // по горизонтали — перед взглядом, с открытым меню — ниже его нижней кромки (25°); уходя дальше,
+      // по горизонтали — перед взглядом, с открытым меню — ниже его нижней кромки (26°); уходя дальше,
       // субтитр во столько же раз увеличивается: буквы держат угловой размер (в живом эмуляторе при
       // открытом меню было 1,39° — меньше минимума Meta)
-      const capDrop = CAP_DIST * (open ? 0.66 : 0.29);
+      const capDrop = CAP_DIST * (open ? 0.7 : 0.29);
       capMesh.position.set(head.x + fx * CAP_DIST, head.y - capDrop, head.z + fz * CAP_DIST);
       capMesh.lookAt(head.x, head.y, head.z);
       capMesh.scale.setScalar(Math.hypot(CAP_DIST, capDrop) / CAP_DIST_0);
@@ -336,7 +349,8 @@ export function installXrShell(deps) {
   // ── кадр ──
   function update(dt) {
     guard('tick', () => {
-      if (presenting() && !sessionActive) sessionStart();   // сессия началась до установки оболочки
+      if (presenting() && !sessionActive && performance.now() >= ignorePresentingUntil) sessionStart();   // сессия началась до установки оболочки
+      if (!presenting() && ignorePresentingUntil) ignorePresentingUntil = 0;   // сессия закрылась — окно больше не нужно
       if (!sessionActive) return;
       frames++;
       // Позу даёт только камера сессии — её локальное положение относительно обнулённой сущности.
@@ -389,6 +403,7 @@ export function installXrShell(deps) {
     refit: () => menu.refit(),
     fire: (i) => fire(i),
     buttons: () => buttons.map((b) => ({ id: b.id, title: b.title, note: b.note, active: b.active, center: b.el.object3D.getWorldPosition(new THREE_.Vector3()).toArray().map((v) => +v.toFixed(3)) })),
+    title: () => ({ ...header }),   // что передано в строку подвала (сид мира)
     hover: () => hovered,
     entities: { rig, left, right, menuEl },
   };

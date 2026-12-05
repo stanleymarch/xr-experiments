@@ -104,7 +104,12 @@ export const ru = {
   saved: 'Журнал сохранён', placed: 'Монолит поставлен: {n}', notPlaced: 'Здесь нет места', removed: 'Структура убрана', nothingToRemove: 'Здесь нечего убирать',
   soundUnavailable: 'Звук недоступен в этом браузере', newWorldMade: 'Новый мир · seed {seed}', vrUnsupported: 'VR-недоступно в этом браузере: откройте на Quest 3',
   walkHint: 'WASD — идти · мышь — смотреть · перед вами вход на дорожки · Q / E — вверх и вниз · O — вернуться к обзору',
-  vr: { title: 'ПИСЬМА ИЗ ПРОСТРАНСТВА', mode: 'ВОСПРИЯТИЕ', modes: ['Человек', 'MASS', 'PATH'], time: 'ВРЕМЯ', pause: 'ПАУЗА', play: 'ПУСК', speed: '×{s}', step: 'ШАГ', oneCycle: 'один цикл', sound: 'ЗВУК', on: 'ВКЛ', off: 'ВЫКЛ', note: 'Y — закрыть · стики работают и при открытом меню' },
+  // вход: выход в каталог, как создаётся мир (сенсор → Tracery → изменение), сид
+  exitCatalog: 'В КАТАЛОГ', howSensor: 'СЕНСОР ЗАМЕЧАЕТ', howTracery: 'ГРАММАТИКА TRACERY ГОВОРИТ', howWorld: 'МИР МЕНЯЕТСЯ',
+  howText: 'Каждое высказывание обеих систем разворачивает грамматика <b>Tracery</b> — по seed. Тот же seed — тот же мир; этот построен по seed <b id="intro-seed">0000</b>.',
+  seedLabel: 'СИД ЭТОГО МИРА', seedBuildLong: 'Построить по сиду', seedCopyLong: 'Скопировать ссылку', seedBuild: 'Построить', seedCopy: 'Ссылка',
+  seedTitle: 'Задать seed: тот же seed — тот же мир', seedBad: 'Seed — целое число от 1 до 999999', seedMade: 'Мир по seed {seed}', seedCopied: 'Ссылка скопирована', seedCopyFail: 'Не удалось скопировать — адрес: {url}',
+  vr: { title: 'ПИСЬМА ИЗ ПРОСТРАНСТВА', seed: 'seed {n}', mode: 'ВОСПРИЯТИЕ', modes: ['Человек', 'MASS', 'PATH'], time: 'ВРЕМЯ', pause: 'ПАУЗА', play: 'ПУСК', speed: '×{s}', step: 'ШАГ', oneCycle: 'один цикл', sound: 'ЗВУК', on: 'ВКЛ', off: 'ВЫКЛ', exit: 'ВЫЙТИ', exitNote: 'в браузер', note: 'Y — закрыть · стики работают и при открытом меню' },
 };
 
 export const en = {
@@ -176,7 +181,11 @@ export const en = {
   saved: 'Log saved', placed: 'Monolith placed: {n}', notPlaced: 'No room here', removed: 'Structure removed', nothingToRemove: 'Nothing to remove here',
   soundUnavailable: 'Sound is unavailable in this browser', newWorldMade: 'New world · seed {seed}', vrUnsupported: 'VR is unavailable in this browser: open on Quest 3',
   walkHint: 'WASD — move · mouse — look · the walkway entrance is right in front of you · Q / E — down and up · O — back to orbit',
-  vr: { title: 'LETTERS FROM SPACE', mode: 'PERCEPTION', modes: ['Human', 'MASS', 'PATH'], time: 'TIME', pause: 'PAUSE', play: 'PLAY', speed: '×{s}', step: 'STEP', oneCycle: 'one cycle', sound: 'SOUND', on: 'ON', off: 'OFF', note: 'Y — close · sticks work with the menu open' },
+  exitCatalog: 'CATALOG', howSensor: 'SENSOR NOTICES', howTracery: 'THE TRACERY GRAMMAR SPEAKS', howWorld: 'THE WORLD CHANGES',
+  howText: 'Every statement of both systems is unfolded by the grammar <b>Tracery</b> — from a seed. The same seed gives the same world; this one was built from seed <b id="intro-seed">0000</b>.',
+  seedLabel: 'SEED OF THIS WORLD', seedBuildLong: 'Build from seed', seedCopyLong: 'Copy link', seedBuild: 'Build', seedCopy: 'Link',
+  seedTitle: 'Set a seed: the same seed gives the same world', seedBad: 'A seed is a whole number from 1 to 999999', seedMade: 'World from seed {seed}', seedCopied: 'Link copied', seedCopyFail: 'Could not copy — address: {url}',
+  vr: { title: 'LETTERS FROM SPACE', seed: 'seed {n}', mode: 'PERCEPTION', modes: ['Human', 'MASS', 'PATH'], time: 'TIME', pause: 'PAUSE', play: 'PLAY', speed: '×{s}', step: 'STEP', oneCycle: 'one cycle', sound: 'SOUND', on: 'ON', off: 'OFF', exit: 'EXIT', exitNote: 'to browser', note: 'Y — close · sticks work with the menu open' },
 };
 
 export const manifestHtml = (lang) => (lang === 'en' ? manifestEn : manifestRu).map((p) => `<p>${p}</p>`).join('');

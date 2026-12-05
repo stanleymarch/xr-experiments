@@ -214,21 +214,34 @@ export function createPath({ world, rng, grammar, cfg, emit, events }) {
   // можно. Мир отказывает такой маршрут. Измерено до правила: на seed 1 уже в 25-м цикле (опыт
   // стартует после 36-го) тупик нависал над входным пандусом — просветы 0,72–1,67 м; на seed 2 и 3 —
   // в 260-м и 63-м циклах. С правилом такого места нет ни в одном из 300 циклов на трёх seed
-  // (core.test.mjs, раздел 3b). Состыкованные звенья (общий узел) не спорят: с одного на другое переходят.
-  // Координаты здесь в вокселях (2 м): 0,65 — полуширина настила, 1,1 — 2,2 м, 0,325 — 0,65 м.
-  const DECK_HALF = 0.65, HEADROOM = 1.1, STEP_V = 0.325;
+  // (core.test.mjs, раздел 3b). Общий узел освобождает от правила только саму площадку узла (1,9 м —
+  // радиус, на который опираются ноги): у узла звенья сходятся, и подъём, отходящий от площадки, рядом
+  // с ней выше соседа на ступеньку — это вход на пандус, а не нависание. Дальше площадки правило действует
+  // и для общего узла, и для соседних звеньев одного маршрута, и в обе стороны: зона нового настила —
+  // над чужим звеном и зона чужого — над новым (мост в 1,6 м от площадки начала тупика и на 0,68 м выше
+  // неё проходил меру с одним направлением: один мир из 30). Прежде общий узел освобождал звенья целиком:
+  // тупик или разворот вокруг препятствия мог подняться и лечь плитой на высоте пояса над дорогой, по
+  // которой идут (измерено на 30 мирах из диапазона опыта к моменту входа — 36-й цикл: в 30 из 30,
+  // около 20 мест на мир за пределами площадок; посетитель проходит сквозь плиту, а где она ниже —
+  // оказывается на ней).
+  // Площадка узла — тоже настил. Полосы настилов правило меряет по парам звеньев, а площадка шире
+  // полосы (радиус 1,75 м против полуширины 1,3 м): настил, прошедший в 1,3–1,8 м от центра чужого
+  // узла, накрывал край площадки плитой на 0,7–1,1 м выше неё — меру не встречал (seed 1: пандус
+  // рядом с площадкой в 36-м цикле, мост над тупиком в 250-м; поручень обода уходил под плиту).
+  // Поэтому плита звена не должна накрывать ни одну точку площадки, где стоят (внутри обода, 1,62 м),
+  // на высоте тела — и своего узла тоже, кроме концов самого звена.
+  // Координаты здесь в вокселях (2 м): 0,65 — полуширина настила, 1,1 — 2,2 м, 0,325 — 0,65 м, 0,95 — 1,9 м,
+  // 0,81 — 1,62 м (обод площадки).
+  const DECK_HALF = 0.65, HEADROOM = 1.1, STEP_V = 0.325, PLAT_V = 0.95, PLAT_W = 0.81;
   const deckLine = (r, kind) => (kind === 'bridge' ? [r[0], r[r.length - 1]] : r);
   const sameNode = (p, q) => p[0] === q[0] && p[1] === q[1] && p[2] === q[2];
-  // Не встаёт ли новый настил слишком близко над каким-либо живым настилом (или под ним)?
-  // skip — маршрут, который заменяем (он при замене исчезает).
   const deckLog = [];   // последние отказы по проходимости: для разбора и тестов
-  function deckClear(pts, kind, skip, cycle = 0) {
-    const line = deckLine(pts, kind), others = [];
-    for (const r of routes.values()) {
-      if (r === skip) continue;
-      const dl = deckLine(r.pts, r.kind);
-      for (let k = 1; k < dl.length; k++) others.push([dl[k - 1], dl[k]]);
-    }
+  // Ложится ли зона настила (ось и края ±0,9 м, шаг 0,5 м вдоль) на высоте тела над каким-либо звеном
+  // из axes? Общий узел: точка на самой его площадке спором не считается (звено с собой — просвет 0).
+  // quiet — без записи в журнал: так PATH чувствует направление тупика до того, как высказывание сказано.
+  function zoneOver(line, axes, cycle, quiet, kind, reverse) {
+    // отбор по габаритам: звено, до которого проба не достаёт (полуширина настила + край зоны), не считается
+    const M = DECK_HALF + 0.45 + 0.05, boxes = axes.map(([c, d]) => ({ c, d, x0: Math.min(c[0], d[0]) - M, x1: Math.max(c[0], d[0]) + M, z0: Math.min(c[2], d[2]) - M, z1: Math.max(c[2], d[2]) + M }));
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1], b = line[i];
       const dx = b[0] - a[0], dz = b[2] - a[2], hl = Math.hypot(dx, dz);
@@ -239,20 +252,98 @@ export function createPath({ world, rng, grammar, cfg, emit, events }) {
         const t = s / n, y = a[1] + (b[1] - a[1]) * t, px = a[0] + dx * t, pz = a[2] + dz * t;
         for (const off of [0, -0.45, 0.45]) {        // ось и края зоны, где может стоять посетитель (±0,9 м)
           const x = px + rx * off, z = pz + rz * off;
-          for (const [c, d] of others) {
-            if (sameNode(c, a) || sameNode(d, a) || sameNode(c, b) || sameNode(d, b)) continue;
+          for (const { c, d, x0, x1, z0, z1 } of boxes) {
+            if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+            const shared = sameNode(c, a) || sameNode(d, a) ? a : sameNode(c, b) || sameNode(d, b) ? b : null;
+            if (shared && Math.hypot(x - shared[0], z - shared[2]) <= PLAT_V) continue;
             const ex = d[0] - c[0], ez = d[2] - c[2], l2 = ex * ex + ez * ez;
             const u = l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((x - c[0]) * ex + (z - c[2]) * ez) / l2));
             const qx = c[0] + u * ex - x, qz = c[2] + u * ez - z;
             if (qx * qx + qz * qz > DECK_HALF * DECK_HALF) continue;   // эта точка не накрыта тем настилом
-            const gap = Math.abs(y - (c[1] + u * (d[1] - c[1])));
+            const h = c[1] + u * (d[1] - c[1]), gap = Math.abs(y - h);
             if (gap > STEP_V && gap < HEADROOM) {
-              deckLog.push({ cycle, kind, new: [a, b], other: [c, d], gap: +gap.toFixed(2), at: [+x.toFixed(2), +z.toFixed(2)], above: y > c[1] + u * (d[1] - c[1]) });
-              if (deckLog.length > 400) deckLog.shift();
-              return false;
+              if (!quiet) {
+                deckLog.push({ cycle, kind, new: reverse ? [c, d] : [a, b], other: reverse ? [a, b] : [c, d], gap: +gap.toFixed(2), at: [+x.toFixed(2), +z.toFixed(2)], above: reverse ? h > y : y > h });
+                if (deckLog.length > 400) deckLog.shift();
+              }
+              return true;
             }
           }
         }
+      }
+    }
+    return false;
+  }
+  // Накрывает ли плита звена [a, b] точку площадки узла n, где можно стоять, на высоте тела?
+  // Пол площадки достаёт до плиты на отрезке оси звена длиной 2c вокруг ближайшей точки (c — насколько
+  // площадка заходит за край плиты); просвет линейно меняется вдоль звена, поэтому меряются концы.
+  // Возвращает { u, gap } или null. n — не конец этого звена (свою площадку звено покидает свободно).
+  function slabOverPlatform(a, b, n) {
+    const M = DECK_HALF + PLAT_W;
+    if (n[0] < Math.min(a[0], b[0]) - M || n[0] > Math.max(a[0], b[0]) + M || n[2] < Math.min(a[2], b[2]) - M || n[2] > Math.max(a[2], b[2]) + M) return null;
+    const ex = b[0] - a[0], ez = b[2] - a[2], len = Math.hypot(ex, ez);
+    if (len < 1e-9) return null;
+    const ux = ex / len, uz = ez / len, px = n[0] - a[0], pz = n[2] - a[2];
+    const un = px * ux + pz * uz, av = Math.abs(-px * uz + pz * ux);
+    if (av > M) return null;
+    const c = av <= DECK_HALF ? PLAT_W : Math.sqrt(PLAT_W * PLAT_W - (av - DECK_HALF) * (av - DECK_HALF));
+    const lo = Math.max(0, un - c), hi = Math.min(len, un + c);
+    if (hi < lo) return null;
+    for (const u of hi - lo < 1e-9 ? [lo] : [lo, hi]) {
+      const gap = Math.abs(a[1] + (b[1] - a[1]) * (u / len) - n[1]);
+      if (gap > STEP_V && gap < HEADROOM) return { u, gap };
+    }
+    return null;
+  }
+  // Не встаёт ли новый настил слишком близко над каким-либо живым настилом (или под ним)?
+  // skip — маршрут, который заменяем (он при замене исчезает).
+  function deckClear(pts, kind, skip, cycle = 0, quiet = false) {
+    const line = deckLine(pts, kind), others = [], mine = [], theirNodes = [];
+    for (const r of routes.values()) {
+      if (r === skip) continue;
+      const dl = deckLine(r.pts, r.kind);
+      for (let k = 1; k < dl.length; k++) others.push([dl[k - 1], dl[k]]);
+      for (const p of dl) theirNodes.push(p);
+    }
+    for (let k = 1; k < line.length; k++) mine.push([line[k - 1], line[k]]);
+    // соседние звенья самого маршрута — тоже настилы: разворот назад с подъёмом не должен лечь на них
+    if (zoneOver(line, [...others, ...mine], cycle, quiet, kind, false)) return false;
+    // и наоборот: зона живого настила — над новым или под ним. Считаются только близкие звенья:
+    // у PATH это правило работает на каждое направление тупика, и без отбора по габаритам
+    // один прогон ядра удлинился с 6 до больше 10 минут
+    const box = (pts, m) => ({ x0: Math.min(pts[0][0], pts[pts.length - 1][0]) - m, x1: Math.max(pts[0][0], pts[pts.length - 1][0]) + m, z0: Math.min(pts[0][2], pts[pts.length - 1][2]) - m, z1: Math.max(pts[0][2], pts[pts.length - 1][2]) + m });
+    const R = 1.2, near = box(line, R);
+    for (const seg of others) {
+      const b = box(seg, R);
+      if (b.x1 < near.x0 || b.x0 > near.x1 || b.z1 < near.z0 || b.z0 > near.z1) continue;
+      if (zoneOver(seg, mine, cycle, quiet, kind, true)) return false;
+    }
+    // площадки: плита нового звена — над площадками живых маршрутов и своими (кроме концов звена) …
+    const refuse = (seg, n, hit) => {
+      if (!quiet) {
+        const t = hit.u / Math.hypot(seg[1][0] - seg[0][0], seg[1][2] - seg[0][2]);
+        deckLog.push({ cycle, kind, platform: true, deck: seg, node: n, gap: +hit.gap.toFixed(2), at: [+(seg[0][0] + (seg[1][0] - seg[0][0]) * t).toFixed(2), +(seg[0][2] + (seg[1][2] - seg[0][2]) * t).toFixed(2)], above: seg[0][1] + (seg[1][1] - seg[0][1]) * t > n[1] });
+        if (deckLog.length > 400) deckLog.shift();
+      }
+      return false;
+    };
+    const RN = DECK_HALF + PLAT_W + 0.05, nearN = box(line, RN);
+    for (const seg of mine) {
+      const b = box(seg, RN);
+      for (const n of [...theirNodes, ...line]) {
+        if (sameNode(n, seg[0]) || sameNode(n, seg[1]) || n[0] < b.x0 || n[0] > b.x1 || n[2] < b.z0 || n[2] > b.z1) continue;
+        const hit = slabOverPlatform(seg[0], seg[1], n);
+        if (hit) return refuse(seg, n, hit);
+      }
+    }
+    // … и плиты живых звеньев — над узлами нового маршрута
+    for (const seg of others) {
+      const b = box(seg, RN);
+      if (b.x1 < nearN.x0 || b.x0 > nearN.x1 || b.z1 < nearN.z0 || b.z0 > nearN.z1) continue;
+      for (const n of line) {
+        if (sameNode(n, seg[0]) || sameNode(n, seg[1]) || n[0] < b.x0 || n[0] > b.x1 || n[2] < b.z0 || n[2] > b.z1) continue;
+        const hit = slabOverPlatform(seg[0], seg[1], n);
+        if (hit) return refuse(seg, n, hit);
       }
     }
     return true;
@@ -414,27 +505,39 @@ export function createPath({ world, rng, grammar, cfg, emit, events }) {
 
   // Тупик: от точки сети несколько шагов решётки через свободное пространство.
   // Он ни к чему не ведёт; это длина, потраченная потому, что её есть на что тратить.
-  function opSpur(ev, e, site) {
-    const start = site.route && site.route.pts.length ? site.route.pts[1 + rng.int(Math.max(1, site.route.pts.length - 1))] : null;
-    if (!start) { ev.reason = 'no network to branch from'; return false; }
-    let n = snap(start);
-    if (!open[n]) { ev.reason = 'the branch point is closed'; return false; }
-    const pts = [pos(n)];
-    const dir = rng.pick(HALF), sign = rng() < 0.5 ? 1 : -1;
-    const steps = 2 + e;
-    for (let k = 0; k < steps; k++) {
-      const options = [];
-      for (const { to, e: ed } of adj[n]) {
-        if (!ed.open || !open[to]) continue;
-        const same = (nx(to) - nx(n)) * dir[0] * sign + (ny(to) - ny(n)) * dir[1] * sign + (nz(to) - nz(n)) * dir[2] * sign > 0;
-        options.push({ to, w: same ? 3 : 1 });
+  // PATH чувствует и проходимость: тупик отходит только туда, где его настил не ложится плитой на высоте
+  // тела над чужой дорожкой, — то же правило просвета, что отказало бы маршруту, но проверенное до того,
+  // как высказывание сказано (и до четырёх точек ответвления). Прежде общий узел освобождал звенья целиком:
+  // тупик с подъёмом, отходящий от дороги, нависал над ней — в 30 мирах из 30 к моменту входа. А если такие
+  // тупики просто отказывать, PATH теряет четыре из пяти тупиков и мир пустеет (измерено: 61–84 → 8–15
+  // применённых тупиков за 300 циклов; ответы MASS на PATH — с 52–70% до 24–31%).
+  function opSpur(ev, e, site, cycle) {
+    const parent = site.route;
+    if (!parent || parent.pts.length < 2) { ev.reason = 'no network to branch from'; return false; }
+    const dir = rng.pick(HALF), sign = rng() < 0.5 ? 1 : -1, steps = 2 + e;
+    let pts = null;
+    for (let attempt = 0; attempt < 4 && !pts; attempt++) {
+      const start = parent.pts[1 + rng.int(Math.max(1, parent.pts.length - 1))];
+      if (!start) break;
+      let n = snap(start);
+      if (!open[n]) continue;
+      const line = [pos(n)];
+      for (let k = 0; k < steps; k++) {
+        const options = [];
+        for (const { to, e: ed } of adj[n]) {
+          if (!ed.open || !open[to]) continue;
+          const same = (nx(to) - nx(n)) * dir[0] * sign + (ny(to) - ny(n)) * dir[1] * sign + (nz(to) - nz(n)) * dir[2] * sign > 0;
+          if (cfg.deckRule !== false && !deckClear([...line, pos(to)], 'spur', null, cycle, true)) continue;   // этот шаг положил бы плиту на дорогу
+          options.push({ to, w: same ? 3 : 1 });
+        }
+        if (!options.length) break;
+        const next = rng.weighted(options, (o) => o.w).to;
+        line.push(pos(next));
+        n = next;
       }
-      if (!options.length) break;
-      const next = rng.weighted(options, (o) => o.w).to;
-      pts.push(pos(next));
-      n = next;
+      if (line.length >= 2) pts = line;
     }
-    if (pts.length < 2) { ev.reason = 'no free direction from here'; return false; }
+    if (!pts) { ev.reason = 'no free direction from here'; return false; }
     const route = buildRoute(ev, pts, 'spur', null);
     if (route) ev.target = { kind: 'route', id: route.id, form: 'spur', from: site.route.id };
     return !!route;
@@ -467,7 +570,7 @@ export function createPath({ world, rng, grammar, cfg, emit, events }) {
       case 'carve': return opCarve(ev, e, site, cycle);
       case 'trace': return form === 'bypass' ? opBypass(ev, e, site) : opTrace(ev, e, site);
       case 'connect': return opBridge(ev, e, site);
-      case 'branch': return opSpur(ev, e, site);
+      case 'branch': return opSpur(ev, e, site, cycle);
       case 'redirect': return opRedirect(ev, e, site);
       case 'erase': return opErase(ev, e, site);
       default: ev.reason = 'unknown verb ' + verb; return false;

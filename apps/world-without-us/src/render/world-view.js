@@ -5,6 +5,7 @@ import THREE from './three.js';
 import { WorldField, makeConcreteTexture, makeDotTexture } from './field.js';
 import { buildStructureGeometry } from './mesher.js';
 import { EMPTY, MASS, PATH } from '../core/world.js';
+import { DECK, buildWalkways } from '../core/walkways.js';
 
 export const CELL = 2; // метров на воксель: человек 1,7 м против башен в 20–40 м
 export const COLORS = { gold: 0xffb657, goldHot: 0xffdca3, steel: 0xaebfd1, ice: 0xdfeaf3, deep: 0x24405c, red: 0xff5a36, dust: 0x9aa3ac, human: 0xf3f5f7 };
@@ -15,8 +16,7 @@ const ENV = {
   mass: { fog: 0x1a2431, near: 30, far: 290, top: 0x0a1118, horizon: 0x243246, low: 0x11181f, cloudLit: 0x45607e, cloudShade: 0x1a2634, sun: 0x243a52, cloud: 0.55, cloudScale: 1.3, stars: 0.3, ground: 0x1b232c, site: 0x202a34, sunLight: 0.9, hemi: 0.6 },
   path: { fog: 0x0c1118, near: 30, far: 330, top: 0x05080c, horizon: 0x151c25, low: 0x0a0e13, cloudLit: 0x1b2532, cloudShade: 0x0e131a, sun: 0x000000, cloud: 0.12, cloudScale: 1.6, stars: 1, ground: 0x0e1319, site: 0x111820, sunLight: 0.6, hemi: 0.5 },
 };
-const DECK_W = 2.6, DECK_T = 0.3, RAIL_H = 1.05, RAIL_R = 0.055, CURB_R = 0.07, PLATFORM_R = 1.75;   // настил, м
-const STEP_UP = 0.65, WALK_HW = 1.45, WALK_R = 1.9;   // шаг вверх и досягаемость настила для ног, м
+const DECK_W = DECK.W, DECK_T = DECK.T, RAIL_H = DECK.RAIL_H, RAIL_R = 0.055, CURB_R = 0.07, PLATFORM_R = DECK.PLAT;   // настил, м; пол и ограждения — core/walkways.js
 const GLOW = 0.16;                                 // сила свечения бортов дорожек
 const easeOut = (t) => 1 - Math.pow(1 - Math.max(0, Math.min(1, t)), 3);
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3(), tmpB = new THREE.Box3();
@@ -320,12 +320,13 @@ export class WorldView {
     out.setIndex(idx);
     return out;
   }
-  // Ломаные → цилиндры с сочленениями: путь по решётке честно показан как путь.
-  polylineGeometry(lines, radius, radial) {
-    const parts = [];
-    const cyl = new THREE.CylinderGeometry(radius, radius, 1, radial, 1, true), joint = new THREE.SphereGeometry(radius * 1.3, radial, 5);
+  // Ломаные → цилиндры с сочленениями: путь по решётке честно показан как путь. extra — линии своей толщины (стойки).
+  polylineGeometry(lines, radius, radial, extra = []) {
+    const parts = [], cyls = new Map([[radius, new THREE.CylinderGeometry(radius, radius, 1, radial, 1, true)]]), joint = new THREE.SphereGeometry(radius * 1.3, radial, 5);
     const up = new THREE.Vector3(0, 1, 0), q = new THREE.Quaternion(), ident = new THREE.Quaternion(), scl = new THREE.Vector3();
-    for (const pts of lines) {
+    for (const { pts, radius: r } of [...lines.map((pts) => ({ pts, radius })), ...extra]) {
+      if (!cyls.has(r)) cyls.set(r, new THREE.CylinderGeometry(r, r, 1, radial, 1, true));
+      const cyl = cyls.get(r);
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i], d = b.clone().sub(a), len = d.length();
         if (len < 1e-4) continue;
@@ -335,7 +336,7 @@ export class WorldView {
       }
     }
     const out = this.mergeParts(parts.map(({ g, m }, i) => ({ g: g.clone(), m })));
-    cyl.dispose(); joint.dispose();
+    for (const c of cyls.values()) c.dispose(); joint.dispose();
     return out;
   }
   // Настил: плиты по звеньям (наклонные — пандусы) и площадки в узлах; порядок — вдоль маршрута,
@@ -356,22 +357,30 @@ export class WorldView {
       // площадка в узле — чуть ниже плит, чтобы не спорить с ними по глубине
       parts.push({ g: new THREE.CylinderGeometry(PLATFORM_R, PLATFORM_R, DECK_T, 14), m: new THREE.Matrix4().makeTranslation(b.x, b.y - DECK_T / 2 - 0.006, b.z) });
     }
+    // площадка и в начале маршрута: пол и ограждения считаются по всем узлам (walkways.js),
+    // и начало, где посетитель входит на дорожку, не должно висеть без опоры
+    const p0 = pts[0];
+    parts.push({ g: new THREE.CylinderGeometry(PLATFORM_R, PLATFORM_R, DECK_T, 14), m: new THREE.Matrix4().makeTranslation(p0.x, p0.y - DECK_T / 2 - 0.006, p0.z) });
     return this.mergeParts(parts);
   }
-  // Поручни и бордюры — две ломаные по краям настила, подняты на lift над его верхом.
-  railGeometry(pts, radius, lift) {
-    const up = new THREE.Vector3(0, 1, 0), rights = [];
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
-      const f = b.clone().sub(a);
-      if (f.lengthSq() < 1e-6) f.set(0, 0, 1);
-      f.normalize();
-      rights.push(new THREE.Vector3().crossVectors(up, f).normalize());
+  // Поручни, борт и свечение — одна линия (walkways.js: край объединения всех настилов), у каждого
+  // своя толщина и подъём; стойки-ориентиры входят только в поручни. Линия лежит на настиле и
+  // приписана к маршруту; когда набор настилов меняется, соседи тоже получают новую линию — иначе
+  // поручень начинался посреди прохода.
+  setRailLines(v, lines, posts = v.posts || []) {
+    const key = JSON.stringify(lines) + '|' + JSON.stringify(posts);
+    if (v.railKey === key) return false;
+    v.railKey = key; v.railLines = lines; v.posts = posts;
+    for (const [m, radius, lift] of [[v.rails, RAIL_R, RAIL_H], [v.curbs, CURB_R, 0.04], [v.glow, CURB_R * 3.4, 0.04]]) {
+      const lifted = lines.map((l) => l.map((p) => new THREE.Vector3(p[0], p[1] + lift, p[2])));
+      const extra = m === v.rails ? posts.map((p) => ({ pts: p.map((q) => new THREE.Vector3(q[0], q[1], q[2])), radius: RAIL_R * 1.8 })) : [];
+      m.geometry.dispose();
+      m.geometry = this.polylineGeometry(lifted, radius, 6, extra);
     }
-    const off = DECK_W / 2 - 0.08;
-    const left = pts.map((p, i) => p.clone().addScaledVector(rights[i], off).addScaledVector(up, lift));
-    const right = pts.map((p, i) => p.clone().addScaledVector(rights[i], -off).addScaledVector(up, lift));
-    return this.polylineGeometry([left, right], radius, 6);
+    v.totals = [v.deck, v.rails, v.curbs, v.glow, v.core].map((m) => m.geometry.index.count);
+    // дорожка, раскрытая целиком, остаётся раскрытой; раскрывающаяся идёт дальше по новым суммам
+    if (!(v.born >= 0)) for (const m of [v.deck, v.rails, v.curbs, v.glow, v.core]) m.geometry.setDrawRange(0, Infinity);
+    return true;
   }
   addRoute(route, animate = true) {
     const pts = this.deckPoints(route), line = this.routePoints(route);
@@ -379,16 +388,18 @@ export class WorldView {
     const id = route.id;
     const core = new THREE.Mesh(this.polylineGeometry([line], 0.16, 6), this.matRouteCore);   // ось маршрута — для восприятий MASS и PATH
     const deck = new THREE.Mesh(this.deckGeometry(pts), this.matDeck);
-    const rails = new THREE.Mesh(this.railGeometry(pts, RAIL_R, RAIL_H), this.matRail);
-    const curbs = new THREE.Mesh(this.railGeometry(pts, CURB_R, 0.04), this.matRail);
-    const glow = new THREE.Mesh(this.railGeometry(pts, CURB_R * 3.4, 0.04), this.transparent('свечение маршрутов PATH', new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
+    // поручни, борт и свечение — линия по объединению всех настилов; её ставит rebuildWalkable()
+    const blank = () => this.polylineGeometry([], RAIL_R, 6);
+    const rails = new THREE.Mesh(blank(), this.matRail);
+    const curbs = new THREE.Mesh(blank(), this.matRail);
+    const glow = new THREE.Mesh(blank(), this.transparent('свечение маршрутов PATH', new THREE.MeshBasicMaterial({ color: 0xff8a1f, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
     deck.receiveShadow = true;
     deck.userData = { kind: 'route', id }; deck.name = 'ws-route-' + id;   // выбирается кликом
     for (const m of [core, rails, curbs, glow]) { m.userData = { kind: 'route', id }; m.raycast = () => {}; }
     glow.renderOrder = 5;
     for (const m of [deck, rails, curbs, glow, core]) this.g.routes.add(m);
     const v = {
-      route, core, deck, rails, curbs, glow, deckPts: pts, born: animate ? this.time : -1e9, dying: 0, dull: false,
+      route, core, deck, rails, curbs, glow, deckPts: pts, railKey: null, railLines: [], born: animate ? this.time : -1e9, dying: 0, dull: false,
       mid: pts[Math.floor(pts.length / 2)].clone(),
       totals: [deck, rails, curbs, glow, core].map((m) => m.geometry.index.count),
     };
@@ -425,40 +436,22 @@ export class WorldView {
     const own = [v.glow.material, ...(v.fading || [])];
     for (const m of own) { m.dispose(); const i = this.transp.findIndex((t) => t.material === m); if (i >= 0) this.transp.splice(i, 1); }
   }
-  // ── проходимые поверхности: реестр настилов живых маршрутов ─────────────────
+  // ── проходимые поверхности: пол, препятствия и ограждения настилов живых маршрутов ─────
+  // Считается в core/walkways.js целиком для всего набора настилов; пересчитывается, только когда
+  // набор изменился (маршрут вырос или исчез) — точки настила после постройки не меняются.
   rebuildWalkable() {
-    this.walkSegs = []; this.walkNodes = [];
-    for (const v of this.routeViews.values()) {
-      if (!v.route) continue;
-      const pts = v.deckPts;
-      for (let i = 1; i < pts.length; i++) {
-        if (Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z) < 0.5) continue;   // вертикального звена нет
-        this.walkSegs.push([pts[i - 1].x, pts[i - 1].y, pts[i - 1].z, pts[i].x, pts[i].y, pts[i].z, v.route.id]);
-      }
-      for (const p of pts) this.walkNodes.push([p.x, p.y, p.z]);
-    }
+    const live = [...this.routeViews.values()].filter((v) => v.route);
+    const stamp = live.map((v) => v.route.id).join(',');
+    if (stamp === this.walkStamp) return;
+    this.walkStamp = stamp;
+    this.walk = buildWalkways(live.map((v) => ({ id: v.route.id, pts: v.deckPts.map((p) => [p.x, p.y, p.z]) })));
+    this.walkSegs = this.walk.segs.map((s) => [s.ax, s.ay, s.az, s.ax + s.ex * s.len, s.ay + s.slope * s.len, s.az + s.ez * s.len, s.id]);
+    for (const v of live) this.setRailLines(v, this.walk.rails.get(v.route.id) || [], this.walk.posts.get(v.route.id) || []);   // у соседей нового настила линия меняется тоже
   }
-  // Пол под ногами в точке (x, z): самый высокий настил не выше y + STEP_UP; иначе земля (0).
-  floorAt(x, z, y) {
-    let best = 0, segBest = 0;
-    for (const s of this.walkSegs) {
-      const dx = s[3] - s[0], dz = s[5] - s[2], l2 = dx * dx + dz * dz;
-      if (l2 < 1e-6) continue;
-      const t = Math.max(0, Math.min(1, ((x - s[0]) * dx + (z - s[2]) * dz) / l2));
-      const px = s[0] + t * dx - x, pz = s[2] + t * dz - z;
-      if (px * px + pz * pz > WALK_HW * WALK_HW) continue;
-      const h = s[1] + t * (s[4] - s[1]);
-      if (h <= y + STEP_UP && h > segBest) segBest = h;
-    }
-    best = segBest;
-    for (const n of this.walkNodes) {
-      const dx = n[0] - x, dz = n[2] - z;
-      if (dx * dx + dz * dz <= WALK_R * WALK_R && n[1] <= y + STEP_UP && n[1] > best) best = n[1];
-    }
-    // На звене поверхность звена и есть пол: площадка узла выше неё — не «шаг вверх», а край площадки
-    // на расстоянии. По пандусу поднимаются вместе с настилом, а не вспрыгивают на площадку за метр до неё.
-    return segBest > 0 && best > segBest + 0.25 ? segBest : best;
-  }
+  // Пол под ногами в точке (x, z): настил дорожки или земля.
+  floorAt(x, z, y) { return this.walk ? this.walk.floorAt(x, z, y) : 0; }
+  // Плита настила на высоте тела: сквозь дорожку не проходят.
+  deckBlocked(x, z, feet) { return this.walk ? this.walk.blocked(x, z, feet) : false; }
 
   // ── поля плотности (восприятие MASS) ─────────────────────────────────────────
   buildVolumes() {
@@ -937,6 +930,7 @@ export class WorldView {
     this.pCount = 0; this.pGeo.setDrawRange(0, 0);
     this.select(null);
     this.seenEvent = 0;
+    this.walkStamp = '';   // другой мир: номера маршрутов начинаются заново, штамп набора не годится
     this.sync(1);
     this.setView(this.view);
   }

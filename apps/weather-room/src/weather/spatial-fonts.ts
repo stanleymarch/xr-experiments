@@ -22,18 +22,22 @@
  *
  * `weather.uikitml` keeps its four used `.ttf` declarations untouched (they
  * build the family map this module overrides). If a face is added/renamed
- * there, update `SPATIAL_FONT_FILES` below and regenerate the atlases. The
- * pre-generated fast path (`font-atlas.ts`) serves the full charset directly;
- * this module remains the fallback if those static assets are unavailable.
+ * there, update `SPATIAL_FONT_FILES` below and regenerate the atlases.
+ *
+ * One owner for the fallback: `font-atlas.ts` patches
+ * `UIKit.TTFLoader.prototype.loadAsync` before `World.create()`, so the loaders
+ * installed here simply call that patched loader with the face's TTF URL. The
+ * baked full-charset face (or, when the baked atlas is unavailable, an
+ * on-device generation with `SPATIAL_ATLAS_OPTIONS` — never the stock ASCII
+ * default) comes back through the same memoised pipeline promise as the SDK's
+ * `@font-face` preload.
  */
 
 import { UIKit } from '@iwsdk/core';
 import type { UIKitMLAsset } from '@iwsdk/core';
-import {
-  SPATIAL_ATLAS_FONT_SIZE,
-  SPATIAL_ATLAS_TEXTURE_SIZE,
-  SPATIAL_FONT_CHARSET,
-} from './font-charset.js';
+import { firstFontOf } from './font-atlas.js';
+import type { SpatialFontFace } from './font-atlas.js';
+import { SPATIAL_FONT_CHARSET } from './font-charset.js';
 
 /** Family → weight → TTF file, mirroring the used faces in weather.uikitml. */
 const SPATIAL_FONT_FILES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -53,46 +57,22 @@ const absoluteFontUrl = (file: string): string =>
   new URL(`${import.meta.env.BASE_URL}${file.replace(/^\/+/u, '')}`, window.location.href).href;
 
 /** One resolved MSDF face: the non-URL member of the SDK's own family map. */
-type SpatialFontFace = Exclude<UIKit.MSDFResult[string][number], string>;
-
 type FontLoaderFn = () => Promise<SpatialFontFace>;
 
-function firstFontOf(loaded: UIKit.MSDFResult, source: string): SpatialFontFace {
-  const firstFamily = Object.values(loaded)[0];
-  const font =
-    firstFamily == null
-      ? undefined
-      : Object.values(firstFamily).find(
-          (entry): entry is SpatialFontFace => typeof entry !== 'string',
-        );
-  if (font == null) throw new Error(`Spatial font "${source}" produced no font face.`);
-  return font;
-}
+/**
+ * Resolve a face through the patched baked loader (see module header). A failed
+ * face rejects (UIKit logs it and leaves the face unresolved) instead of
+ * rendering tofu boxes — the ASCII path no longer exists anywhere.
+ */
 function charsetLoader(url: string): FontLoaderFn {
-  return () =>
-    new UIKit.TTFLoader()
-      // Array input: TTFInput is `string | TTFInputItem[]`; a bare object is rejected by the type.
-      .loadAsync([
-        {
-          url,
-          charset: SPATIAL_FONT_CHARSET,
-          fontSize: SPATIAL_ATLAS_FONT_SIZE,
-          textureSize: SPATIAL_ATLAS_TEXTURE_SIZE,
-          fieldRange: 4,
-          padding: 4,
-          fixOverlaps: true,
-        },
-      ])
-      // No ASCII fallback: a failed face rejects (UIKit logs it and leaves
-      // the face unresolved) instead of rendering tofu boxes.
-      .then((loaded) => firstFontOf(loaded, url));
+  return () => new UIKit.TTFLoader().loadAsync(url).then((loaded) => firstFontOf(loaded, url));
 }
 
 /**
- * Replace the panel root's MSDF loaders with charset-aware ones covering
- * {@link SPATIAL_FONT_CHARSET}. Safe to call once the `weather-panel`
- * scene object exists; returns `false` (leaving the preloaded atlas in place)
- * when the panel or its UIKit root is not ready yet.
+ * Replace the panel root's MSDF loaders with ones that resolve through the
+ * baked pipeline. Safe to call once the `weather-panel` scene object exists;
+ * returns `false` (leaving the preloaded atlas in place) when the panel or its
+ * UIKit root is not ready yet.
  */
 export function installSpatialFonts(panel: UIKitMLAsset | null | undefined): boolean {
   // Component.setProperties merges over the existing base layer

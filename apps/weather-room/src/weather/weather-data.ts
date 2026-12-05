@@ -795,6 +795,9 @@ export interface LoadWeatherOptions {
  * device geolocation (else manual override, else cached IP, else fixed) ->
  * Open-Meteo -> MET Norway -> wttr.in -> synthetic demo.
  * `previous` enables a TTL check so refresh actions do not hammer the API.
+ * App paths all go through location-flow.ts `loadAndStore()`, which passes no
+ * `previous` on purpose (the loader's TTL gate in update() already bounds
+ * refreshes); the parameter stays for direct callers and tests.
  */
 export async function loadWeather(
   previous?: WeatherDataset,
@@ -835,10 +838,16 @@ export async function loadWeather(
     }
   }
 
-  // Best-effort IP refresh for the NEXT load, started strictly AFTER the
-  // device/manual attempt so a same-load cache write can never outrank the
-  // device fix. Skipped when the device or a manual override already answered.
-  if (location.origin !== 'device' && location.origin !== 'manual') {
+  // IP lookup for the NEXT load, started strictly AFTER the device/manual
+  // attempt so a same-load cache write can never outrank the device fix, and
+  // as early as possible: its answer is usually in by the time the first
+  // dataset is stored, which is what lets location-flow.ts apply a late IP
+  // place without a second wait. Skipped when the device or a manual override
+  // already answered, and when the caller supplied the place: a pre-resolved
+  // IP fix was looked up (and cached) by that caller moments ago, so asking
+  // again would run the five-service race twice for one load. Concurrent
+  // callers share one race (see lookupIpLocation).
+  if (options?.location == null && location.origin !== 'device' && location.origin !== 'manual') {
     void refreshIpLocationCache();
   }
 

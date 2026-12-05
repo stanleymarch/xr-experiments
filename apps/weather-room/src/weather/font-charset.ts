@@ -2,7 +2,7 @@
  * Character coverage and atlas options shared by the runtime spatial-font
  * fallback and the build-time MSDF atlas generator. No DOM or SDK imports:
  * `scripts/font-atlas/generate.js` evaluates this module in a browser through
- * Vite, while `spatial-fonts.ts` imports the same constants.
+ * Vite, while `font-pipeline.ts`/`font-atlas.ts` import the same constants.
  */
 
 function rangeString(first: number, last: number): string {
@@ -43,3 +43,20 @@ export const SPATIAL_ATLAS_TEXTURE_SIZE: [number, number] = [1024, 1024];
 
 /** Glyph render size used for the pre-generated and fallback atlases. */
 export const SPATIAL_ATLAS_FONT_SIZE = 48;
+
+/**
+ * The exact atlas options the generator baked with (`scripts/font-atlas/
+ * generate.js` records the same values in `font-atlas-manifest.json`). The
+ * on-device fallback must pass these — INCLUDING the full charset — to
+ * `UIKit.TTFLoader`; the stock default charset is ASCII-only
+ * (`@pmndrs/uikit/dist/loaders/ttf.js` `DEFAULT_OPTIONS.charset`) and renders
+ * every Cyrillic letter as a tofu box.
+ */
+export const SPATIAL_ATLAS_OPTIONS = Object.freeze({
+  charset: SPATIAL_FONT_CHARSET,
+  fontSize: SPATIAL_ATLAS_FONT_SIZE,
+  textureSize: SPATIAL_ATLAS_TEXTURE_SIZE,
+  fieldRange: 4,
+  padding: 4,
+  fixOverlaps: true,
+});

@@ -82,13 +82,24 @@
  * rely on the browser UA; the header is still set here so non-browser
  * runtimes (Node verification) send `xr-experiments-weather-room`.
  *
- * IP location is best-effort and never blocks the weather chain: the
- * workstation reaches ipapi.co/ipwho.is/bigdatacloud, but from the headset
- * network ipapi.co fails (CORS/TLS) and bigdatacloud times out. api.ipify.org
- * answers from the headset but returns an IP only (no coordinates), so it is
- * deliberately NOT a location source. Successful lookups are cached to
- * localStorage for the next load; the current load always proceeds with
- * manual/fallback coordinates instead of waiting.
+ * IP location is best-effort and never blocks the weather chain. Five no-key
+ * services are raced in parallel (ipwho.is, ipinfo.io, freeipapi.com,
+ * get.geojs.io, BigDataCloud; see fetchIpLocation) and the winner is cached to
+ * localStorage for the next load. An IP place is approximate by nature — it
+ * names the network's exit, not the viewer — and the services can disagree:
+ * measured from one workstation network, the same public IP resolved to
+ * Amsterdam by ipwho.is/ipinfo.io/freeipapi/geojs and to Moscow by
+ * BigDataCloud. The old sequential chain began with ipapi.co and spent its
+ * whole first 5 s budget on that one host; from that network ipapi.co
+ * answered HTTP 429 to curl's default client and HTTP 403 (a Cloudflare
+ * challenge page) to a Quest-like User-Agent, so it is no longer asked. From
+ * the headset network (earlier measurement, published build, in-page fetch)
+ * ipapi.co fails (CORS/TLS) and bigdatacloud times out — a parallel race
+ * tolerates both. api.ipify.org answers from the headset but returns an IP
+ * only (no coordinates), so it is deliberately NOT a location source, and
+ * neither is get.geojs.io/v1/ip.json for the same reason (measured: its body
+ * is the address alone); that host is asked for its geolocation document
+ * (/v1/ip/geo.json) instead.
  */
 
 import type { WeatherHour } from './weather-data.js';
@@ -96,8 +107,26 @@ import type { WeatherHour } from './weather-data.js';
 /** Per-provider network budget: one dead host must not stall the chain. */
 export const PROVIDER_TIMEOUT_MS = 8_000;
 
-/** Per-service budget inside the IP-location fallback (tried in order). */
+/** Per-service budget inside the IP-location race: every service gets the same one, and all run at once. */
 const IP_LOOKUP_TIMEOUT_MS = 5_000;
+
+/**
+ * Grace window opened by the first valid IP answer. Time to first byte
+ * measured from one workstation network (3 requests each): ipwho.is
+ * 0.31–0.51 s, BigDataCloud 0.28–0.55 s, ipinfo.io 0.50–0.82 s,
+ * get.geojs.io 0.54–0.76 s, freeipapi.com 0.75–0.93 s (its 307 redirect
+ * included). The two fastest overlap and disagreed on that network (Amsterdam
+ * vs Moscow for the same public IP), so a bare "first valid answer wins"
+ * would flip the place from one load to the next. The window lets answers
+ * that arrive nearly together be ranked by service priority instead, and it
+ * is the only latency the race adds: the result follows the first valid
+ * answer by at most this much. On that network ipwho.is and BigDataCloud land
+ * inside it, ipinfo.io and get.geojs.io straddle its edge, and freeipapi.com
+ * mostly closes after it. BigDataCloud's Moscow therefore wins only when all
+ * four higher-priority services fail or answer more than this much later than
+ * the first valid answer.
+ */
+const IP_RACE_GRACE_MS = 400;
 
 export type ProviderId = 'open-meteo' | 'met-no' | 'wttr';
 
@@ -621,114 +650,207 @@ function parseUtcOffset(text: unknown): number | undefined {
 }
 
 /**
- * Best-effort reverse-geocode of bare IP coords into "City, CC" via the
- * BigDataCloud reverse-geocode-client endpoint (with-coordinates form).
- * Never throws: naming is cosmetic, the coords stand on their own.
+ * Builds the location from one service's answer. Throws with the service
+ * label when the coordinates are missing or out of range, so an answer that
+ * cannot be used loses the race instead of winning it.
  */
-async function reverseGeocodeName(latitude: number, longitude: number): Promise<string | null> {
+const ipLocation = (
+  label: string,
+  latitude: unknown,
+  longitude: unknown,
+  place: string,
+  utcOffsetMin?: number,
+): IpLocation => {
+  const lat = toNum(latitude);
+  const lon = toNum(longitude);
+  if (!isValidCoords(lat, lon)) {
+    throw new Error(`${label} returned no coordinates`);
+  }
+  return { latitude: lat as number, longitude: lon as number, place, utcOffsetMin };
+};
+
+interface IpService {
+  /** Stable name inside the combined error, e.g. "IP lookup (ipwho.is)". */
+  readonly label: string;
+  readonly url: string;
+  /** Parses one answer into a location; throws with `label` when it is unusable. */
+  readonly read: (payload: unknown) => IpLocation;
+}
+
+/**
+ * Highest priority first: the rank decides between valid answers that arrive
+ * inside the grace window. Every service names the place itself ("City, CC"),
+ * so nothing is ever reverse-geocoded after the fact — naming can neither
+ * delay nor break the winner. Field layouts are the ones measured live.
+ */
+const IP_SERVICES: readonly IpService[] = [
+  {
+    label: 'IP lookup (ipwho.is)',
+    url: 'https://ipwho.is/',
+    read: (payload) => {
+      const record = payload as {
+        success?: unknown;
+        latitude?: unknown;
+        longitude?: unknown;
+        city?: unknown;
+        country_code?: unknown;
+        timezone?: { utc?: unknown };
+      };
+      if (record.success === false) {
+        throw new Error('IP lookup (ipwho.is) reported failure');
+      }
+      return ipLocation(
+        'IP lookup (ipwho.is)',
+        record.latitude,
+        record.longitude,
+        joinPlace(record.city, record.country_code),
+        parseUtcOffset(record.timezone?.utc),
+      );
+    },
+  },
+  {
+    label: 'IP lookup (ipinfo.io)',
+    url: 'https://ipinfo.io/json',
+    read: (payload) => {
+      // `loc` is one "lat,lon" string; the timezone is an IANA name, not an offset.
+      const record = payload as { loc?: unknown; city?: unknown; country?: unknown };
+      const [latitude, longitude] = typeof record.loc === 'string' ? record.loc.split(',') : [];
+      return ipLocation(
+        'IP lookup (ipinfo.io)',
+        latitude,
+        longitude,
+        joinPlace(record.city, record.country),
+      );
+    },
+  },
+  {
+    label: 'IP lookup (freeipapi.com)',
+    // Answers through a 307 to free.freeipapi.com. Measured: both hops carry
+    // Access-Control-Allow-Origin: *, also when asked with "Origin: null" (what
+    // a browser sends on the redirected hop), so the redirect is transparent.
+    url: 'https://freeipapi.com/api/json/',
+    read: (payload) => {
+      const record = payload as {
+        latitude?: unknown;
+        longitude?: unknown;
+        cityName?: unknown;
+        countryCode?: unknown;
+      };
+      return ipLocation(
+        'IP lookup (freeipapi.com)',
+        record.latitude,
+        record.longitude,
+        joinPlace(record.cityName, record.countryCode),
+      );
+    },
+  },
+  {
+    label: 'IP lookup (geojs.io)',
+    // The geolocation document: /v1/ip/json on this host returns the address only.
+    url: 'https://get.geojs.io/v1/ip/geo.json',
+    read: (payload) => {
+      // Coordinates arrive as numeric strings; `toNum` accepts those.
+      const record = payload as {
+        latitude?: unknown;
+        longitude?: unknown;
+        city?: unknown;
+        country_code?: unknown;
+      };
+      return ipLocation(
+        'IP lookup (geojs.io)',
+        record.latitude,
+        record.longitude,
+        joinPlace(record.city, record.country_code),
+      );
+    },
+  },
+  {
+    label: 'IP lookup (bigdatacloud)',
+    // No-coordinates form = IP geolocation (the payload says so in lookupSource).
+    url: 'https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en',
+    read: (payload) => {
+      const record = payload as {
+        latitude?: unknown;
+        longitude?: unknown;
+        city?: unknown;
+        countryCode?: unknown;
+      };
+      return ipLocation(
+        'IP lookup (bigdatacloud)',
+        record.latitude,
+        record.longitude,
+        joinPlace(record.city, record.countryCode),
+      );
+    },
+  },
+];
+
+/** One service: bounded fetch, then the parse. Rejects with a failure that names the service. */
+async function queryIpService(service: IpService, timeoutMs: number): Promise<IpLocation> {
   try {
-    const payload = (await fetchJsonWithTimeout(
-      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`,
-      'Reverse-geocode',
-      IP_LOOKUP_TIMEOUT_MS,
-    )) as { city?: unknown; locality?: unknown; countryCode?: unknown };
-    const place = joinPlace(payload.city ?? payload.locality, payload.countryCode);
-    return place === '' ? null : place;
-  } catch {
-    return null;
+    const payload = await fetchJsonWithTimeout(service.url, service.label, timeoutMs);
+    return service.read(payload);
+  } catch (error) {
+    // fetchJsonWithTimeout names the service for HTTP statuses and timeouts.
+    // A network-level failure (offline, DNS, blocked by CORS) arrives as the
+    // browser's own message and names nothing — harmless in a chain read in
+    // order, useless in a parallel race whose combined error is read by rank.
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(detail.startsWith(service.label) ? detail : `${service.label} ${detail}`);
   }
 }
 
-const withName = async (location: IpLocation): Promise<IpLocation> => {
-  if (location.place !== '') {
-    return location;
-  }
-  const named = await reverseGeocodeName(location.latitude, location.longitude);
-  return named == null ? location : { ...location, place: named };
-};
+/**
+ * Asks every service at once. The first valid answer opens the grace window
+ * (IP_RACE_GRACE_MS); when the window closes, the valid answers collected
+ * inside it are ranked by service priority and the best one wins. A valid
+ * answer after the window is neither waited for nor considered, and the
+ * losing requests simply run out within their own budget. Only when every
+ * service has failed does the promise reject. Losers keep their handlers
+ * attached, so a late rejection of theirs is never unhandled.
+ */
+function raceIpServices(timeoutMs: number): Promise<IpLocation> {
+  return new Promise<IpLocation>((resolve, reject) => {
+    const valid: { rank: number; location: IpLocation }[] = [];
+    const failures: string[] = [];
+    let pending = IP_SERVICES.length;
+    let graceTimer: number | undefined;
+    const settleBest = (): void => {
+      // The window only opens once a valid answer is in, so there is always one.
+      let best = valid[0];
+      for (const candidate of valid) {
+        if (candidate.rank < best.rank) best = candidate;
+      }
+      resolve(best.location);
+    };
+    IP_SERVICES.forEach((service, rank) => {
+      void queryIpService(service, timeoutMs).then(
+        (location) => {
+          valid.push({ rank, location });
+          if (graceTimer == null) graceTimer = setTimeout(settleBest, IP_RACE_GRACE_MS);
+        },
+        (error: unknown) => {
+          failures[rank] = error instanceof Error ? error.message : String(error);
+          pending -= 1;
+          if (pending === 0 && valid.length === 0) {
+            reject(new Error(`IP location failed (${failures.join('; ')})`));
+          }
+        },
+      );
+    });
+  });
+}
 
 /**
- * IP-based location, tried in order: ipapi.co -> ipwho.is -> BigDataCloud
- * (no-coordinates form = IP geolocation, verified live via `lookupSource`).
- * Best-effort: throws a combined error when every service fails and the
- * caller falls back to manual/fixed coordinates without waiting. Never
- * presented as device location.
+ * IP-based location: all services at once, ranked inside the grace window
+ * (see raceIpServices and IP_SERVICES). Rejects with `IP location failed
+ * (...)` only once every service has failed; the caller then falls back to
+ * manual/fixed coordinates. Bounded: a result follows the first valid answer
+ * by at most IP_RACE_GRACE_MS, a failure follows the start by at most
+ * IP_LOOKUP_TIMEOUT_MS. Never presented as device location.
  */
 export async function fetchIpLocation(): Promise<IpLocation> {
-  const failures: string[] = [];
-  try {
-    const payload = (await fetchJsonWithTimeout(
-      'https://ipapi.co/json/',
-      'IP lookup (ipapi.co)',
-      IP_LOOKUP_TIMEOUT_MS,
-    )) as {
-      latitude?: unknown;
-      longitude?: unknown;
-      city?: unknown;
-      country_code?: unknown;
-      utc_offset?: unknown;
-    };
-    const latitude = toNum(payload.latitude);
-    const longitude = toNum(payload.longitude);
-    if (!isValidCoords(latitude, longitude)) {
-      throw new Error('IP lookup (ipapi.co) returned no coordinates');
-    }
-    return await withName({
-      latitude: latitude as number,
-      longitude: longitude as number,
-      place: joinPlace(payload.city, payload.country_code),
-      utcOffsetMin: parseUtcOffset(payload.utc_offset),
-    });
-  } catch (error) {
-    failures.push(error instanceof Error ? error.message : String(error));
-  }
-  try {
-    const payload = (await fetchJsonWithTimeout(
-      'https://ipwho.is/',
-      'IP lookup (ipwho.is)',
-      IP_LOOKUP_TIMEOUT_MS,
-    )) as {
-      success?: unknown;
-      latitude?: unknown;
-      longitude?: unknown;
-      city?: unknown;
-      country_code?: unknown;
-      timezone?: { utc?: unknown };
-    };
-    if (payload.success === false) {
-      throw new Error('IP lookup (ipwho.is) reported failure');
-    }
-    const latitude = toNum(payload.latitude);
-    const longitude = toNum(payload.longitude);
-    if (!isValidCoords(latitude, longitude)) {
-      throw new Error('IP lookup (ipwho.is) returned no coordinates');
-    }
-    return await withName({
-      latitude: latitude as number,
-      longitude: longitude as number,
-      place: joinPlace(payload.city, payload.country_code),
-      utcOffsetMin: parseUtcOffset(payload.timezone?.utc),
-    });
-  } catch (error) {
-    failures.push(error instanceof Error ? error.message : String(error));
-  }
-  try {
-    const payload = (await fetchJsonWithTimeout(
-      'https://api.bigdatacloud.net/data/reverse-geocode-client?localityLanguage=en',
-      'IP lookup (bigdatacloud)',
-      IP_LOOKUP_TIMEOUT_MS,
-    )) as { latitude?: unknown; longitude?: unknown; city?: unknown; countryCode?: unknown };
-    const latitude = toNum(payload.latitude);
-    const longitude = toNum(payload.longitude);
-    if (!isValidCoords(latitude, longitude)) {
-      throw new Error('IP lookup (bigdatacloud) returned no coordinates');
-    }
-    const place = joinPlace(payload.city, payload.countryCode);
-    return { latitude: latitude as number, longitude: longitude as number, place };
-  } catch (error) {
-    failures.push(error instanceof Error ? error.message : String(error));
-  }
-  throw new Error(`IP location failed (${failures.join('; ')})`);
+  return raceIpServices(IP_LOOKUP_TIMEOUT_MS);
 }
 
 const IP_CACHE_KEY = 'weather-room:ip-location';
@@ -769,23 +891,70 @@ export function getCachedIpLocation(): CachedIpLocation | null {
   }
 }
 
+/** Caches a successful lookup for the next page load. Never throws. */
+function cacheIpLocation(found: IpLocation): void {
+  try {
+    const cached: CachedIpLocation = { ...found, at: Date.now() };
+    localStorage.setItem(IP_CACHE_KEY, JSON.stringify(cached));
+  } catch {
+    // Private mode / no storage: the lookup simply is not reused.
+  }
+}
+
+interface IpRace {
+  /** The race's answer, or null when every service failed. Never rejects. */
+  readonly result: Promise<IpLocation | null>;
+  settled: boolean;
+}
+
 /**
- * Fire-and-forget IP refresh for the NEXT load. Never rejects and never
- * blocks: the current weather fetch already proceeds with manual/fallback
+ * The latest race, in flight or settled. It stays after settling so the load
+ * that started it can still read the answer once it is no longer pending.
+ */
+let ipRace: IpRace | null = null;
+
+/**
+ * The one IP race of the moment. Concurrent callers share it, so the
+ * background refresh loadWeather() fires and the late-apply step of that same
+ * load ask the five services once, not twice. Resolves null when every
+ * service failed; never rejects. A success is cached for the next page load.
+ */
+export function lookupIpLocation(): Promise<IpLocation | null> {
+  if (ipRace != null && !ipRace.settled) return ipRace.result;
+  const race: IpRace = {
+    settled: false,
+    result: fetchIpLocation()
+      .then(
+        (found: IpLocation) => {
+          cacheIpLocation(found);
+          return found;
+        },
+        (): IpLocation | null => null,
+      )
+      .finally(() => {
+        race.settled = true;
+      }),
+  };
+  ipRace = race;
+  return race.result;
+}
+
+/**
+ * The latest race, in flight or settled; null before the first one. Never
+ * starts a race: the late-apply step of a load joins the lookup loadWeather()
+ * already fired for it instead of asking the services again.
+ */
+export function latestIpLocationLookup(): Promise<IpLocation | null> | null {
+  return ipRace?.result ?? null;
+}
+
+/**
+ * Background IP refresh for the NEXT load. Never rejects and never blocks:
+ * the current weather fetch already proceeds with manual/fallback
  * coordinates while this runs in the background.
  */
 export async function refreshIpLocationCache(): Promise<void> {
-  try {
-    const found = await fetchIpLocation();
-    try {
-      const cached: CachedIpLocation = { ...found, at: Date.now() };
-      localStorage.setItem(IP_CACHE_KEY, JSON.stringify(cached));
-    } catch {
-      // Private mode / no storage: the lookup simply is not reused.
-    }
-  } catch {
-    // Best-effort: all IP services unreachable from this network.
-  }
+  await lookupIpLocation();
 }
 
 /**

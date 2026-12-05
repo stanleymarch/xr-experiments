@@ -11,6 +11,7 @@
     "reference:status": "iwsdk reference status",
     "reference:warmup": "iwsdk reference warmup",
     "typecheck": "tsc --noEmit",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "fonts:generate": "node scripts/generate-font-atlases.mjs",
     "build": "vite build",
     "preview": "vite preview"

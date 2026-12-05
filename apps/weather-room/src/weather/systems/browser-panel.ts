@@ -7,6 +7,7 @@ import { Haptics, pulseHaptics } from '../feedback.js';
 import {
   formatMissing,
   getLanguage,
+  detectedLocale,
   localizeDataPhrase,
   localizeLoadingLabel,
   localizePlaceLabel,
@@ -29,7 +30,6 @@ import {
   geolocationPermissionState,
   getManualLocation,
   hasCachedDeviceFix,
-  loadWeather,
   parseLatLon,
   requestDeviceLocation,
   setManualLocation,
@@ -38,10 +38,24 @@ import {
   type LocationOrigin,
 } from '../weather-data.js';
 import { reloadWeather } from './weather-loader.js';
+import { loadAndStore, reloadWithDeviceFix } from '../location-flow.js';
+import { onFontPipelineStatus, readFontPipeline } from '../font-atlas.js';
 import { usesSpatialControls } from '../capabilities.js';
 
 /** Stable DOM id for the browser controls. */
 export const BROWSER_PANEL_ROOT_ID = 'weather-browser-panel';
+
+/**
+ * How long the fallback (on-device generation) may run before Enter AR unlocks
+ * anyway: the room must never be locked hostage to a stalled generation, and
+ * the font note stays as the honest answer. Measured context: the baked-atlas
+ * fast path reports `ready` in ~3 s on a healthy network (probe, this repo),
+ * so the gate only ever bites when the atlas is genuinely late.
+ */
+const FONT_GATE_ESCAPE_MS = 45_000;
+
+/** localStorage key marking the first-visit location ask as answered. */
+const ASK_DISMISS_KEY = 'weather-room:location-ask';
 
 const STYLE_ID = `${BROWSER_PANEL_ROOT_ID}-style`;
 
@@ -378,6 +392,35 @@ body:xr-overlay #scene-container {
 }
 #${BROWSER_PANEL_ROOT_ID} .browser-panel-note[data-state="error"] {
   color: #ff9d9d;
+}
+/* First-visit location ask: a quiet amber card so it reads as a question,
+   not as an error; [hidden] must win over the display:flex below. */
+#${BROWSER_PANEL_ROOT_ID} .browser-panel-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(242, 182, 61, 0.35);
+  border-radius: 12px;
+  background: rgba(242, 182, 61, 0.07);
+}
+#${BROWSER_PANEL_ROOT_ID} .browser-panel-ask[hidden] {
+  display: none;
+}
+#${BROWSER_PANEL_ROOT_ID} .browser-panel-ask .browser-panel-ask-title {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #eef5ff;
+}
+#${BROWSER_PANEL_ROOT_ID} .browser-panel-ask .browser-panel-ask-buttons {
+  display: flex;
+  gap: 8px;
+}
+#${BROWSER_PANEL_ROOT_ID} .browser-panel-ask .browser-panel-ask-buttons button {
+  flex: 1 1 0;
+  min-width: 0;
 }
 /* Fixed footer outside the scroll area: it can never sit over the content,
    and the primary actions stay reachable without scrolling the card. */
@@ -768,6 +811,14 @@ export class BrowserPanelSystem extends createSystem({}) {
   /** `fetchedAt` of the dataset whose substitution message was already shown. */
   private seenDatasetAt = -1;
   private unsubscribePermission: (() => void) | null = null;
+  private unsubscribeFont: (() => void) | null = null;
+  private fontNote: HTMLElement | null = null;
+  /** Wall time when the pipeline first left `loading` (-1 while still loading). */
+  private fontLeftLoadingAt = -1;
+  private askCard: HTMLElement | null = null;
+  private askTitleEl: HTMLElement | null = null;
+  private askAllowButton: HTMLButtonElement | null = null;
+  private askLaterButton: HTMLButtonElement | null = null;
   private devObserver: MutationObserver | null = null;
   private readonly suppressedDevHosts = new Set<HTMLElement>();
   // Non-XR orbit camera (desktop/mobile 2D only; XR owns the camera when presenting).
@@ -927,6 +978,20 @@ export class BrowserPanelSystem extends createSystem({}) {
     this.locationSelect?.addEventListener('change', applyPreset);
     this.locationApply?.addEventListener('click', applyManualInput);
     this.locationClear?.addEventListener('click', locateMe);
+    // The ask card's "Allow" is a real user gesture: it runs the same
+    // locate-me escalation (and therefore may raise the permission prompt).
+    const allowAsk = (): void => {
+      tick();
+      this.dismissLocationAsk();
+      void this.detectDeviceLocation();
+    };
+    const laterAsk = (): void => {
+      tick();
+      this.dismissLocationAsk();
+      this.render();
+    };
+    this.askAllowButton?.addEventListener('click', allowAsk);
+    this.askLaterButton?.addEventListener('click', laterAsk);
 
     this.cleanupFuncs.push(
       () => {
@@ -950,6 +1015,8 @@ export class BrowserPanelSystem extends createSystem({}) {
       () => this.locationSelect?.removeEventListener('change', applyPreset),
       () => this.locationApply?.removeEventListener('click', applyManualInput),
       () => this.locationClear?.removeEventListener('click', locateMe),
+      () => this.askAllowButton?.removeEventListener('click', allowAsk),
+      () => this.askLaterButton?.removeEventListener('click', laterAsk),
       unsubscribeStore,
       unsubscribeVisibility,
       () => this.xrManager.removeEventListener('sessionstart', onSessionVisibility),
@@ -976,6 +1043,10 @@ export class BrowserPanelSystem extends createSystem({}) {
       () => {
         this.unsubscribeLanguage?.();
         this.unsubscribeLanguage = null;
+      },
+      () => {
+        this.unsubscribeFont?.();
+        this.unsubscribeFont = null;
       },
       () => {
         this.disposed = true;
@@ -1013,6 +1084,18 @@ export class BrowserPanelSystem extends createSystem({}) {
     this.unsubscribeLanguage = onLanguageChange(() => {
       if (!this.disposed) this.render();
     });
+    // Font pipeline: keep the note and the Enter AR gate honest while the
+    // baked atlas is late; `fallback`/`failed` start the escape clock. Seed
+    // the clock from the snapshot too: if this panel ever mounts while the
+    // pipeline is already past `loading` (no event will fire for that past
+    // state), the 45 s escape must still be real instead of never arming.
+    if (readFontPipeline().state !== 'loading') this.fontLeftLoadingAt = Date.now();
+    this.unsubscribeFont = onFontPipelineStatus((state) => {
+      if (state === 'loading') this.fontLeftLoadingAt = -1;
+      else if (this.fontLeftLoadingAt < 0) this.fontLeftLoadingAt = Date.now();
+      this.applyFontGate();
+    });
+    this.applyFontGate();
 
     this.applySessionVisibility();
     this.suppressRedundantDevXrEntry();
@@ -1136,7 +1219,11 @@ export class BrowserPanelSystem extends createSystem({}) {
     this.badge = el('span', 'mode-badge', t('badgeLoading'));
     this.badge.className = 'browser-panel-badge';
     const declaredRevision: unknown = typeof __WEATHER_ROOM_REVISION__ === 'string' ? __WEATHER_ROOM_REVISION__ : 'unknown';
-    const version = el('span', 'version-label', `rev ${typeof declaredRevision === 'string' && declaredRevision.length > 0 ? declaredRevision : 'unknown'}`);
+    // The detected device locale rides along (e.g. "rev 2d56726 · ru-RU"): it
+    // names the language the panels use before any user action, so a device
+    // report can state both at once.
+    const locale = detectedLocale() || '?';
+    const version = el('span', 'version-label', `rev ${typeof declaredRevision === 'string' && declaredRevision.length > 0 ? declaredRevision : 'unknown'} · ${locale}`);
     this.langButton = document.createElement('button');
     this.langButton.type = 'button';
     this.langButton.dataset.testid = 'lang-toggle';
@@ -1334,6 +1421,40 @@ export class BrowserPanelSystem extends createSystem({}) {
     this.xrNote.className = 'browser-panel-note';
     root.appendChild(this.xrNote);
 
+    // First-visit location ask: one small card, answered from a real gesture —
+    // the browser permission prompt can only be raised while the page is able
+    // to show it (never from inside an immersive session). Labels follow the
+    // active language through applyChromeLabels; visibility is state-driven in
+    // render(): no manual place, no device fix, permission not denied, not
+    // dismissed.
+    const ask = document.createElement('div');
+    ask.className = 'browser-panel-ask';
+    ask.dataset.testid = 'location-ask';
+    ask.hidden = true;
+    this.askTitleEl = el('p', 'location-ask-title', t('askTitle'));
+    this.askTitleEl.className = 'browser-panel-ask-title';
+    const askButtons = document.createElement('div');
+    askButtons.className = 'browser-panel-ask-buttons';
+    this.askAllowButton = document.createElement('button');
+    this.askAllowButton.type = 'button';
+    this.askAllowButton.dataset.testid = 'location-ask-allow';
+    this.askAllowButton.setAttribute('aria-label', t('askAllow'));
+    this.askLaterButton = document.createElement('button');
+    this.askLaterButton.type = 'button';
+    this.askLaterButton.dataset.testid = 'location-ask-later';
+    this.askLaterButton.setAttribute('aria-label', t('askLater'));
+    askButtons.append(this.askAllowButton, this.askLaterButton);
+    ask.append(this.askTitleEl, askButtons);
+    root.appendChild(ask);
+    this.askCard = ask;
+
+    // Font pipeline note: actionable only while spatial text cannot render
+    // yet; the Enter AR gate reads the same pipeline snapshot.
+    this.fontNote = el('p', 'font-status', '');
+    this.fontNote.className = 'browser-panel-note';
+    this.fontNote.hidden = true;
+    root.appendChild(this.fontNote);
+
     // Split the card into an independently scrolling body and a fixed action
     // footer: the actions can never be painted over by scrolled content, and
     // they stay reachable on short viewports without scrolling the card.
@@ -1433,6 +1554,9 @@ export class BrowserPanelSystem extends createSystem({}) {
     // re-resolve visibility every frame so neither surface freezes.
     this.applySessionVisibility();
     if (this.disposed || this.root == null || this.root.hidden) return;
+    // The font-gate escape is wall-clock: re-evaluate between throttled
+    // renders so Enter AR unlocks on time even with no pipeline event coming.
+    if (this.enterButton != null && this.enterButton.disabled) this.applyFontGate();
     const now = performance.now();
     if (now - this.lastRenderAt < 500) return;
     const minute = new Date().getMinutes();
@@ -1440,6 +1564,51 @@ export class BrowserPanelSystem extends createSystem({}) {
     this.render();
   }
 
+
+  /**
+   * One write path for the Enter AR button: locked while the spatial text
+   * pipeline cannot render yet (entering a session with no face resolved
+   * shows a panel with missing text — on the old loader, an ASCII-only atlas
+   * with tofu instead of Cyrillic). Once the pipeline leaves `loading`, the
+   * lock lifts after FONT_GATE_ESCAPE_MS so a stalled on-device generation
+   * can never hold the room hostage; the note stays as the honest answer.
+   * Also carries the static font note text (it follows the language).
+   */
+  private applyFontGate(): void {
+    const snapshot = readFontPipeline();
+    if (this.fontNote != null) {
+      const text =
+        snapshot.state === 'ready' ? '' : snapshot.state === 'loading' ? t('fontNoteLoading') : t('fontNoteFallback');
+      this.fontNote.textContent = text;
+      this.fontNote.hidden = text === '';
+    }
+    if (this.enterButton != null) {
+      const blocked =
+        snapshot.state === 'loading' ||
+        (snapshot.state !== 'ready' &&
+          (this.fontLeftLoadingAt < 0 || Date.now() - this.fontLeftLoadingAt < FONT_GATE_ESCAPE_MS));
+      this.enterButton.disabled = this.xrSupported !== true || blocked;
+    }
+  }
+
+  /** Whether the visitor already answered the first-visit location ask. */
+  private askDismissed(): boolean {
+    try {
+      return localStorage.getItem(ASK_DISMISS_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  /** Persist the answer ("Allow" and "Later" both dismiss; state hides it too). */
+  private dismissLocationAsk(): void {
+    try {
+      localStorage.setItem(ASK_DISMISS_KEY, '1');
+    } catch {
+      // Private mode: the card may re-appear on the next visit; harmless.
+    }
+    if (this.askCard != null) this.askCard.hidden = true;
+  }
 
   /** Honest capability probe: capability-aware Enter AR, no raw requestSession. */
   private async probeXrSupport(): Promise<void> {
@@ -1461,7 +1630,9 @@ export class BrowserPanelSystem extends createSystem({}) {
     }
     if (this.disposed) return;
     this.xrSupported = supported;
-    if (this.enterButton != null) this.enterButton.disabled = !supported;
+    // XR support and the font gate compose on one button; the gate owns the
+    // disabled state from here on.
+    this.applyFontGate();
     if (this.xrNote != null && this.world.xrEnabled) {
       const noteText = supported ? '' : t('xrUnavailable');
       this.xrNote.textContent = noteText;
@@ -1546,6 +1717,20 @@ export class BrowserPanelSystem extends createSystem({}) {
       this.locationLine.textContent = demoDataset
         ? localizePlaceLabel(place, lang)
         : this.composeLocationLine(place, dataset.locationOrigin, dataset.locationAccuracyM, lang);
+    }
+    // First-visit ask: offered only while the place is genuinely unknown —
+    // no manual override, no device fix (current or remembered), permission
+    // not denied, and the visitor has not answered it before. While the very
+    // first load is still running (no dataset) the card stays hidden: the
+    // status line already says the place is being looked for.
+    if (this.askCard != null) {
+      const askVisible =
+        getManualLocation() == null &&
+        dataset.locationOrigin !== 'device' &&
+        this.permission !== 'denied' &&
+        !hasCachedDeviceFix() &&
+        !this.askDismissed();
+      this.askCard.hidden = !askVisible;
     }
     // One honest message when the chain silently swapped a device fix for the
     // IP/fixed fallback: the user must know they are not seeing their own place.
@@ -1646,6 +1831,15 @@ export class BrowserPanelSystem extends createSystem({}) {
     if (this.locationClear != null) {
       this.locationClear.textContent = t('locationClear');
       this.locationClear.setAttribute('aria-label', t('ariaDetectLocation'));
+    }
+    if (this.askTitleEl != null) this.askTitleEl.textContent = t('askTitle');
+    if (this.askAllowButton != null) {
+      this.askAllowButton.textContent = t('askAllow');
+      this.askAllowButton.setAttribute('aria-label', t('askAllow'));
+    }
+    if (this.askLaterButton != null) {
+      this.askLaterButton.textContent = t('askLater');
+      this.askLaterButton.setAttribute('aria-label', t('askLater'));
     }
     if (this.sandboxButton != null) {
       const on = weatherStore.state.peek().sandbox;
@@ -1778,10 +1972,9 @@ export class BrowserPanelSystem extends createSystem({}) {
   /** Refetch bypassing the TTL (used after a fresh permission grant). */
   private async reloadForced(): Promise<void> {
     weatherStore.setStatus({ kind: 'locating' });
-    const { dataset, status } = await loadWeather(undefined, { force: true });
-    if (this.disposed) return;
-    weatherStore.setDataset(dataset);
-    if (status.kind !== 'ready') weatherStore.setStatus(status);
+    // The centralized flow: the store is updated inside, and a late IP answer
+    // for a fallback result is applied exactly as on every other path.
+    await loadAndStore({ force: true });
   }
 
   /**
@@ -1808,15 +2001,11 @@ export class BrowserPanelSystem extends createSystem({}) {
         return;
       }
       // The device fix is now the answer: drop a stored override so later
-      // loads do not silently revert to the manual city.
+      // loads do not silently revert to the manual city, then load through
+      // the centralized flow (a device result is always stored).
       setManualLocation(null);
-      const { dataset, status } = await loadWeather(undefined, {
-        force: true,
-        location: outcome.location,
-      });
+      await reloadWithDeviceFix(outcome.location);
       if (this.disposed) return;
-      weatherStore.setDataset(dataset);
-      if (status.kind !== 'ready') weatherStore.setStatus(status);
       this.showLocationMessage('', 'info');
     } finally {
       if (!this.disposed && this.locationClear != null) this.locationClear.disabled = false;
@@ -1848,7 +2037,12 @@ export class BrowserPanelSystem extends createSystem({}) {
         if (hasCachedDeviceFix()) return;
         // Coarse is deliberate: a city-level default is the goal, and Quest
         // Wi-Fi answers a low-accuracy watch far sooner than a GPS-grade one.
-        await requestDeviceLocation({ enableHighAccuracy: false, timeoutMs: 8_000 });
+        // A fix that lands here replaces the place the first load already
+        // showed (device results are always stored) instead of only warming
+        // the cache for the next visit.
+        const outcome = await requestDeviceLocation({ enableHighAccuracy: false, timeoutMs: 8_000 });
+        if (this.disposed || !outcome.ok || outcome.location == null) return;
+        await reloadWithDeviceFix(outcome.location);
       })();
     };
     this.root?.addEventListener('click', trigger);

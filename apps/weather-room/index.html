@@ -217,10 +217,17 @@
         // Font pipeline reports from font-atlas.ts: when the baked MSDF
         // atlases are unavailable the SDK falls back to runtime generation
         // (up to a minute of blank text on a headset) — say so instead of
-        // leaving the user staring at an empty panel.
+        // leaving the user staring at an empty panel. 'failed' means even the
+        // on-device generation could not resolve a face, so text will not
+        // appear at all.
         window.__weatherFontStatus = function (state, detail) {
           if (hidden || !status) return;
-          if (state === 'fallback') {
+          if (state === 'failed') {
+            status.textContent =
+              'Fonts could not be loaded' +
+              (detail ? ' (' + detail + ')' : '') +
+              '; text will not appear. Check the connection and reload.';
+          } else if (state === 'fallback') {
             status.textContent =
               'Fonts are generating on device (baked atlases unavailable' +
               (detail ? ': ' + detail : '') + '); text may take a minute to appear.';

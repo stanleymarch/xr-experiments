@@ -1487,3 +1487,84 @@ Still unverified on this round: the occlusion opt-in path on device, the
 grace reveal with late controllers, and end-to-end geolocation on Quest
 Wi-Fi (the silent IP chain still falls back honestly — the panel shows
 "Moscow (not determined)" when everything fails, as observed).
+
+
+### Russian-in-XR and auto-location round (2026-11-29)
+
+Quest 3 report: the Russian interface did not show in the immersive session,
+and the location was not determined automatically. Both reproduced locally on
+the production build (HEAD 2d56726 bundle) in headless Chromium before any
+change; every claim below is measured by the repo's own probes
+(`D:/tmp/weather-checks/accept.mjs` against a static server, state never
+forced) unless stated otherwise.
+
+**Cause 1 — fonts, not glyphs.** The baked atlases were re-verified complete
+(426 chars per face incl. all 96 Cyrillic letters, deployed files HTTP 200).
+The old pipeline aborted a late baked-atlas fetch after 5 s into the stock
+loader, whose default charset is ASCII-only (`@pmndrs/uikit`
+`dist/loaders/ttf.js`); UIKit draws a missing glyph as a solid box
+(`dist/text/font.js`). Measured on the old build with the atlas held 7 s:
+all four JSONs aborted at 8.0 s, four generated **512 px ASCII** pages at
+39.3 s, full pages 2 of 4 in 194 s, pipeline stuck at `fallback` — English
+fine, every Cyrillic letter a box. Desktop rarely sees this; a slow headset
+network does.
+
+**Fix (fonts).** `font-pipeline.ts` (new, framework-neutral) fetches every
+face's glyph JSON and PNG page itself (20 s silent-gap stall window, 3
+attempts, 400 ms retry — a request that keeps producing bytes is never
+abandoned), validates both, and hands UIKit the page as a `data:` URL so its
+texture load never touches the network. The stock loader is never called
+without the full charset; on-device fallback generation always uses
+`SPATIAL_ATLAS_OPTIONS` (the generator's own recorded options). `ready` now
+means "data AND page of all four faces"; `fallback` reports
+`N of M baked faces unavailable`; a 180 s watchdog turns a hung MSDF worker
+into the terminal `failed` state. `readFontPipeline()` gates the Enter AR
+button (45 s escape while generating); the boot overlay reports the fallback.
+
+**Cause 2 — location.** Traced: a late IP answer was cached "for the NEXT
+load" only; a late device fix was cached but never applied; the sequential
+IP chain burned its first 5 s on `ipapi.co` (measured: 429 plain client, 403
+Quest-like UA). Measured on the old build: the HUD held "Москва (не
+определено)" forever although an IP answer was available in ~1 s.
+
+**Fix (location).** Five no-key IP services race in parallel; the first
+valid answer opens a 400 ms grace window and the winner is chosen by service
+priority (ipwho.is > ipinfo.io > freeipapi > geojs > bigdatacloud) because
+the two fastest services disagree on this network (Amsterdam vs Moscow,
+TTFB 40 ms apart — measured 2026-11-28/29). `location-flow.ts` (new) is the
+one path load→store→late-apply: the first dataset is stored at once, a late
+IP place replaces a `fallback` dataset (~1 s measured in acceptance), and a
+late device fix is stored always; a manual place is never overwritten, and a
+result that lost a race against a device/manual dataset stored mid-flight is
+discarded. `reloadWithDeviceFix()` now wires the pre-XR locate and
+"Locate me" through it. Language detection additionally honours `?lang=ru|en`
+(persisted) and walks `navigator.languages` (Meta's guidance: follow the
+device language, fall back to English, keep a selector — the panel's RU/EN
+button is the selector). The flat HUD version line names the detected locale
+(`rev <sha> · ru-RU`).
+
+**Verified locally after the fixes** (production bundle, headless Chromium):
+typecheck clean; 81/81 unit tests (`npm test`: font-atlas glyph coverage,
+pipeline logic incl. retry/grace/stale-guard mutations, language detection,
+location chain a–k); acceptance 23/23 font checks (control / atlas held 15 s
+/ atlas unreachable — zero 512 px pages and zero stock-path requests in all
+three; retries deliver; `fallback`→`ready` honest ordering) and 7/7 location
+checks (Москва→IP place at 10.4 s with no user action; late device fix at
+14.9 s; manual sacred; RU ask card → device place). Independent review:
+READY, no material defects; its four minor suggestions are implemented.
+
+**Measured behaviour change worth knowing:** the SDK asset preload gates
+world creation, so the flat HUD mounts only after the faces resolve
+(measured: atlas held 15 s → `ready` 31.8 s, HUD 38.7 s; atlas unreachable →
+`fallback` notices 3.2–3.4 s, generated ready 26.7 s, HUD 34 s on software
+Chromium). During the wait the boot overlay is the visible surface and now
+says what is happening. The DOM Enter AR gate is defense-in-depth for a
+future path where the panel could mount first.
+
+**Still unverified on this round (needs the headset):** `navigator.language`
+/`navigator.languages` values inside Quest Browser with a Russian device
+(device-language propagation into the browser profile is inconsistent per
+review — `?lang=ru` and the RU button cover it either way); end-to-end
+geolocation on Quest Wi-Fi (which IP service wins there, and whether device
+Wi-Fi fixes ever arrive); whether the immersive panel renders Russian on the
+device's real network. `?lang=` link: `…/iwsdk/weather-room/?lang=ru`.

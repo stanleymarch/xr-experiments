@@ -10,9 +10,13 @@
  * `localize*` helpers below, with unknown strings passing through
  * untouched so honesty is never replaced by a failed lookup.
  *
- * Language detection: `navigator.language` starting with `ru` selects
- * Russian, everything else selects English. An explicit override persists
- * in `localStorage` under LANG_STORAGE_KEY and wins over detection.
+ * Language detection order: an explicit `?lang=ru|en` URL parameter wins and is
+ * persisted to `localStorage` under LANG_STORAGE_KEY (so it also wins on later
+ * loads); then a stored override; otherwise `navigator.languages` is walked in
+ * order and the first entry whose primary language subtag is `ru` selects
+ * Russian and `en` selects English (Meta's guidance for Quest apps: follow the
+ * device language, fall back to English when it is unsupported — the in-app
+ * selector stays the explicit override). Nothing known selects English.
  * Panels subscribe via onLanguageChange and re-render instantly.
  */
 
@@ -120,6 +124,17 @@ const en = {
   xrPhoneNote: 'Phone AR: touch controls stay on this screen.',
   xrEntryFailed: 'AR could not start.',
   xrTouchUnavailable: 'This runtime has no touch overlay. Continue with the browser controls.',
+  // Font pipeline (flat HUD note + Enter AR gate): the note is actionable only
+  // while spatial text cannot render yet; `fallback`/`failed` mean the baked
+  // atlas was left and generation runs (or failed) on device.
+  fontNoteLoading: 'Loading fonts…',
+  fontNoteFallback: 'Fonts are being generated on device; text may take a while to appear.',
+  // First-visit location ask (flat HUD card): offered while the place is
+  // unknown and permission has not been denied; answered from a real gesture
+  // so the browser permission prompt can actually appear.
+  askTitle: 'Show the weather for your place?',
+  askAllow: 'Allow access',
+  askLater: 'Later',
 } as const;
 
 export type StringKey = keyof typeof en;
@@ -217,6 +232,11 @@ const ru: Record<StringKey, string> = {
   xrPhoneNote: 'AR на телефоне: управление остаётся на этом экране.',
   xrEntryFailed: 'Не удалось войти в AR.',
   xrTouchUnavailable: 'Этот XR-браузер не поддерживает экранное управление. Продолжайте в браузере.',
+  fontNoteLoading: 'Загрузка шрифтов…',
+  fontNoteFallback: 'Шрифты готовятся на устройстве — текст появится с задержкой.',
+  askTitle: 'Показать погоду для вашего места?',
+  askAllow: 'Разрешить доступ',
+  askLater: 'Позже',
 };
 
 const STRINGS: Record<Language, Record<StringKey, string>> = {
@@ -227,20 +247,75 @@ const STRINGS: Record<Language, Record<StringKey, string>> = {
 /** All dictionary keys, for acceptance reporting and completeness checks. */
 export const STRING_KEYS: readonly StringKey[] = Object.keys(en) as StringKey[];
 
-function detectLanguage(): Language {
+/** `ru-RU`, `en`, `de-DE` → the primary language subtag, lowercased. */
+function primarySubtag(tag: string): string {
+  return tag.toLowerCase().split(/[-_]/u, 1)[0] ?? '';
+}
+
+function storedLanguage(): Language | null {
   try {
     const stored = globalThis.localStorage?.getItem(LANG_STORAGE_KEY);
     if (stored === 'en' || stored === 'ru') return stored;
   } catch {
-    // Private-mode storage can throw; fall through to navigator detection.
+    // Private-mode storage can throw; fall through to detection.
   }
+  return null;
+}
+
+/** The device's language-preference list; `[]` when there is no navigator. */
+function deviceLanguages(): readonly string[] {
   try {
-    const nav = globalThis.navigator?.language ?? '';
-    if (nav.toLowerCase().startsWith('ru')) return 'ru';
+    const nav = globalThis.navigator;
+    if (nav == null) return [];
+    if (Array.isArray(nav.languages) && nav.languages.length > 0) return nav.languages;
+    if (typeof nav.language === 'string' && nav.language !== '') return [nav.language];
   } catch {
     // Non-browser runtimes (smoke pages without navigator) stay English.
   }
+  return [];
+}
+
+function detectLanguage(): Language {
+  // 1. Explicit ?lang= parameter (case-insensitive): wins on this load and,
+  //    persisted, on later ones.
+  try {
+    const requested = new URLSearchParams(globalThis.location?.search ?? '').get('lang');
+    const requestedLang = requested?.toLowerCase();
+    if (requestedLang === 'ru' || requestedLang === 'en') {
+      try {
+        globalThis.localStorage?.setItem(LANG_STORAGE_KEY, requestedLang);
+      } catch {
+        // Storage may be unavailable (private mode); the load still switches.
+      }
+      return requestedLang;
+    }
+    // Unknown or missing values are ignored, so a stored choice survives.
+  } catch {
+    // A malformed location/search must never break boot.
+  }
+  // 2. A previously persisted override (e.g. from the panel's EN/RU button).
+  const stored = storedLanguage();
+  if (stored != null) return stored;
+  // 3. The device's own preference list, first supported entry wins.
+  for (const tag of deviceLanguages()) {
+    const subtag = primarySubtag(tag);
+    if (subtag === 'ru') return 'ru';
+    if (subtag === 'en') return 'en';
+  }
   return 'en';
+}
+
+/**
+ * Raw device locale for diagnostics (HUD lines, bug reports): whatever
+ * `navigator.language` said, empty when the runtime reports none. Independent
+ * of the selected UI language.
+ */
+export function detectedLocale(): string {
+  try {
+    return globalThis.navigator?.language ?? '';
+  } catch {
+    return '';
+  }
 }
 
 let current: Language = detectLanguage();

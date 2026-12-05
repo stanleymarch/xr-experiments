@@ -12,8 +12,17 @@ import THREE from '../render/three.js';
 const PANEL_W = 1.0, PANEL_H = 0.72, PANEL_DIST = 1.4, PANEL_BELOW = 12 * Math.PI / 180, MIN_Y = 0.6;
 const CANVAS = 1024, PX = CANVAS / PANEL_W;         // пикселей на метр
 const FONT = 64;                                     // ≈ 0.045 м высоты прописной = 1.84° на 1,4 м
-const BUTTONS = 5, HEADER = 0.11, FOOTER = 0.07;   // восприятие, время, шаг, звук, выход; в подвале — сид мира
-const SPEED = 1.35;                                // м/с: лимит плавного движения без виньетки по чек-листу Meta — 1,4 м/с
+const BUTTONS = 5, HEADER = 0.11, FOOTER = 0.07;   // восприятие, время, шаг, звук, выход; в подвале — подсказка управления и сид мира
+// Скорость ходьбы — 2,4 м/с (решение автора, 05.12.2026: «нормальная, а не рекомендованная»; на 1,4 м/с
+// «слишком медленно идём»). Рекомендация Meta без виньетки — не выше 1,4 м/с («walking pace»); выше 3 м/с
+// она требует жёсткого ограничения поля зрения. Принудительной виньетки в опыте нет; 2,4 м/с — ниже
+// порога 3 м/с: это быстрый шаг, доступные от края до края 104 м — за 43 с вместо 74 с.
+const SPEED = 2.4;
+// Прыжок — кнопка A правого контроллера и X левого: так прыгают в Meta Horizon Worlds и большинстве
+// игр Quest. По правилам комфорта Meta вертикальное движение и падение — сильные триггеры: прыжок
+// короткий и низкий, без разгона и свободного падения (вверх и вниз с постоянной скоростью — мгновенная
+// смена скорости предпочтительнее плавной).
+const JUMP_H = 0.3, JUMP_T = 0.36;                  // высота, м; время в воздухе, с → 1,67 м/с вверх и вниз
 const BUTTON_H = (PANEL_H - HEADER - FOOTER - 0.03) / BUTTONS;
 
 export function installXrShell(deps) {
@@ -35,6 +44,18 @@ export function installXrShell(deps) {
   };
   const left = mk('ws-left', 'left', { 'laser-controls': 'hand: left', raycaster: 'objects: .ws-clickable; far: 5; showLine: false' });
   const right = mk('ws-right', 'right', { 'laser-controls': 'hand: right', raycaster: 'objects: .ws-clickable; far: 5; showLine: false' });
+  // laser-controls при подключении контроллера сам включает лучу линию (showLine: true — и на
+  // controllerconnected, и на controllermodelready): в шлеме у каждого контроллера появлялась вторая,
+  // белая линия поверх нашего золотого луча. Собственная линия лазера гасится сразу после его обработчика.
+  // Слушатели ставятся только после инициализации компонентов сущности (loaded): у только что созданной
+  // сущности laser-controls инициализируется позже нашей записи — его обработчик оказывался в очереди
+  // после нашего и включал линию уже после того, как мы её погасили (поймано синтетическим событием).
+  for (const c of [left, right]) {
+    const wire = () => {
+      for (const name of ['controllerconnected', 'controllermodelready']) c.addEventListener(name, () => guard('laser line', () => c.setAttribute('raycaster', 'showLine', false)));
+    };
+    if (c.hasLoaded) wire(); else c.addEventListener('loaded', wire, { once: true });
+  }
   const leftHand = mk('ws-left-hand', 'left', { 'hand-tracking-controls': 'hand: left; modelStyle: dots' });
   const rightHand = mk('ws-right-hand', 'right', { 'hand-tracking-controls': 'hand: right; modelStyle: dots' });
   // щипок руки = кнопка соответствующего контроллера
@@ -68,6 +89,7 @@ export function installXrShell(deps) {
     if (!sessionActive) return;
     sessionActive = false; poseSeen = false; announced = false;
     ignorePresentingUntil = performance.now() + 3000;
+    jumpT = -1;
     menu.close(); caption.hide(); stickLeft.active = false; stickRight.armed = true;
     guard('exit', () => onExit && onExit());
   });
@@ -120,6 +142,10 @@ export function installXrShell(deps) {
     if (header.seed) {   // сид мира — в шлеме нет адресной строки; по этому числу мир открывается снова
       ctx.textAlign = 'right'; ctx.font = `500 ${SEED_FONT}px "JetBrains Mono", Consolas, monospace`; ctx.fillStyle = '#b9c2cb';
       ctx.fillText(header.seed, w - 36, h - FOOTER * PX * 0.5); ctx.textAlign = 'left';
+    }
+    if (header.hint) {   // управление: у опыта нет экранной подсказки — в шлеме её место здесь
+      ctx.font = `500 ${SEED_FONT}px "JetBrains Mono", Consolas, monospace`; ctx.fillStyle = '#8f99a3';
+      ctx.fillText(header.hint, 36, h - FOOTER * PX * 0.5, w - 420);
     }
     for (const b of buttons) {
       const top = h / 2 - y1Of(b) * PX, bh = (y1Of(b) - y0Of(b)) * PX;
@@ -291,7 +317,7 @@ export function installXrShell(deps) {
     card: () => capCard,
   };
 
-  // ── ходьба и поворот ──
+  // ── ходьба, поворот и прыжок ──
   const stickLeft = { x: 0, y: 0, active: false }, stickRight = { x: 0, armed: true };
   let moving = false, lastSpeed = 0, yaw = 0;
   const dead = 0.15;
@@ -311,6 +337,11 @@ export function installXrShell(deps) {
   right.addEventListener('bbuttondown', () => { if (sessionActive) { menu.close(); if (deps.onBack) deps.onBack(); } });
   // Триггер нажимает то, на что наведён луч: тот же источник, что и у наведения.
   right.addEventListener('triggerdown', () => { if (sessionActive && open && hovered >= 0) fire(hovered); });
+  // Прыжок — кнопки A (правый контроллер) и X (левый); только стоя на поверхности и не в прыжке.
+  let jumpT = -1, jumpY = 0, grounded = false;
+  const startJump = () => { if (sessionActive && jumpT < 0 && grounded) { jumpT = 0; jumpY = rig.object3D.position.y; } };
+  right.addEventListener('abuttondown', startJump);
+  left.addEventListener('xbuttondown', startJump);
   // Поворот вокруг вертикали через голову: голова не смещается.
   function snapTurn(sign) {
     const head = headPosition(), rigO = rig.object3D;
@@ -327,17 +358,32 @@ export function installXrShell(deps) {
     const p = rig.object3D.position;
     // Риг следует поверхности плавно: подъём и спуск по пандусу — без рывков горизонта;
     // исчез настил под ногами — так же плавно опускается на то, что ниже.
-    const rest = floor(p.x, p.z, p.y), dy = rest - p.y, v = 1.6 * dt;
-    p.y += Math.abs(dy) <= v ? dy : Math.sign(dy) * v;
+    // В прыжке след поверхности приостановлен: высоту ведёт дуга прыжка — треугольник, вверх и вниз
+    // с постоянной скоростью (JUMP_H / (JUMP_T / 2)); приземление — в точку взлёта по высоте.
+    let airborne = false;
+    if (jumpT >= 0) {
+      jumpT += dt;
+      const k = Math.min(1, jumpT / JUMP_T);
+      airborne = k < 1;
+      p.y = jumpY + JUMP_H * (k < 0.5 ? 2 * k : 2 * (1 - k));
+      if (!airborne) { jumpT = -1; p.y = jumpY; }
+    } else {
+      const rest = floor(p.x, p.z, p.y), dy = rest - p.y, v = 1.6 * dt;
+      p.y += Math.abs(dy) <= v ? dy : Math.sign(dy) * v;
+    }
+    grounded = !airborne && Math.abs(floor(p.x, p.z, p.y) - p.y) < 0.05;
     if (!sessionActive || !stickLeft.active) { moving = false; lastSpeed = 0; return; }
     const f = headForward();
     const len = Math.hypot(f.x, f.z) || 1;
     const fx = f.x / len, fz = f.z / len, rx = -fz, rz = fx;   // вперёд и вправо по взгляду
     const speed = SPEED, mag = Math.min(1, Math.hypot(stickLeft.x, stickLeft.y));
     const mx = (fx * -stickLeft.y + rx * stickLeft.x) * speed * mag * dt, mz = (fz * -stickLeft.y + rz * stickLeft.x) * speed * mag * dt;
+    // В прыжке доступность пола считается от высоты взлёта: прыжок не даёт новой дальности —
+    // туда, куда нельзя сойти шагом (за поручнем, с уступа), нельзя и спрыгнуть.
+    const fy = airborne ? jumpY : p.y;
     const go = (nx, nz) => {
-      const fl = floor(nx, nz, p.y);
-      if (p.y > 0.75 && fl < p.y - 0.65) return false;   // настил выше пояса: ограждения не дают сойти
+      const fl = floor(nx, nz, fy);
+      if (fy > 0.75 && fl < fy - 0.65) return false;   // настил выше пояса: ограждения не дают сойти
       return canGo(nx, nz, fl);
     };
     if (go(p.x + mx, p.z + mz)) { p.x += mx; p.z += mz; }
@@ -386,16 +432,18 @@ export function installXrShell(deps) {
       headForward: headForward(new THREE_.Vector3()).toArray().map((v) => +v.toFixed(3)),
       rig: rig.object3D.position.toArray().map((v) => +v.toFixed(3)),
       menu: menu.measure(), presentRendering: presenting(), caption: caption.measure(),
+      airborne: jumpT >= 0, grounded,
     }),
     tickErrors: () => [...errors],
     captionCard: caption.card,
     // Имитация презентующей сессии для headless-проверок (настоящая читается у рендерера).
     simulatePresenting(yes) { presentingOverride = yes === null ? null : !!yes; },
-    // Имена событий A-Frame: ybuttondown, bbuttondown, triggerdown… (именно их слушают контроллеры)
+    // Имена событий A-Frame: ybuttondown, bbuttondown, triggerdown… (именно их слушают контроллеры).
+    // X и Y — левый контроллер, A и B — правый (как на Quest).
     pressButton(name) {
       const event = { trigger: 'triggerdown', y: 'ybuttondown', b: 'bbuttondown', grip: 'gripdown', x: 'xbuttondown', a: 'abuttondown' }[name];
       if (!event) return;
-      (name === 'y' ? left : right).dispatchEvent(new CustomEvent(event, { bubbles: true }));
+      (name === 'y' || name === 'x' ? left : right).dispatchEvent(new CustomEvent(event, { bubbles: true }));
     },
     releaseButton(name) { (name === 'y' ? left : right).dispatchEvent(new CustomEvent('triggerup', { bubbles: true })); },
     moveStick(hand, x, y) { (hand === 'left' ? left : right).dispatchEvent(new CustomEvent('thumbstickmoved', { detail: { x, y } })); },

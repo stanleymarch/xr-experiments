@@ -70,6 +70,13 @@ export default async ({page, cdp}) => {
   check('в меню пять кнопок с живыми подписями, пятая — выход в браузерный вид', iwerButtons.length === 5 && iwerButtons.every((b) => b.title) && iwerButtons[4].id === 'exit', JSON.stringify(iwerButtons.map((b) => b.title)))
   const iwerSeed = await page.evaluate(() => ({ title: window.wsXr.title(), seed: window.wsApp.state().seed }))
   check('в подвал меню передан сид мира', iwerSeed.title.seed === 'seed ' + iwerSeed.seed, JSON.stringify(iwerSeed))
+  check('скорость ходьбы — 2,4 м/с (решение автора, без виньетки)', m1.speedLimit === 2.4, `${m1.speedLimit} м/с`)
+  // Один луч из контроллера: laser-controls при подключении контроллера включает собственную линию луча —
+  // в шлеме было два луча. Здесь контроллеры настоящие (подключились): cursor ставится тем же обработчиком
+  // laser-controls, что и showLine: true, — по нему видно, что обработчик в этой сессии выполнялся.
+  const laser = await page.evaluate(() => ['ws-left', 'ws-right'].map((id) => { const el = document.getElementById(id), rc = el.components.raycaster
+    return { id, connected: !!el.components.cursor, showLine: rc ? rc.data.showLine : null, line: el.hasAttribute('line'), obj: !!el.getObject3D('line') } }))
+  check('один луч из контроллера: собственная линия laser-controls погашена у обоих контроллеров настоящей сессии', laser.every((l) => l.connected && l.showLine === false && !l.line && !l.obj), JSON.stringify(laser))
 
   // 2. Мир идёт ВНУТРИ сессии; субтитр высказывания Tracery — перед глазами.
   await page.waitForTimeout(4500)
@@ -93,6 +100,25 @@ export default async ({page, cdp}) => {
     }, 1800)
   }))
   check('ходьба при открытом меню: риг идёт вперёд (к пандусу)', walk.menuOpen && walk.moved > 0.3, `${walk.moved.toFixed(2)} м, подъём ${walk.rise.toFixed(2)} м`)
+
+  // 3b. Прыжок — кнопка A (abuttondown) в настоящей сессии: подъём на 0,3 м и приземление туда же.
+  // Опрос по таймеру: в настоящей сессии rAF страницы может не обслуживаться.
+  await page.waitForTimeout(600)
+  const jump = await page.evaluate(() => new Promise((res) => {
+    const rig = document.getElementById('ws-rig').object3D
+    const right = document.getElementById('ws-right')
+    const y0 = rig.position.y, x0 = rig.position.x, z0 = rig.position.z
+    let peak = -1e9
+    right.dispatchEvent(new CustomEvent('abuttondown', {bubbles: true}))
+    const t0 = performance.now()
+    const tick = () => {
+      peak = Math.max(peak, rig.position.y)
+      if (performance.now() - t0 < 1500) setTimeout(tick, 12)
+      else res({rise: peak - y0, back: rig.position.y - y0, drift: Math.hypot(rig.position.x - x0, rig.position.z - z0), airborne: window.wsXr.state().airborne})
+    }
+    setTimeout(tick, 12)
+  }))
+  check('кнопка A прыгает в настоящей сессии: 0,3 м вверх и приземление туда же', jump.rise >= 0.25 && jump.rise <= 0.32 && Math.abs(jump.back) < 0.03 && jump.drift < 0.03 && !jump.airborne, JSON.stringify(jump))
 
   // 4. Снап-поворот на 30°.
   const snap = await page.evaluate(() => new Promise((res) => {

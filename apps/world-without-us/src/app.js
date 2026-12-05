@@ -55,12 +55,37 @@ const boot = async () => {
 
   // ── состояние опыта ──
   const st = { speed: [1, 4, 16].includes(urlSpeed) ? urlSpeed : 1, paused: false, acc: 0, tool: 'look', view: 'human', started: false, inVr: false, lastAnomaly: 0, reserved: null };
+  // темп времени общий у мира и у его рисунка: рост и угасание построек укорачиваются вместе с тактом
+  const setSpeed = (s) => { st.speed = s; st.acc = 0; ui.setSpeed(s); setPaused(false); audio.setSpeed(s); xr.setSpeed(s); view.setSpeed(s); };
 
   // ── камера и место посетителя ──
   const cam = new FlatCamera(cameraEl, sim, { onMode: (m) => ui.setWalk(m === 'walk') });
   cam.floorAt = (x, z, y) => view.floorAt(x, z, y);   // пол под ногами: настил дорожки или земля
   cam.deckBlocked = (x, z, y) => view.deckBlocked(x, z, y);   // плита чужого настила на высоте тела — непроходима (и в шлеме: там та же cam.free)
-  cam.start = sim.startPose();                        // первая прогулка начинается у подножия входного пандуса
+  // Первая прогулка начинается у подножия входного пандуса. Входа с землёй нет — PATH к моменту входа
+  // не вырастил ни одного входного настила (измерено 05.12.2026: 8 миров из 50 на 36-м цикле; у пяти
+  // из них ближайший низкий настил в 21–35 м от запасной точки, у остальных — рядом, но без пандуса).
+  // Прежний запас — свободная точка у южного края: посетитель оказывался в чистом поле и не понимал,
+  // что происходит. Теперь он начинает на дорожке: на площадке самого низкого узла сети, лицом вдоль неё.
+  const deckStart = () => {
+    const nodes = view.walk ? view.walk.nodes : [];
+    if (!nodes.length) return sim.startPose();
+    const low = Math.min(...nodes.map((n) => n.y));
+    const south = (n) => Math.hypot(n.x, n.z - 34);   // ближе к южному краю: туда же вела запасная точка
+    const cands = nodes.filter((n) => n.y <= low + 0.7).sort((a, b) => south(a) - south(b));
+    for (const n of cands) {
+      if (!cam.free(n.x, n.z, n.y)) continue;
+      const pts = (view.routeViews.get(n.owner) || {}).deckPts || [];
+      const i = pts.findIndex((p) => Math.abs(p.x - n.x) < 1e-3 && Math.abs(p.y - n.y) < 1e-3 && Math.abs(p.z - n.z) < 1e-3);
+      const to = pts[i + 1] || pts[i - 1];
+      const dx = to ? to.x - n.x : 0, dz = to ? to.z - n.z : -1;
+      return { x: n.x, y: n.y, z: n.z, yaw: Math.atan2(-dx, -dz), entrance: false, deck: true };
+    }
+    return sim.startPose();
+  };
+  // точка входа посетителя — общая для плоской прогулки и шлема
+  const entry = () => { const p = sim.startPose(); return p.entrance ? p : deckStart(); };
+  cam.start = entry();
   const listener = { position: [0, 1.7, 40], forward: [0, 0, -1], up: [0, 1, 0] };
   const v3a = new THREE.Vector3(), v3b = new THREE.Vector3(), v3c = new THREE.Vector3(), v3d = new THREE.Vector3();
   // В обзоре камера стоит дальше дальности слышимости, и мир звучал бы молчанием. Поэтому
@@ -205,9 +230,10 @@ const boot = async () => {
     sim = fresh;
     st.reserved = null; st.lastAnomaly = 0;
     view.sim = sim; cam.sim = sim; xr.sim = sim;
-    cam.start = sim.startPose(); cam.walkStarted = false;
+    cam.walkStarted = false;
     ui.resetJournal(); ui.inspector(null); ui.setAnomalies([]);
     view.rebuildAll();
+    cam.start = entry();   // после перестройки настилов: без входа с землёй точка берётся с дорожки
     showSeedInAddress(seed); xr.refresh();   // в шлеме сид показан в меню
     // новый мир — новый вход: посетитель снова стоит на площадке входного якоря
     if (st.inVr) xr.place(); else if (st.started && cam.mode === 'walk') cam.land();
@@ -220,6 +246,7 @@ const boot = async () => {
   // ── шлем ──
   const xr = installXr({
     THREE, sceneEl, sim: () => sim, view, ui, audio,
+    entry,   // куда поставить риг: вход с землёй или площадка дорожки
     canStand: (x, z, y) => cam.free(x, z, y),
     floorAt: (x, z, y) => view.floorAt(x, z, y),   // пол в шлеме: настил дорожки или земля
     // Сессия может начаться и без нашей кнопки: браузер сам выдаёт её странице (sessiongranted —
@@ -270,7 +297,7 @@ const boot = async () => {
   ui.on('walk', (mode) => cam.setMode(mode || (cam.mode === 'orbit' ? 'walk' : 'orbit')));
   ui.on('pause', setPaused);
   ui.on('step', () => { setPaused(true); step(); });
-  ui.on('speed', (s) => { st.speed = s; st.acc = 0; ui.setSpeed(s); setPaused(false); audio.setSpeed(s); xr.setSpeed(s); });
+  ui.on('speed', setSpeed);
   ui.on('sound', (yes) => { audio.setMuted(!yes); ui.setSound(yes, audio.diagnostics().state !== 'unavailable'); });
   ui.on('quiet', (yes) => ui.setQuiet(yes));
   ui.on('select', (sel) => select(sel));
@@ -304,6 +331,7 @@ const boot = async () => {
   // ── стартовые показания ──
   showSeedInAddress(sim.seed);   // обновление страницы открывает тот же мир
   ui.setSpeed(st.speed); ui.setPaused(false); ui.setTool('look'); ui.setView('human'); ui.setSound(true, true);
+  view.setSpeed(st.speed);   // ?speed=4 или 16 в адресе: анимации сразу в темпе мира
   ui.setReadouts({ cycle: sim.cycle, seed: sim.seed, stockMass: Math.round(sim.mass.state.stock), stockPath: Math.round(sim.path.state.stock) });
   refreshMetrics();
 
@@ -346,7 +374,7 @@ const boot = async () => {
   window.wsApp = {
     get sim() { return sim; }, view, ui, audio, cam, st, xr,
     step: (n = 1) => step(n),
-    setSpeed: (s) => { st.speed = s; st.acc = 0; ui.setSpeed(s); setPaused(false); audio.setSpeed(s); },
+    setSpeed,
     pause: (yes = true) => setPaused(yes),
     setView,
     start: (kind = 'flat') => document.getElementById(kind === 'vr' ? 'intro-vr-button' : 'start-button').click(),

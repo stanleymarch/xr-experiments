@@ -213,6 +213,22 @@ const platformConflicts = (sim) => {
   }
   return { bad, pairs };
 };
+// дом не рождается внутри дома: коробки живых структур MASS (без infill — его коробка вся область, а клетки
+// только в пустоте) не содержат одна другую и не переплетаются — общий объём коробок ≥ 34 % меньшей
+// (при общих вокселях такого не бывает: мир не ставит материю в материю). Отчёт с Quest 3 «здания спавнятся
+// внутри других зданий» этой мерой снят с ядра: виноват был рисунок (см. docs/world-without-us.md).
+const boxVol = (b) => (b.x1 - b.x0 + 1) * (b.y1 - b.y0 + 1) * (b.z1 - b.z0 + 1);
+const nestedBoxes = (sim, world = sim.world) => {
+  const list = [...world.structures.values()].filter((S) => S.system === 'MASS' && S.type !== 'infill' && !S.eroding);
+  let bad = 0, pairs = 0;
+  for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+    const S = list[i], T = list[j];
+    const o = Math.max(0, Math.min(S.x1, T.x1) - Math.max(S.x0, T.x0) + 1) * Math.max(0, Math.min(S.y1, T.y1) - Math.max(S.y0, T.y0) + 1) * Math.max(0, Math.min(S.z1, T.z1) - Math.max(S.z0, T.z0) + 1);
+    pairs++;
+    if (o >= 0.34 * Math.min(boxVol(S), boxVol(T))) bad++;
+  }
+  return { bad, pairs };
+};
 // прежние поручни: на каждый маршрут две линии по краю, до самого центра узла
 const oldRails = (routes) => routes.flatMap((r) => [1, -1].map((side) => r.pts.map((p, i) => {
   const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(r.pts.length - 1, i + 1)], ex = b[0] - a[0], ez = b[2] - a[2], len = Math.hypot(ex, ez) || 1;
@@ -239,10 +255,12 @@ console.log('\n3b. дорожки PATH');
         if (r.entrance) lowest = Math.min(lowest, ...r.pts.map((p) => p[1]));
       }
     };
-    let noStart = 0, railOpen = 0, railIn = 0, railLines = 0, entryClear = null, platBad = 0, platPairs = 0;
+    let noStart = 0, railOpen = 0, railIn = 0, railLines = 0, entryClear = null, platBad = 0, platPairs = 0, nestedBad = 0, nestedPairs = 0;
     for (let c = 1; c <= 300; c++) {
       sim.step();
       measure();
+      const nb = nestedBoxes(sim);
+      nestedBad += nb.bad; nestedPairs += nb.pairs;
       const hasEntrance = [...sim.path.routes.values()].some((r) => r.entrance);
       if (hasEntrance && firstEntrance === null) firstEntrance = c;
       if (c > 60 && !hasEntrance) noEntrance++;
@@ -286,7 +304,20 @@ console.log('\n3b. дорожки PATH');
     check('ни один поручень не лежит внутри настила того же уровня (не перегораживает проход)', railIn === 0, `${railIn} проб`);
     check('в радиусе 1,6 м от точки входа нет ни поручня, ни стойки', entryClear !== null && entryClear >= 1.6, `ближайший в ${entryClear !== null ? entryClear.toFixed(2) : '—'} м`);
     check('плита звена не накрывает площадку чужого узла на высоте тела (7 измерений за 300 циклов)', platBad === 0 && platPairs > 100, `${platBad} пар из ${platPairs} проверенных`);
+    check('дом не рождается внутри дома: за 300 циклов коробки структур MASS не вложены и не переплетены', nestedBad === 0 && nestedPairs > 1000, `${nestedBad} пар из ${nestedPairs} проверенных (все 300 циклов)`);
   }
+}
+// контроль меры вложенности: вложенная пара, подставленная в журнал структур, ею замечается
+{
+  const sim = createSim({ seed: 1 });
+  for (let i = 0; i < 36; i++) sim.step();
+  const host = [...sim.world.structures.values()].find((S) => S.system === 'MASS' && S.type !== 'infill' && boxVol(S) > 30);
+  const before = nestedBoxes(sim).bad;
+  const ghost = { id: -1, system: 'MASS', type: 'block', x0: host.x0, y0: host.y0, z0: host.z0, x1: host.x0, y1: host.y0 + 1, z1: host.z0, eroding: false };
+  sim.world.structures.set(-1, ghost);
+  const withGhost = nestedBoxes(sim).bad;
+  sim.world.structures.delete(-1);
+  check('контроль меры вложенности: вложенная коробка замечается, без неё — ноль', before === 0 && withGhost === 1, `${before} → ${withGhost}`);
 }
 
 // ── 4. детекторы умеют срабатывать ─────────────────────────────────────────────

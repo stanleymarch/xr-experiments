@@ -41,7 +41,7 @@ export function installXr(deps) {
       { id: 'sound', title: V().sound, note: s.soundOn ? V().on : V().off },
       { id: 'exit', title: V().exit, note: V().exitNote },
     ]);
-    shell.menu.setTitle({ seed: V().seed.replace('{n}', s.seed) });
+    shell.menu.setTitle({ seed: V().seed.replace('{n}', s.seed), hint: V().controls });   // подвал: подсказка управления слева, сид справа
   };
   refresh();
 
@@ -51,8 +51,11 @@ export function installXr(deps) {
   }
 
   const v = new THREE.Vector3();
-  // вход — на площадку входного якоря, лицом к подъёму: в шлеме сразу видно, куда идти
+  // вход — на площадку входного якоря, лицом к подъёму: в шлеме сразу видно, куда идти; входа с землёй
+  // нет — опыт ставит на площадку дорожки (deps.entry); запасная точка — только без опыта под рукой
   const startPose = () => {
+    const p = deps.entry && deps.entry();
+    if (p) return p;
     // мир берём через геттер: до первого «нового мира» свойство api.sim ещё не присвоено
     const world = api.sim || (deps.sim && deps.sim());
     return world && world.startPose ? world.startPose() : START;

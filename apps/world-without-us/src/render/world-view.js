@@ -82,6 +82,7 @@ export class WorldView {
       this.g[name] = new THREE.Group(); this.g[name].name = 'ws-' + name; this.root.add(this.g[name]);
     }
     this.structs = new Map(); this.routeViews = new Map(); this.anims = [];
+    this.pace = 1;   // во столько раз укорочены рост и угасание (равен темпу времени опыта)
     this.raycaster = new THREE.Raycaster();
     this.plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
     this.transp = []; // учёт всех прозрачных материалов (для приёмки)
@@ -258,7 +259,12 @@ export class WorldView {
     edges.userData = { kind: 'structure', id: S.id };
     edges.position.copy(mesh.position); // та же система координат, что у монолита
     edges.raycast = () => {};
-    const v = { S, mesh, edges, bounds: built.bounds, born: animate ? this.time : -1e9, dying: 0, cells: built.cells };
+    const v = { S, mesh, edges, bounds: built.bounds, born: animate && S.type !== 'infill' ? this.time : -1e9, dying: 0, cells: built.cells };
+    // растущая постройка не мелькает на один кадр во всю высоту: рост начинается с первого же кадра
+    if (v.born >= 0) mesh.scale.y = edges.scale.y = 0.001;
+    // Уплотнение (infill) появляется сразу на месте: его клетки рассеяны по всей области рядом с материей,
+    // и рост «от земли» сжимал бы их к базе области — клетки ехали вверх сквозь чужие постройки
+    // (в шлеме читалось как дом, рождающийся внутри другого дома; измерено 05.12.2026).
     this.structs.set(S.id, v);
     this.g.structures.add(mesh); this.g.structures.add(edges);
     return v;
@@ -878,30 +884,36 @@ export class WorldView {
   }
 
   // ── кадр ─────────────────────────────────────────────────────────────────────
+  // Темп анимаций равен темпу времени опыта. При ×4/×16 такт (1 с / 0,25 с) короче роста постройки
+  // (2,4 с) и угасания (0,55 с): новая постройка вставала внутри ещё не выросшей или ещё не рассыпавшейся,
+  // надстройка висла над не успевшим вырасти основанием. Длительности делятся на темп, но не короче
+  // 0,12 с: рост ещё виден кадром. Выше 16× не укорачиваем (отладочные скорости).
+  setSpeed(speed) { this.pace = Math.max(1, Math.min(16, +speed || 1)); }
   update(dt) {
     this.time += dt;
     this.sky.material.uniforms.time.value = this.time;   // ветер в облаках
+    const dur = (base, floor = 0.12) => Math.max(floor, base / this.pace);   // при ×1 — как было
     for (const v of this.structs.values()) {
       if (v.dying > 0) {
-        v.dying += dt / 0.55;
+        v.dying += dt / dur(0.55, 0.08);
         v.mesh.scale.y = v.edges.scale.y = Math.max(0.001, 1 - easeOut(v.dying));
         if (v.dying >= 1) this.disposeStructure(v);
       } else if (v.born >= 0) {
-        const k = (this.time - v.born) / (v.S.y0 === 1 ? 2.4 : 1.3);
+        const k = (this.time - v.born) / dur(v.S.y0 === 1 ? 2.4 : 1.3);
         v.mesh.scale.y = v.edges.scale.y = Math.max(0.001, easeOut(k));
         if (k >= 1) v.born = -1e9;
       }
     }
     for (const [id, rv] of this.routeViews) {
       if (rv.dying > 0) {
-        rv.dying += dt / 1.6;
+        rv.dying += dt / dur(1.6);
         const k = 1 - easeOut(rv.dying);
         rv.glow.material.opacity = (rv.dull ? 0 : GLOW) * k;
         for (const m of rv.fading) m.opacity = k;
         if (rv.dying >= 1) { this.disposeRoute(rv); this.routeViews.delete(id); }
       } else if (rv.born >= 0) {
         // дорожка раскрывается от начала к концу: настил, поручни, борт, свечение и ось — одной границей
-        const k = easeOut((this.time - rv.born) / Math.min(2.6, 0.5 + rv.deckPts.length * 0.16));
+        const k = easeOut((this.time - rv.born) / dur(Math.min(2.6, 0.5 + rv.deckPts.length * 0.16)));
         [rv.deck, rv.rails, rv.curbs, rv.glow, rv.core].forEach((m, i) => m.geometry.setDrawRange(0, Math.floor(rv.totals[i] * k)));
         rv.glow.material.opacity = (rv.dull ? 0 : GLOW) * k;
         if (k >= 1) rv.born = -1e9;

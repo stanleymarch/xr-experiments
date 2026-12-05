@@ -87,7 +87,7 @@ check('на странице опыта нет ошибок', errors.length === 
 
 // выход из опыта и сид — только здесь видна опубликованная раскладка (опыт в …/aframe/world-without-us/)
 const addressSeed = new URL(page.url()).searchParams.get('seed');
-check('сид мира — в адресе страницы: ссылку можно сохранить и открыть тот же мир', addressSeed === String(app.seed) && app.seed >= 1 && app.seed <= 999999, `адрес ${page.url()}, сид ${app.seed}`);
+check('сид мира — в адресе страницы: ссылку можно сохранить и открыть тот же мир; без сида в адресе мир случайный (1000–9999)', addressSeed === String(app.seed) && app.seed >= 1000 && app.seed <= 9999, `адрес ${page.url()}, сид ${app.seed}`);
 const exitLink = await page.evaluate(() => { const a = document.getElementById('exit-link'), r = a.getBoundingClientRect(); return { hidden: a.hidden, display: getComputedStyle(a).display, href: a.getAttribute('href'), abs: a.href, text: a.textContent.trim(), width: Math.round(r.width), inView: r.top >= 0 && r.bottom <= window.innerHeight && r.width > 0 }; });
 const catalog = await fetch(new URL('../../', page.url()).href);
 const catalogHtml = await catalog.text();
@@ -102,6 +102,21 @@ await page.click('#exit-link');
 await page.waitForSelector('.card', { timeout: 15000 });
 check('ссылка «в каталог» ведёт на главную каталога', new URL(page.url()).pathname === '/' && (await page.$$('.card')).length >= 1, page.url());
 check('на главной каталога нет ошибок скрипта', errors.length === 0, errors.join(' | ').slice(0, 200));
+// Вход из каталога — адрес без сида: каждый раз новый случайный мир (1000–9999). Чтобы проверка была
+// повторяемой, Math.random на странице подменена константой 0,5: 1000 + ⌊0,5 × 8999⌋ = 5499. Так видно,
+// что сид по умолчанию берётся из случайного источника, а не фиксирован (прежде был фиксированный «мир 1»).
+// Прежняя страница закрыта: два живых WebGL-рисунка в headless — программный рендер, и загрузка не успевала.
+{
+  await page.close();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addInitScript(() => { Math.random = () => 0.5; });
+  const p = await ctx.newPage();
+  await p.goto(base + '/aframe/world-without-us/', { waitUntil: 'domcontentloaded', timeout: 120000 });
+  await p.waitForFunction(() => !!window.wsApp, null, { timeout: 150000, polling: 500 });
+  const casual = await p.evaluate(() => ({ seed: window.wsApp.state().seed, search: location.search, cycles: window.wsApp.state().cycle, structures: window.wsApp.state().structures }));
+  check('вход из каталога без сида — случайный мир: сид взят из Math.random (подменена на 0,5 → 5499) и попал в адрес', casual.seed === 5499 && casual.search === '?seed=5499' && casual.cycles === 36 && casual.structures > 0, JSON.stringify(casual));
+  await ctx.close();
+}
 await browser.close();
 await new Promise((closed) => server.close(closed));
 done();

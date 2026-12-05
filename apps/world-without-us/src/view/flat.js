@@ -110,12 +110,14 @@ export class FlatCamera {
     this.walkStarted = true;
     this.setMode('walk');
   }
-  // первая прогулка — на площадке входного якоря, лицом к подъёму: дорожки начинаются здесь
+  // первая прогулка — на площадке входного якоря, лицом к подъёму: дорожки начинаются здесь. Входа
+  // с землёй нет — start.y выше нуля: точка входа лежит на площадке дорожки, и пол ищется от её высоты
   enterWalkStart() {
     this.walkStarted = true;
-    const p = this.findFree(this.start.x, this.start.z);
+    const y = this.start.y || 0;
+    const p = this.findFree(this.start.x, this.start.z, y);
     this.walk.yaw = this.start.yaw; this.walk.pitch = -0.04;
-    this.walk.pos.set(p[0], 0, p[1]); this.walk.y = this.floorAt(p[0], p[1], 0); this.walk.fly = false;
+    this.walk.pos.set(p[0], 0, p[1]); this.walk.y = this.floorAt(p[0], p[1], y); this.walk.fly = false;
   }
 
   setMode(mode, fromCamera) {
@@ -152,12 +154,13 @@ export class FlatCamera {
     for (const [ox, oz] of OFFSETS) if (this.deckBlocked(x + ox, z + oz, yFeet)) return false;
     return true;
   }
-  findFree(x, z) {
+  // ближайшая свободная точка (капсула RADIUS × EYE); yFeet — высота, на которой ищем (земля или настил)
+  findFree(x, z, yFeet = 0) {
     x = clamp(x, -44, 44); z = clamp(z, -44, 44);
-    if (this.free(x, z)) return [x, z];
+    if (this.free(x, z, yFeet)) return [x, z];
     for (let r = 3; r < 60; r += 3) for (let a = 0; a < Math.PI * 2; a += Math.PI / 8) {
       const px = clamp(x + Math.cos(a) * r, -44, 44), pz = clamp(z + Math.sin(a) * r, -44, 44);
-      if (this.free(px, pz)) return [px, pz];
+      if (this.free(px, pz, yFeet)) return [px, pz];
     }
     return [0, 52];
   }

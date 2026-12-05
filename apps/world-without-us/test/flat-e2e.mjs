@@ -325,6 +325,39 @@ await page.keyboard.press('Escape');
 await sleep(200);
 // Esc не меняет режим (в этом месте набора — обзор) и не выбрасывает из опыта
 check('Esc закрывает поле сида и не меняет режим', await ev((mode) => document.getElementById('seed-pop').classList.contains('is-hidden') && window.wsApp.state().started && window.wsApp.cam.mode === mode, bad.mode), `режим ${bad.mode}`);
+
+// 7b. мир без входа с земли: прогулка начинается на дорожке, а не в чистом поле.
+// Вход с земли выращивает PATH, и не в каждом мире он есть к 36-му циклу (измерено 05.12.2026: 8 миров
+// из 50; у пяти из них ближайший низкий настил — в 21–35 м от запасной точки у южного края, где прежде
+// начинал посетитель: чистое поле и непонятно, что происходит). Сид 1001 — такой мир; это рамка меры.
+await page.click('#seed-button');
+await enterSeed('1001');
+await ev(() => { window.wsApp.cam.setMode('orbit'); window.wsApp.cam.land(0.8); });
+await page.waitForFunction(() => { const c = window.wsApp.cam; return c.mode === 'walk' && !c.landing; }, null, { timeout: 40000, polling: 200 });
+const fieldStart = await ev(() => {
+  const app = window.wsApp, cam = app.cam, w = cam.walk, nodes = app.view.walk.nodes;
+  const nearest = (x, z) => nodes.reduce((b, n) => Math.min(b, Math.hypot(n.x - x, n.z - z)), Infinity);
+  const low = nodes.filter((n) => n.y < 1.5);
+  return {
+    seed: app.state().seed, entrances: [...app.sim.path.routes.values()].filter((r) => r.entrance).length,
+    walk: [+w.pos.x.toFixed(2), +w.y.toFixed(2), +w.pos.z.toFixed(2)], toNode: +nearest(w.pos.x, w.pos.z).toFixed(3), floor: +app.view.floorAt(w.pos.x, w.pos.z, w.y).toFixed(2), free: cam.free(w.pos.x, w.pos.z, w.y),
+    field: { any: +nearest(0, 34).toFixed(1), low: low.length ? +Math.min(...low.map((n) => Math.hypot(n.x, n.z - 34))).toFixed(1) : null },
+  };
+});
+check('рамка: в мире 1001 на 36-м цикле нет входа с земли', fieldStart.seed === 1001 && fieldStart.entrances === 0, JSON.stringify(fieldStart));
+check('без входа с земли прогулка начинается на площадке дорожки: в центре узла настила (низ сети может лежать на земле — верх настила 0,3 м), на своей высоте, в свободном месте', fieldStart.walk[1] >= 0.29 && fieldStart.toNode < 0.05 && Math.abs(fieldStart.floor - fieldStart.walk[1]) < 0.05 && fieldStart.free, JSON.stringify(fieldStart));
+check('прежде здесь было чистое поле: от запасной точки у южного края до ближайшего низкого настила больше 12 м', fieldStart.field.low !== null && fieldStart.field.low > 12, JSON.stringify(fieldStart.field));
+await page.keyboard.down('KeyW');
+await sleep(1400);
+await page.keyboard.up('KeyW');
+const along = await ev((from) => { const w = window.wsApp.cam.walk; return { y: +w.y.toFixed(2), moved: +Math.hypot(w.pos.x - from[0], w.pos.z - from[2]).toFixed(2), floor: +window.wsApp.view.floorAt(w.pos.x, w.pos.z, w.y).toFixed(2) }; }, fieldStart.walk);
+check('по дорожке можно идти: после шага вперёд посетитель ушёл с места и по-прежнему на настиле', along.moved > 0.3 && along.y >= 0.29 && Math.abs(along.floor - along.y) < 0.1, JSON.stringify(along));
+check('подсказка по-прежнему объясняет управление', await ev(() => /WASD/.test(document.getElementById('touch-hint').textContent)));
+// обратно в мир 777 — остальные проверки идут в том же мире, что и до этого
+await page.click('#seed-button');
+await enterSeed('777');
+await sleep(1500);
+check('возврат в мир 777', await ev(() => window.wsApp.state().seed === 777));
 await page.click('.lang-button[data-lang="en"]');
 await sleep(200);
 const en = await ev(() => ({ title: document.querySelector('#intro-heading').innerHTML.includes('LETTERS'), legend: document.getElementById('legend-note').textContent.slice(0, 12), manifest: document.getElementById('manifest-count').textContent, lang: document.documentElement.lang }));
@@ -376,6 +409,42 @@ check('подпись называет Tracery, систему и правило
 check('строка подписи собрана из шагов разворачивания настоящего дерева Tracery и равна высказыванию журнала', said.syms >= 2 && said.shown === said.utterance && said.steps === said.utterance, `${said.syms} символов: «${said.shown}» (событие #${said.id})`);
 check('у подписи — последствие из журнала (добавленные и снятые ячейки — как в событии)', said.effect.length > 0 && said.effect === said.expect, `«${said.effect}» при +${said.added}`);
 check('плашка над местом события: правило Tracery, шаги без пустышек, последствие; видна и держит угловой размер', !!said.placard && said.placard.title === `TRACERY · ${said.system} · #${said.cls}#` && said.placard.tokens.every((t) => typeof t === 'string' && t.length > 0) && said.placard.note.startsWith('+' + said.added) && said.placard.visible && said.placard.scale >= 0.42, JSON.stringify(said.placard));
+// 8b. рисунок — в темпе мира; уплотнение появляется на месте.
+// Ядро не ставит дом внутрь чужого (мера ядра: 0 вложенных коробок в 1496 рождениях на 20 мирах × 100 циклов),
+// но рисунок мог показать такое: уплотление — клетки по всей области рядом с материей — росло «от земли»,
+// и клетки ехали вверх от базы области сквозь соседние постройки; при ×4/×16 такт короче роста (2,4 с)
+// и угасания (0,55 с): новая постройка вставала внутри ещё не выросшей или не рассыпавшейся.
+const anim = await ev(() => {
+  const app = window.wsApp, view = app.view;
+  const paceRun = (speed) => {
+    app.setSpeed(speed); app.pause(true);
+    let fresh = null;
+    for (let i = 0; i < 40 && !fresh; i++) {
+      const from = app.sim.events.length;
+      app.step();
+      const f = [...view.structs.values()].filter((v) => v.S.eventId > from && v.born >= 0 && v.S.y0 === 1);
+      if (f.length) fresh = f;
+    }
+    if (!fresh) return { none: true };
+    const before = fresh.map((v) => v.mesh.scale.y);
+    for (let i = 0; i < 5; i++) view.update(0.05);   // 0,25 с времени рисунка, без ожидания кадров
+    return { none: false, pace: view.pace, before, after: fresh.map((v) => v.mesh.scale.y), types: fresh.map((v) => v.S.type) };
+  };
+  const fast = paceRun(16), slow = paceRun(1);
+  // уплотнение, родившееся на этом шаге: фигура стоит на месте сразу, без роста от земли
+  let infill = null;
+  for (let i = 0; i < 80 && !infill; i++) {
+    const from = app.sim.events.length;
+    app.step();
+    const v = [...view.structs.values()].find((x) => x.S.type === 'infill' && x.S.eventId > from);
+    if (v) infill = { born: v.born, scale: v.mesh.scale.y, cells: v.cells, boxY0: v.S.y0 };
+  }
+  app.setSpeed(1); app.pause(true);
+  return { fast, slow, infill };
+});
+check('при ×16 постройка растёт в темпе такта: не мелькает во всю высоту и за четверть такта дорастает до конца', !anim.fast.none && anim.fast.pace === 16 && anim.fast.before.every((s) => s < 0.01) && anim.fast.after.every((s) => s === 1), JSON.stringify(anim.fast));
+check('контроль: при ×1 за те же 0,25 с постройка ещё растёт', !anim.slow.none && anim.slow.pace === 1 && anim.slow.after.some((s) => s > 0.01 && s < 0.9), JSON.stringify(anim.slow));
+check('уплотнение появляется на месте сразу — его клетки не едут вверх сквозь соседние постройки', !!anim.infill && anim.infill.born < 0 && anim.infill.scale === 1 && anim.infill.cells > 0, JSON.stringify(anim.infill));
 // Абляция: тот же кадр с выключенной разметкой фасадов / без облаков и звёзд отличается; контроль —
 // два кадра одного и того же состояния (мир на паузе; меняется только медленный ветер в облаках).
 const shotFile = async (name) => { await page.screenshot({ path: join(shotsDir, name), timeout: 60000 }); return name; };

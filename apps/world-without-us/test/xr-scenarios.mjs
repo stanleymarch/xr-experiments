@@ -460,15 +460,26 @@ const noGate = await ev(async () => {
   const p = rig.position, nodes = app.view.walk.nodes;
   const nearest = (x, z) => nodes.reduce((b, n) => Math.min(b, Math.hypot(n.x - x, n.z - z)), Infinity);
   const low = nodes.filter((n) => n.y < 1.5);
+  // взгляд рига: вдоль дорожки и в сторону мира (сколько построек впереди в конусе 60°)
+  const me = nodes.reduce((b, n) => (Math.hypot(n.x - p.x, n.z - p.z) < Math.hypot(b.x - p.x, b.z - p.z) ? n : b), nodes[0]);
+  const pts = (app.view.routeViews.get(me.owner) || {}).deckPts || [];
+  const i = pts.findIndex((q) => Math.abs(q.x - me.x) < 1e-3 && Math.abs(q.y - me.y) < 1e-3 && Math.abs(q.z - me.z) < 1e-3);
+  const fwd = [-Math.sin(rig.rotation.y), -Math.cos(rig.rotation.y)];
+  const unit = (dx, dz) => { const l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+  const alongDeck = Math.max(0, ...[pts[i + 1], pts[i - 1]].filter(Boolean).map((q) => { const d = unit(q.x - me.x, q.z - me.z); return d[0] * fwd[0] + d[1] * fwd[1]; }));
+  const city = [...app.sim.world.structures.values()].filter((S) => S.type !== 'infill').map((S) => [((S.x0 + S.x1 + 1) / 2 - 24) * 2 - p.x, ((S.z0 + S.z1 + 1) / 2 - 24) * 2 - p.z]);
+  const ahead = city.filter(([dx, dz]) => { const d = unit(dx, dz); return d[0] * fwd[0] + d[1] * fwd[1] > 0.5; }).length;
   return {
     seed: app.state().seed, cycle: app.state().cycle, entrances: [...app.sim.path.routes.values()].filter((r) => r.entrance).length,
     rig: [+p.x.toFixed(2), +p.y.toFixed(2), +p.z.toFixed(2)], toNode: +nearest(p.x, p.z).toFixed(3), floor: +app.view.floorAt(p.x, p.z, p.y).toFixed(2), free: app.cam.free(p.x, p.z, p.y),
+    facing: { alongDeck: +alongDeck.toFixed(3), ahead, total: city.length },
     field: { any: +nearest(0, 34).toFixed(1), low: low.length ? +Math.min(...low.map((n) => Math.hypot(n.x, n.z - 34))).toFixed(1) : null },
   };
 });
 check('рамка: в мире 1001 на 36-м цикле нет входа с земли (иначе мерить нечего)', noGate.seed === 1001 && noGate.cycle === 36 && noGate.entrances === 0, JSON.stringify(noGate));
 check('без входа с земли риг стоит на площадке дорожки: в центре узла настила (низ сети может лежать на земле — верх настила 0,3 м), на своей высоте, в свободном месте', noGate.rig[1] >= 0.29 && noGate.toNode < 0.05 && Math.abs(noGate.floor - noGate.rig[1]) < 0.05 && noGate.free, JSON.stringify(noGate));
 check('прежде здесь было чистое поле: от запасной точки у южного края до ближайшего низкого настила больше 12 м', noGate.field.low !== null && noGate.field.low > 12, JSON.stringify(noGate.field));
+check('риг повёрнут вдоль дорожки в сторону мира (прежде взгляд уходил в пустой горизонт: 1 постройка из 32)', noGate.facing.alongDeck > 0.99 && noGate.facing.ahead >= Math.max(3, noGate.facing.total * 0.25), JSON.stringify(noGate.facing));
 check('после нового мира в шлеме ошибок тика нет', (await ev(() => window.wsXr.tickErrors())).length === 0);
 // выход — кнопкой «выйти» тем же путём, что на Quest: луч → триггер → действие → sceneEl.exitVR().
 // Сессия здесь имитированная: от неё остаётся подмена «презентует» для оболочки — её снимаем сразу после

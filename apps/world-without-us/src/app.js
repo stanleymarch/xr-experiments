@@ -73,15 +73,27 @@ const boot = async () => {
     const low = Math.min(...nodes.map((n) => n.y));
     const south = (n) => Math.hypot(n.x, n.z - 34);   // ближе к южному краю: туда же вела запасная точка
     const cands = nodes.filter((n) => n.y <= low + 0.7).sort((a, b) => south(a) - south(b));
+    // сколько построек видно из точки (конус 60° вокруг направления)
+    const city = [...sim.world.structures.values()].filter((S) => S.type !== 'infill')
+      .map((S) => [((S.x0 + S.x1 + 1) / 2 - sim.world.w / 2) * CELL, ((S.z0 + S.z1 + 1) / 2 - sim.world.d / 2) * CELL]);
+    const seenAhead = (x, z, d) => city.filter(([cx, cz]) => { const dx = cx - x, dz = cz - z, l = Math.hypot(dx, dz) || 1; return (dx / l) * d[0] + (dz / l) * d[1] > 0.5; }).length;
+    // Узел — тот, вдоль чьей дорожки видно больше мира: наземный настил может тянуться от построек,
+    // и у первого попавшегося узла обе стороны смотрят в пустой горизонт (seed 1001: 1–2 постройки из 28;
+    // у северного конца того же настила — 26). Кандидаты идут от южного края: равный счёт не перебивает более южного.
+    let best = null;
     for (const n of cands) {
       if (!cam.free(n.x, n.z, n.y)) continue;
       const pts = (view.routeViews.get(n.owner) || {}).deckPts || [];
       const i = pts.findIndex((p) => Math.abs(p.x - n.x) < 1e-3 && Math.abs(p.y - n.y) < 1e-3 && Math.abs(p.z - n.z) < 1e-3);
-      const to = pts[i + 1] || pts[i - 1];
-      const dx = to ? to.x - n.x : 0, dz = to ? to.z - n.z : -1;
-      return { x: n.x, y: n.y, z: n.z, yaw: Math.atan2(-dx, -dz), entrance: false, deck: true };
+      const unit = (dx, dz) => { const l = Math.hypot(dx, dz); return l > 1e-6 ? [dx / l, dz / l] : null; };
+      const ways = [pts[i + 1], pts[i - 1]].filter(Boolean).map((q) => unit(q.x - n.x, q.z - n.z)).filter(Boolean);
+      const score = ways.length ? Math.max(...ways.map((d) => seenAhead(n.x, n.z, d))) : -1;
+      if (!best || score > best.score) best = { n, ways, score };
     }
-    return sim.startPose();
+    if (!best) return sim.startPose();
+    const n = best.n;
+    const [fx, fz] = best.ways.slice().sort((a, b) => seenAhead(n.x, n.z, b) - seenAhead(n.x, n.z, a))[0] || [0, -1];
+    return { x: n.x, y: n.y, z: n.z, yaw: Math.atan2(-fx, -fz), entrance: false, deck: true };
   };
   // точка входа посетителя — общая для плоской прогулки и шлема
   const entry = () => { const p = sim.startPose(); return p.entrance ? p : deckStart(); };
@@ -340,13 +352,19 @@ const boot = async () => {
   // в настоящей XR-сессии браузер не обслуживает rAF страницы — в эмуляторе меню из-за этого не
   // открывалось, а имитация сессии этого не показывала (там rAF продолжается). Тик A-Frame идёт
   // и в сессии, и вне её.
-  let last = performance.now();
+  // Часы опыта — одни: время тика A-Frame. A-Frame ведёт его от своей точки отсчёта, не от performance.now()
+  // (измерено 05.12.2026: на 3,84 с позади). Прежде «последний кадр» брался из performance.now(), и первый
+  // кадр уходил на эти секунды в прошлое: время рисунка становилось отрицательным, и мир — постройки,
+  // дорожки — стоял невидимым (у всех маршрутов drawRange = 0), пока время не возвращалось к нулю.
+  // Вошедший сразу после загрузки посетитель несколько секунд оказывался «в чистом поле».
+  let last = null;
   const frameErrors = [], seenErrors = new Set();
   // Исключение в кадре не должно останавливать мир: цикл рендера three.js не заказывает следующий кадр,
   // если колбэк бросил, — одна ошибка вида замораживала сцену (поймано в дымовом прогоне: небо и
   // восприятия застыли на последнем кадре, DOM при этом жил). Ошибка пишется в журнал кадра и в консоль.
   const frame = (now) => {
-    const raw = (now - last) / 1000; last = now;
+    const raw = last === null ? 0 : Math.max(0, (now - last) / 1000);   // первый кадр — без шага; назад часы не идут
+    last = now;
     try { tick(raw); }
     catch (err) {
       const msg = String(err && err.message ? err.message : err);

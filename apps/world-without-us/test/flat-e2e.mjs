@@ -15,6 +15,15 @@ const known = (e) => /aframe\.io|fonts\.g|ERR_BLOCKED_BY_CLIENT/.test(e);
 await page.waitForFunction(() => !!window.wsApp, null, { timeout: 90000, polling: 500 });
 await sleep(1500);
 
+// Часы опыта — одни: время тика A-Frame. Прежде «последний кадр» брался из performance.now(), а A-Frame
+// ведёт время от другой точки отсчёта (на 3,84 с позади): первый кадр уходил в прошлое, время рисунка
+// становилось отрицательным, и мир — постройки и дорожки — стоял невидимым (у всех маршрутов drawRange = 0),
+// пока оно не возвращалось к нулю. Измерено 05.12.2026 на живом Pages: −3,5 с через полторы секунды.
+const clock0 = await ev(() => +window.wsApp.view.time.toFixed(3));
+await sleep(1200);
+const clock1 = await ev(() => +window.wsApp.view.time.toFixed(3));
+check('время рисунка не уходит в прошлое: начинается с нуля и идёт вперёд — мир виден сразу, а не через несколько секунд', clock0 >= 0 && clock1 > clock0 && clock1 < clock0 + 2.5, `${clock0} → ${clock1} с`);
+
 console.log('1. запуск');
 const intro = await ev(() => {
   const r = (id) => document.getElementById(id).getBoundingClientRect();
@@ -338,15 +347,26 @@ const fieldStart = await ev(() => {
   const app = window.wsApp, cam = app.cam, w = cam.walk, nodes = app.view.walk.nodes;
   const nearest = (x, z) => nodes.reduce((b, n) => Math.min(b, Math.hypot(n.x - x, n.z - z)), Infinity);
   const low = nodes.filter((n) => n.y < 1.5);
+  // взгляд: вдоль дорожки (на соседнюю точку своего маршрута) и в сторону мира — сколько построек впереди
+  const me = nodes.reduce((b, n) => (Math.hypot(n.x - w.pos.x, n.z - w.pos.z) < Math.hypot(b.x - w.pos.x, b.z - w.pos.z) ? n : b), nodes[0]);
+  const pts = (app.view.routeViews.get(me.owner) || {}).deckPts || [];
+  const i = pts.findIndex((p) => Math.abs(p.x - me.x) < 1e-3 && Math.abs(p.y - me.y) < 1e-3 && Math.abs(p.z - me.z) < 1e-3);
+  const fwd = [-Math.sin(w.yaw), -Math.cos(w.yaw)];
+  const unit = (dx, dz) => { const l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+  const alongDeck = Math.max(0, ...[pts[i + 1], pts[i - 1]].filter(Boolean).map((p) => { const d = unit(p.x - me.x, p.z - me.z); return d[0] * fwd[0] + d[1] * fwd[1]; }));
+  const city = [...app.sim.world.structures.values()].filter((S) => S.type !== 'infill').map((S) => [((S.x0 + S.x1 + 1) / 2 - 24) * 2 - w.pos.x, ((S.z0 + S.z1 + 1) / 2 - 24) * 2 - w.pos.z]);
+  const ahead = city.filter(([dx, dz]) => { const d = unit(dx, dz); return d[0] * fwd[0] + d[1] * fwd[1] > 0.5; }).length;
   return {
     seed: app.state().seed, entrances: [...app.sim.path.routes.values()].filter((r) => r.entrance).length,
     walk: [+w.pos.x.toFixed(2), +w.y.toFixed(2), +w.pos.z.toFixed(2)], toNode: +nearest(w.pos.x, w.pos.z).toFixed(3), floor: +app.view.floorAt(w.pos.x, w.pos.z, w.y).toFixed(2), free: cam.free(w.pos.x, w.pos.z, w.y),
+    facing: { alongDeck: +alongDeck.toFixed(3), ahead, total: city.length },
     field: { any: +nearest(0, 34).toFixed(1), low: low.length ? +Math.min(...low.map((n) => Math.hypot(n.x, n.z - 34))).toFixed(1) : null },
   };
 });
 check('рамка: в мире 1001 на 36-м цикле нет входа с земли', fieldStart.seed === 1001 && fieldStart.entrances === 0, JSON.stringify(fieldStart));
 check('без входа с земли прогулка начинается на площадке дорожки: в центре узла настила (низ сети может лежать на земле — верх настила 0,3 м), на своей высоте, в свободном месте', fieldStart.walk[1] >= 0.29 && fieldStart.toNode < 0.05 && Math.abs(fieldStart.floor - fieldStart.walk[1]) < 0.05 && fieldStart.free, JSON.stringify(fieldStart));
 check('прежде здесь было чистое поле: от запасной точки у южного края до ближайшего низкого настила больше 12 м', fieldStart.field.low !== null && fieldStart.field.low > 12, JSON.stringify(fieldStart.field));
+check('взгляд — вдоль дорожки и в сторону мира (прежний выбор направления уводил в пустой горизонт: 1 постройка из 32)', fieldStart.facing.alongDeck > 0.99 && fieldStart.facing.ahead >= Math.max(3, fieldStart.facing.total * 0.25), JSON.stringify(fieldStart.facing));
 await page.keyboard.down('KeyW');
 await sleep(1400);
 await page.keyboard.up('KeyW');

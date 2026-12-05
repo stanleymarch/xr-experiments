@@ -59,8 +59,9 @@
 <button class="button-ghost" data-i18n="rulesOpen" id="read-rules-button" type="button">Как это устроено <span>＋</span></button>
 </div>
 <div class="intro-footnote" data-i18n="footnote"><span class="rule-glyph">◈</span> Наденьте наушники: у каждого события есть место и голос.</div>
-<!-- Сид: тот же seed — тот же мир. Можно построить другой мир по числу и сохранить ссылку на этот. -->
-<form class="intro-seed" id="intro-seed-form">
+<!-- Сид: тот же seed — тот же мир. Можно построить другой мир по числу и сохранить ссылку на этот.
+     novalidate: объяснение о неверном сиде даёт опыт (на языке опыта), а не системный пузырь браузера. -->
+<form class="intro-seed" id="intro-seed-form" novalidate>
 <label data-i18n="seedLabel" for="intro-seed-input">СИД ЭТОГО МИРА</label>
 <input aria-label="Seed" id="intro-seed-input" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="1000–9999"/>
 <button class="button-ghost" data-i18n="seedBuildLong" id="intro-seed-button" type="submit">Построить по сиду</button>
@@ -129,7 +130,7 @@
 <button class="tool-button tool-button-accent" id="vr-button" title="Перейти в VR" type="button"><span>◈</span><small data-i18n="vrLabel">VR-МИР</small></button>
 </div>
 <div class="live-readout"><button class="seed-chip" id="seed-button" title="Задать seed" type="button">SEED <b id="seed-readout">0000</b></button><span id="time-readout">ЦИКЛ 000</span><span id="stock-readout">—</span>
-<form class="seed-pop is-hidden" id="seed-pop"><input aria-label="Seed" id="seed-input" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="1000–9999"/><button data-i18n="seedBuild" type="submit">Построить</button><button data-i18n="seedCopy" id="seed-copy" type="button">Ссылка</button></form></div>
+<form class="seed-pop is-hidden" id="seed-pop" novalidate><input aria-label="Seed" id="seed-input" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="1000–9999"/><button data-i18n="seedBuild" type="submit">Построить</button><button data-i18n="seedCopy" id="seed-copy" type="button">Ссылка</button></form></div>
 </div>
 <div class="touch-hint" id="touch-hint" data-i18n="touchHint">Перетаскивайте, чтобы осмотреться · колесо — ближе</div>
 </section>

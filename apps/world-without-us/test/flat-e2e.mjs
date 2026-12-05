@@ -319,11 +319,12 @@ check('тот же сид — тот же мир: журнал событий п
 await page.click('#seed-button');
 await enterSeed('abc');
 await sleep(400);
-const bad = await ev(() => ({ seed: window.wsApp.state().seed, toast: document.getElementById('toast').textContent, cycle: window.wsApp.state().cycle }));
+const bad = await ev(() => ({ seed: window.wsApp.state().seed, toast: document.getElementById('toast').textContent, cycle: window.wsApp.state().cycle, mode: window.wsApp.cam.mode }));
 check('не число или вне 1–999999 — мир не меняется, объяснение всплывает', bad.seed === 777 && bad.cycle === 36 && bad.toast.length > 0 && !/777/.test(bad.toast), JSON.stringify(bad));
 await page.keyboard.press('Escape');
 await sleep(200);
-check('Esc закрывает поле сида (и не выбрасывает из прогулки)', await ev(() => document.getElementById('seed-pop').classList.contains('is-hidden') && window.wsApp.state().started && window.wsApp.cam.mode === 'walk'));
+// Esc не меняет режим (в этом месте набора — обзор) и не выбрасывает из опыта
+check('Esc закрывает поле сида и не меняет режим', await ev((mode) => document.getElementById('seed-pop').classList.contains('is-hidden') && window.wsApp.state().started && window.wsApp.cam.mode === mode, bad.mode), `режим ${bad.mode}`);
 await page.click('.lang-button[data-lang="en"]');
 await sleep(200);
 const en = await ev(() => ({ title: document.querySelector('#intro-heading').innerHTML.includes('LETTERS'), legend: document.getElementById('legend-note').textContent.slice(0, 12), manifest: document.getElementById('manifest-count').textContent, lang: document.documentElement.lang }));

@@ -167,7 +167,9 @@ const AIM = `window.__aim = async (id) => {
   ctrl.object3D.position.copy(origin).applyMatrix4(inv);
   const qInv = rig.getWorldQuaternion(new THREE.Quaternion()).invert();
   ctrl.object3D.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir.applyQuaternion(qInv));
-  await new Promise((r) => setTimeout(r, 1200));
+  // ждём наведение, а не фиксированную паузу: под нагрузкой headless рендерит кадр секундами, и луч
+  // за 1,2 с не успевал пересобрать объекты (05.12.2026: кнопка сработала — pause=true, а hover=0)
+  for (let i = 0; i < 60 && window.wsXr.hover() !== window.wsXr.buttons().findIndex((b) => b.id === id); i++) await new Promise((r) => setTimeout(r, 150));
   return window.wsXr.hover();
 };`;
 await ev(new Function(AIM));

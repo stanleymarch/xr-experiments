@@ -30,7 +30,8 @@ export function installXr(deps) {
   });
   let rigReady = false;
 
-  // Четыре кнопки перед глазами: их подписи всегда отражают текущее состояние опыта.
+  // Пять кнопок перед глазами: их подписи всегда отражают текущее состояние опыта. Последняя — выход
+  // из шлема в браузерный вид, где видна ссылка на каталог: прежде из опыта в шлеме выхода не было.
   const refresh = () => {
     const s = deps.state();
     shell.menu.setButtons([
@@ -38,7 +39,9 @@ export function installXr(deps) {
       { id: 'time', title: s.paused ? V().play : V().pause, note: V().speed.replace('{s}', s.speed) },
       { id: 'step', title: V().step, note: V().oneCycle },
       { id: 'sound', title: V().sound, note: s.soundOn ? V().on : V().off },
+      { id: 'exit', title: V().exit, note: V().exitNote },
     ]);
+    shell.menu.setTitle({ seed: V().seed.replace('{n}', s.seed) });
   };
   refresh();
 
@@ -48,7 +51,7 @@ export function installXr(deps) {
   }
 
   const v = new THREE.Vector3();
-  // вход — к подножию входного пандуса, лицом к нему: в шлеме сразу видно, куда идти
+  // вход — на площадку входного якоря, лицом к подъёму: в шлеме сразу видно, куда идти
   const startPose = () => {
     // мир берём через геттер: до первого «нового мира» свойство api.sim ещё не присвоено
     const world = api.sim || (deps.sim && deps.sim());
@@ -84,12 +87,21 @@ export function installXr(deps) {
       }, warn);
     },
     exit() {
-      try { const p = sceneEl.exitVR(); if (p && p.catch) p.catch(() => {}); } catch { /* уже вышли */ }
+      const s = sceneEl;
+      try { const p = s.exitVR(); if (p && p.catch) p.catch(() => {}); } catch (_) { /* сцена в «VR» без настоящей сессии — ниже */ }
+      // Сцена может стоять в «vr-mode» без сессии (браузер выдал страницу, а гарнитуру A-Frame не увидела).
+      // Тогда её выход бросает — у A-Frame нет сессии, у которой снять слушатель, — и выход отменялся
+      // (так же ломался выход при старом имени компонента). Такой выход завершаем сами: состояние снято,
+      // событие пришло — как при закрытии настоящей сессии. С настоящей сессией A-Frame успевает сама,
+      // и здесь «vr-mode» уже нет.
+      const session = s.xrSession || (s.renderer && s.renderer.xr && s.renderer.xr.getSession ? s.renderer.xr.getSession() : null);
+      if (s.is('vr-mode') && !session) { s.removeState('vr-mode'); s.emit('exit-vr', { target: s }); }
     },
     setView() { refresh(); },
     setPaused() { refresh(); },
     setSpeed() { refresh(); },
     retranslate() { lang = deps.ui.lang; refresh(); },
+    refresh,
     caption(card) { shell.caption.show(card); },
     update: (dt) => shell.update(dt),
     feet() { rig.object3D.getWorldPosition(v); return { x: v.x, y: v.y, z: v.z }; },

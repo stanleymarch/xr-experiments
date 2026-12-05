@@ -68,7 +68,7 @@ const landed = await ev(() => {
   return { mode: cam.mode, rig: document.getElementById('ws-rig').object3D.position.toArray(), eye: w.toArray().map((v) => +v.toFixed(2)), walk: [+cam.walk.pos.x.toFixed(2), +cam.walk.y.toFixed(2), +cam.walk.pos.z.toFixed(2)], pose: [+p.x.toFixed(2), +p.z.toFixed(2), +p.yaw.toFixed(3)], yaw: +cam.walk.yaw.toFixed(3), label: document.getElementById('walk-label').textContent, hint: document.getElementById('touch-hint').textContent };
 });
 check('вход в мир — прогулка: камера в режиме прогулки, кнопка предлагает «Обзор», подсказка про WASD', landed.mode === 'walk' && landed.label === 'ОБЗОР' && /WASD/.test(landed.hint), `${landed.mode}, «${landed.label}»`);
-check('посетитель стоит у подножия входного пандуса и смотрит на него', Math.hypot(landed.walk[0] - landed.pose[0], landed.walk[2] - landed.pose[1]) < 0.05 && Math.abs(landed.yaw - landed.pose[2]) < 1e-3, JSON.stringify(landed));
+check('посетитель стоит на площадке входного якоря и смотрит на подъём', Math.hypot(landed.walk[0] - landed.pose[0], landed.walk[2] - landed.pose[1]) < 0.05 && Math.abs(landed.yaw - landed.pose[2]) < 1e-3, JSON.stringify(landed));
 check('нарисованная камера стоит там, где её считает логика: мировое положение = точка прогулки + 1,7 м (риг в нуле)', Math.hypot(...landed.rig) < 1e-6 && Math.hypot(landed.eye[0] - landed.walk[0], landed.eye[2] - landed.walk[2]) < 0.01 && Math.abs(landed.eye[1] - landed.walk[1] - 1.7) < 0.01, JSON.stringify(landed));
 await page.keyboard.press('o');
 await sleep(300);
@@ -292,6 +292,39 @@ await sleep(800);
 const nw = await ev(() => ({ ...window.wsApp.state(), rows: document.querySelectorAll('.journal-row').length, seedShown: document.getElementById('seed-readout').textContent }));
 check('новый мир: другой seed, 36 циклов, журнал построен заново', nw.seed !== 1 && nw.cycle === 36 && nw.rows === nw.events && String(nw.seed).padStart(4, '0') === nw.seedShown, `seed ${nw.seed}, цикл ${nw.cycle}, строк ${nw.rows}`);
 check('в новом мире фигуры совпадают с симуляцией', nw.meshes === nw.structures && nw.routeMeshes === nw.routes);
+
+// 7a. сид: адрес страницы, поле в живом виде; тот же сид — тот же мир
+const seedA = await ev(() => ({ url: location.search, seed: window.wsApp.state().seed, link: window.wsApp.seedUrl() }));
+check('после нового мира сид — в адресе страницы и в ссылке на мир', seedA.url === '?seed=' + seedA.seed && seedA.link.endsWith('?seed=' + seedA.seed), JSON.stringify(seedA));
+await page.click('#seed-button');
+await sleep(200);
+const pop = await ev(() => ({ open: !document.getElementById('seed-pop').classList.contains('is-hidden'), value: document.getElementById('seed-input').value }));
+check('кнопка SEED открывает поле с сидом текущего мира', pop.open && pop.value === String(seedA.seed), JSON.stringify(pop));
+// подпись мира — первые события журнала: у одного сида она та же
+const sign = () => ev(() => { const es = window.wsApp.sim.events; return es.length + ':' + es.slice(0, 80).map((e) => e.id + e.kind + e.cls + (e.status || '')).join('|'); });
+// Enter — настоящий клавиатурный ввод в сфокусированное поле (тот же путь, что у человека: keydown → submit).
+// Фокус ставится явно: press по локатору ждёт «стабильности» элемента, а под нагрузкой headless рендерит
+// кадр секундами — и на 30 с не успел (04.12.2026, параллельный расчёт ядра)
+const enterSeed = async (value) => { await page.fill('#seed-input', value); await ev(() => document.getElementById('seed-input').focus()); await page.keyboard.press('Enter'); };
+await enterSeed('777');
+await sleep(1500);
+const s777 = await ev(() => ({ seed: window.wsApp.state().seed, cycle: window.wsApp.state().cycle, url: location.search, pop: document.getElementById('seed-pop').classList.contains('is-hidden'), toast: document.getElementById('toast').textContent, toastVisible: document.getElementById('toast').classList.contains('visible') }));
+const sign777 = await sign();
+check('поле строит мир по заданному сиду: 777 → мир 777 с 36 циклами, адрес обновлён, поле закрыто, всплыла подсказка', s777.seed === 777 && s777.cycle === 36 && s777.url === '?seed=777' && s777.pop && s777.toastVisible && /777/.test(s777.toast), JSON.stringify(s777));
+await page.click('#seed-button');
+await enterSeed('777');
+await sleep(1500);
+const signAgain = await sign();
+check('тот же сид — тот же мир: журнал событий повторяется', signAgain === sign777, `${sign777.length} знаков подписи, событий ${sign777.split(':')[0]}`);
+await page.click('#seed-button');
+await enterSeed('abc');
+await sleep(400);
+const bad = await ev(() => ({ seed: window.wsApp.state().seed, toast: document.getElementById('toast').textContent, cycle: window.wsApp.state().cycle, mode: window.wsApp.cam.mode }));
+check('не число или вне 1–999999 — мир не меняется, объяснение всплывает', bad.seed === 777 && bad.cycle === 36 && bad.toast.length > 0 && !/777/.test(bad.toast), JSON.stringify(bad));
+await page.keyboard.press('Escape');
+await sleep(200);
+// Esc не меняет режим (в этом месте набора — обзор) и не выбрасывает из опыта
+check('Esc закрывает поле сида и не меняет режим', await ev((mode) => document.getElementById('seed-pop').classList.contains('is-hidden') && window.wsApp.state().started && window.wsApp.cam.mode === mode, bad.mode), `режим ${bad.mode}`);
 await page.click('.lang-button[data-lang="en"]');
 await sleep(200);
 const en = await ev(() => ({ title: document.querySelector('#intro-heading').innerHTML.includes('LETTERS'), legend: document.getElementById('legend-note').textContent.slice(0, 12), manifest: document.getElementById('manifest-count').textContent, lang: document.documentElement.lang }));

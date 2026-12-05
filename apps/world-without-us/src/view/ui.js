@@ -67,6 +67,19 @@ export function createUi() {
   $('new-world-button').addEventListener('click', () => emit('newWorld'));
   $('vr-button').addEventListener('click', () => emit('start', 'vr'));
   $('xr-back-button').addEventListener('click', () => emit('exit-vr'));
+
+  // ── выход и сид ──
+  // Опыт публикуется по адресу …/aframe/<имя>/: двумя уровнями выше — каталог главной страницы.
+  // В локальной раздаче (папка опыта как корень) каталога нет — ссылки нет.
+  if (/\/aframe\/[^/]+\/?$/.test(location.pathname)) $('exit-link').hidden = false;
+  $('intro-seed-form').addEventListener('submit', (e) => { e.preventDefault(); emit('seed', $('intro-seed-input').value); });
+  $('intro-copy-button').addEventListener('click', () => emit('copySeed'));
+  $('seed-button').addEventListener('click', () => {
+    const pop = $('seed-pop'); pop.classList.toggle('is-hidden');
+    if (!pop.classList.contains('is-hidden')) { $('seed-input').value = String(currentSeed); $('seed-input').select(); }
+  });
+  $('seed-pop').addEventListener('submit', (e) => { e.preventDefault(); emit('seed', $('seed-input').value); $('seed-pop').classList.add('is-hidden'); });
+  $('seed-copy').addEventListener('click', () => emit('copySeed'));
   window.addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
     if (e.code === 'Space') { emit('pause', !$('play-button').classList.contains('is-paused')); e.preventDefault(); }
@@ -76,7 +89,7 @@ export function createUi() {
     else if (e.key === 'r' || e.key === 'к') emit('research', $('research-toggle').getAttribute('aria-pressed') !== 'true');
     else if (e.key === 'm' || e.key === 'ь') emit('sound', $('sound-button').classList.contains('is-off'));
     else if (e.key === 'o' || e.key === 'щ') emit('walk');   // прогулка ↔ обзор
-    else if (e.key === 'Escape') { if (!$('rules-modal').classList.contains('is-hidden')) openRules(false); emit('escape'); }
+    else if (e.key === 'Escape') { if (!$('rules-modal').classList.contains('is-hidden')) openRules(false); $('seed-pop').classList.add('is-hidden'); emit('escape'); }
   });
 
   // ── журнал ──
@@ -172,7 +185,7 @@ export function createUi() {
   };
 
   // ── состояния ──
-  let currentView = 'human';
+  let currentView = 'human', currentSeed = 0;
   const setView = (mode) => {
     currentView = mode;
     for (const el of document.querySelectorAll('[data-view]')) el.classList.toggle('active', el.dataset.view === mode);
@@ -202,9 +215,11 @@ export function createUi() {
   };
   const setReadouts = ({ cycle, seed, stockMass, stockPath }) => {
     const c = String(cycle).padStart(3, '0');
+    currentSeed = seed;
     $('time-readout').textContent = `${S().cycle} ${c}`;
     $('intro-cycle').textContent = `${S().cycleOne} ${c}`;
     $('seed-readout').textContent = String(seed).padStart(4, '0');
+    $('intro-seed').textContent = String(seed);
     $('stock-readout').textContent = S().stock.replace('{m}', stockMass).replace('{p}', stockPath);
     $('stat-cycle').textContent = cycle;
   };
@@ -222,7 +237,7 @@ export function createUi() {
   };
   const showIntro = (yes) => { $('intro').classList.toggle('is-hidden', !yes); $('live-ui').classList.toggle('is-hidden', yes); };
 
-  retranslate.push(() => { setLegend(currentView); setPaused($('play-button').classList.contains('is-paused')); setSound(!$('sound-button').classList.contains('is-off')); setWalk($('walk-button').classList.contains('active')); });
+  retranslate.push(() => { setLegend(currentView); setPaused($('play-button').classList.contains('is-paused')); setSound(!$('sound-button').classList.contains('is-off')); setWalk($('walk-button').classList.contains('active')); $('seed-button').title = S().seedTitle; });
   applyLang('ru');   // манифест и счётчик слов заполняются с первого кадра, а не после смены языка
 
   return {

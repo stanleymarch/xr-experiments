@@ -29,7 +29,7 @@
 <div aria-hidden="true" class="noise-overlay"></div>
 <!-- ── Шапка ── -->
 <header class="masthead">
-<div class="brand-lockup"><span aria-hidden="true" class="brand-mark"><i></i><i></i></span><div class="brand-text"><b>LETTERS <span>//</span> SPACE</b><small data-i18n="brandSmall">АДРЕСАТ НЕ ОПРЕДЕЛЁН</small></div></div>
+<div class="brand-lockup"><a class="exit-link" href="../../" id="exit-link" hidden><span aria-hidden="true">←</span> <span data-i18n="exitCatalog">В КАТАЛОГ</span></a><span aria-hidden="true" class="brand-mark"><i></i><i></i></span><div class="brand-text"><b>LETTERS <span>//</span> SPACE</b><small data-i18n="brandSmall">АДРЕСАТ НЕ ОПРЕДЕЛЁН</small></div></div>
 <div class="masthead-right"><div aria-label="Язык" class="lang-switch" role="group"><button aria-label="Русский" aria-pressed="true" class="lang-button" data-lang="ru" type="button">RU</button><button aria-label="English" aria-pressed="false" class="lang-button" data-lang="en" type="button">EN</button></div><span class="system-dot"></span><span data-i18n="status" id="system-status">МИР ЖИВЁТ БЕЗ ВАС</span><span class="masthead-divider"></span><span data-i18n="practice">ПРАКТИКА / 02</span></div>
 </header>
 <!-- ── Пролог ── -->
@@ -42,6 +42,11 @@
 <p class="intro-lead" data-i18n="lead">Две системы меняют общее пространство —<br/>и только так говорят друг с другом.</p>
 </div>
 <p class="intro-copy" data-i18n="introCopy">MASS видит одну лишь материю. PATH — одну лишь связность. Ни словаря, ни канала, ни намерения что-то сообщить: поставленный монолит для одной — плотность, для другой — перекрытый путь. Мир, в который вы входите, — накопленная история этого разговора. Он не был построен для вас и продолжается без вас.</p>
+<!-- Как создаётся мир: сенсор → грамматика Tracery → изменение. Со входа видно, что здесь Tracery и что он делает. -->
+<div class="intro-how">
+<div class="how-flow"><span data-i18n="howSensor">СЕНСОР ЗАМЕЧАЕТ</span><i aria-hidden="true">→</i><b data-i18n="howTracery">ГРАММАТИКА TRACERY ГОВОРИТ</b><i aria-hidden="true">→</i><span data-i18n="howWorld">МИР МЕНЯЕТСЯ</span></div>
+<p data-i18n="howText">Каждое высказывание обеих систем разворачивает грамматика <b>Tracery</b> — по seed. Тот же seed — тот же мир; этот построен по seed <b id="intro-seed">0000</b>.</p>
+</div>
 <div class="intro-principles">
 <div><span class="number">01</span><span data-i18n="principle1">Ни слова, ни сообщения — только изменения среды</span></div>
 <div><span class="number">02</span><span data-i18n="principle2">Мир строится без вас — и продолжит без вас</span></div>
@@ -54,6 +59,14 @@
 <button class="button-ghost" data-i18n="rulesOpen" id="read-rules-button" type="button">Как это устроено <span>＋</span></button>
 </div>
 <div class="intro-footnote" data-i18n="footnote"><span class="rule-glyph">◈</span> Наденьте наушники: у каждого события есть место и голос.</div>
+<!-- Сид: тот же seed — тот же мир. Можно построить другой мир по числу и сохранить ссылку на этот.
+     novalidate: объяснение о неверном сиде даёт опыт (на языке опыта), а не системный пузырь браузера. -->
+<form class="intro-seed" id="intro-seed-form" novalidate>
+<label data-i18n="seedLabel" for="intro-seed-input">СИД ЭТОГО МИРА</label>
+<input aria-label="Seed" id="intro-seed-input" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="1000–9999"/>
+<button class="button-ghost" data-i18n="seedBuildLong" id="intro-seed-button" type="submit">Построить по сиду</button>
+<button class="button-ghost" data-i18n="seedCopyLong" id="intro-copy-button" type="button">Скопировать ссылку</button>
+</form>
 </div>
 <div class="intro-side-note"><span data-i18n="sideNote">ДВЕ СИСТЕМЫ · ОДНА СРЕДА</span><span class="side-rule"></span><span id="intro-cycle">ЦИКЛ 000</span></div>
 </section>
@@ -116,7 +129,8 @@
 <button class="tool-button" id="rules-button" title="Как это устроено" type="button"><span>?</span><small data-i18n="rulesLabel">ПРАВИЛА</small></button>
 <button class="tool-button tool-button-accent" id="vr-button" title="Перейти в VR" type="button"><span>◈</span><small data-i18n="vrLabel">VR-МИР</small></button>
 </div>
-<div class="live-readout"><span>SEED <b id="seed-readout">0000</b></span><span id="time-readout">ЦИКЛ 000</span><span id="stock-readout">—</span></div>
+<div class="live-readout"><button class="seed-chip" id="seed-button" title="Задать seed" type="button">SEED <b id="seed-readout">0000</b></button><span id="time-readout">ЦИКЛ 000</span><span id="stock-readout">—</span>
+<form class="seed-pop is-hidden" id="seed-pop" novalidate><input aria-label="Seed" id="seed-input" inputmode="numeric" maxlength="6" pattern="[0-9]*" placeholder="1000–9999"/><button data-i18n="seedBuild" type="submit">Построить</button><button data-i18n="seedCopy" id="seed-copy" type="button">Ссылка</button></form></div>
 </div>
 <div class="touch-hint" id="touch-hint" data-i18n="touchHint">Перетаскивайте, чтобы осмотреться · колесо — ближе</div>
 </section>

@@ -4,6 +4,7 @@
 import THREE from '../render/three.js';
 
 const EYE = 1.7, RADIUS = 0.4, SPEED = 3.6, RUN = 7.5;
+const OFFSETS = [[0, 0], [RADIUS, 0], [-RADIUS, 0], [0, RADIUS], [0, -RADIUS]];   // центр капсулы и четыре точки по её краю
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 
@@ -21,6 +22,7 @@ export class FlatCamera {
     this.pointerLocked = false;
     this.look = new THREE.Vector3(); this.right = new THREE.Vector3();
     this.floorAt = () => 0;  // подставляет опыт: пол под ногами (земля или настил дорожки)
+    this.deckBlocked = () => false;   // подставляет опыт: плита настила на высоте тела (настил для столкновений не материя)
     this.bind();
   }
 
@@ -108,7 +110,7 @@ export class FlatCamera {
     this.walkStarted = true;
     this.setMode('walk');
   }
-  // первая прогулка — у подножия входного пандуса, лицом к подъёму: дорожки начинаются здесь
+  // первая прогулка — на площадке входного якоря, лицом к подъёму: дорожки начинаются здесь
   enterWalkStart() {
     this.walkStarted = true;
     const p = this.findFree(this.start.x, this.start.z);
@@ -140,13 +142,14 @@ export class FlatCamera {
     this.mode = mode;
     if (this.onMode) this.onMode(mode);
   }
-  // свободная ли точка для посетителя (капсула RADIUS × EYE)
+  // свободная ли точка для посетителя (капсула RADIUS × EYE); плита настила на высоте тела — тоже твёрдая
   free(x, z, yFeet = 0) {
     const s = this.sim, hw = s.world.w / 2, cell = 2;
-    for (const dy of [0.25, 0.95, EYE - 0.1]) for (const [ox, oz] of [[0, 0], [RADIUS, 0], [-RADIUS, 0], [0, RADIUS], [0, -RADIUS]]) {
+    for (const dy of [0.25, 0.95, EYE - 0.1]) for (const [ox, oz] of OFFSETS) {
       const v = { x: (x + ox) / cell + hw, y: (yFeet + dy) / cell + 1, z: (z + oz) / cell + hw };
       if (s.solidAt(v.x, v.y, v.z)) return false;
     }
+    for (const [ox, oz] of OFFSETS) if (this.deckBlocked(x + ox, z + oz, yFeet)) return false;
     return true;
   }
   findFree(x, z) {

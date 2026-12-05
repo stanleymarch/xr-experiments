@@ -5,6 +5,7 @@ import { createSim, summarize, detect, checkInvariants, selfTestInvariants } fro
 import { MASS } from '../src/core/world.js';
 import massGrammar from '../src/core/grammars/mass.js';
 import pathGrammar from '../src/core/grammars/path.js';
+import { buildWalkways, DECK, RAIL_OFF } from '../src/core/walkways.js';
 
 const grammars = { mass: massGrammar, path: pathGrammar };
 let failed = 0, passed = 0;
@@ -39,9 +40,9 @@ for (const seed of [1, 2, 3]) {
   shares.push({ m: s.MASS.crossCausedApplied / s.MASS.applied, p: s.PATH.crossCausedApplied / s.PATH.applied, chain: s.chainDepthCross, free: s.freeLattice, malformed: s.malformed });
   console.log(`  seed ${seed}: MASS применено ${s.MASS.applied}, из них вызвано PATH ${s.MASS.crossCausedApplied} (${mShare}%); PATH применено ${s.PATH.applied}, вызвано MASS ${s.PATH.crossCausedApplied} (${pShare}%); цепочка ${s.chainDepthCross}; плотность ${s.density}; свободно решётки ${s.freeLattice}; масс ${s.massPieces} (крупнейшая ${s.largestMassShare}); ошибок грамматики ${s.malformed}`);
 }
-check('MASS отвечает PATH не меньше чем в 30% своих высказываний (измерено 52–70%)', shares.every((x) => x.m >= 0.3), shares.map((x) => pct(x.m, 1) + '%').join(' '));
-check('PATH отвечает MASS не меньше чем в 30% своих высказываний (измерено 56–66%)', shares.every((x) => x.p >= 0.3), shares.map((x) => pct(x.p, 1) + '%').join(' '));
-check('причинные цепочки через обе системы длиннее 5 событий (измерено 10–14)', shares.every((x) => x.chain > 5), shares.map((x) => x.chain).join(' '));
+check('MASS отвечает PATH не меньше чем в 30% своих высказываний (измерено 39–58%)', shares.every((x) => x.m >= 0.3), shares.map((x) => pct(x.m, 1) + '%').join(' '));
+check('PATH отвечает MASS не меньше чем в 30% своих высказываний (измерено 59–69%)', shares.every((x) => x.p >= 0.3), shares.map((x) => pct(x.p, 1) + '%').join(' '));
+check('причинные цепочки через обе системы длиннее 5 событий (измерено 12–13)', shares.every((x) => x.chain > 5), shares.map((x) => x.chain).join(' '));
 check('ни одного высказывания с неизвестным символом', shares.every((x) => x.malformed === 0));
 check('детекторы вырождения молчат на обычном мире', [1, 2, 3].every((seed) => !detect(run({ seed }, 300)).some((d) => d.fired)));
 
@@ -109,9 +110,13 @@ console.log('\n3. мир с одной системой');
 // либо ступенькой (≤ 0,65 м), либо ростом с запасом (≥ 2,2 м) — иначе по нижнему не пройти.
 // И по следу настила (геометрия самого правила в path.js): ось одного и её края (±0,9 м) ближе 1,3 м
 // к другому звену, а по высоте они различаются больше ступеньки (0,65 м), но меньше роста (2,2 м).
+// Общий узел освобождает от правила только свою площадку (1,9 м): у узла звенья сходятся, и отходящий
+// с подъёмом — вход на пандус. Прежде общий узел освобождал звенья целиком — тупик или разворот мог
+// подняться и лечь плитой на высоте пояса над дорогой, по которой идут (на 30 мирах из диапазона опыта
+// к моменту входа — в 30 из 30, около 20 мест на мир за пределами площадок).
 // Константы — в узлах решётки, как в path.js; в первый раз здесь стояли вдвое меньшие (метры вместо
 // узлов), и контроль видел 4 пары вместо 8.
-const HALF = 0.65, OFF = 0.45, STEP_V = 0.325, HEADROOM = 1.1;   // в узлах решётки (×2 = метры)
+const HALF = 0.65, OFF = 0.45, STEP_V = 0.325, HEADROOM = 1.1, PLAT_V = 0.95;   // в узлах решётки (×2 = метры)
 const deckSegs = (sim) => {
   const out = [];
   for (const r of sim.path.routes.values()) {
@@ -130,14 +135,15 @@ const footprintConflicts = (segs) => {
     if (hl < 1e-9) continue;
     const rx = -dz / hl, rz = dx / hl, n = Math.max(2, Math.ceil(hl * 4));   // шаг 0,5 м — как в правиле
     for (const q of all) {
-      if (q.s.id === p.s.id || q.x1 < p.x0 || q.x0 > p.x1 || q.z1 < p.z0 || q.z0 > p.z1) continue;
+      if (q === p || q.x1 < p.x0 || q.x0 > p.x1 || q.z1 < p.z0 || q.z0 > p.z1) continue;   // соседние звенья одного маршрута — тоже настилы
       const c = q.s.a, d = q.s.b;
-      if (samePt(c, a) || samePt(d, a) || samePt(c, b) || samePt(d, b)) continue;   // состыкованные не спорят
+      const shared = [a, b].find((s) => samePt(s, c) || samePt(s, d)) || null;   // общий узел пары, если есть
       let hit = false;
       for (let k = 0; k <= n && !hit; k++) {
         const t = k / n, y = a[1] + (b[1] - a[1]) * t, x0 = a[0] + dx * t, z0 = a[2] + dz * t;
         for (const off of [0, -OFF, OFF]) {
           const x = x0 + rx * off, z = z0 + rz * off;
+          if (shared && Math.hypot(x - shared[0], z - shared[2]) <= PLAT_V) continue;   // сама площадка узла: у узла звенья сходятся
           const u = q.l2 < 1e-9 ? 0 : Math.max(0, Math.min(1, ((x - c[0]) * q.ex + (z - c[2]) * q.ez) / q.l2));
           const qx = c[0] + u * q.ex - x, qz = c[2] + u * q.ez - z;
           if (qx * qx + qz * qz > HALF * HALF) continue;
@@ -168,6 +174,50 @@ const crossings = (sim) => {
   }
   return { bad, all, foot: footprintConflicts(segs) };
 };
+// ── ограждения и ходьба (core/walkways.js — та же геометрия, что в виде, в плоской прогулке и в шлеме) ──
+const toM = (p, w, d) => [(p[0] + 0.5 - w / 2) * 2, (p[1] - 2) * 2 + DECK.T, (p[2] + 0.5 - d / 2) * 2];   // верх настила, метры
+const deckRoutes = (sim) => [...sim.path.routes.values()].map((r) => ({ id: r.id, pts: (r.kind === 'bridge' ? [r.pts[0], r.pts[r.pts.length - 1]] : r.pts).map((p) => toM(p, sim.world.w, sim.world.d)) }));
+const d3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+// поручень внутри чужого настила того же уровня: там он перегораживал бы проход
+const railsInside = (lines, segs) => {
+  let inside = 0;
+  for (const l of lines) for (let i = 1; i < l.length; i++) for (let k = 0; k <= 4; k++) {
+    const p = [l[i - 1][0] + (l[i][0] - l[i - 1][0]) * k / 4, l[i - 1][1] + (l[i][1] - l[i - 1][1]) * k / 4, l[i - 1][2] + (l[i][2] - l[i - 1][2]) * k / 4];
+    if (segs.some((s) => { const u = (p[0] - s.ax) * s.ex + (p[2] - s.az) * s.ez, v = -(p[0] - s.ax) * s.ez + (p[2] - s.az) * s.ex; return u > 0.3 && u < s.len - 0.3 && Math.abs(v) < RAIL_OFF - 0.1 && Math.abs(s.ay + s.slope * u - p[1]) < 0.05; })) inside++;
+  }
+  return inside;
+};
+const openEnds = (lines) => { const e = lines.flatMap((l, i) => [[l[0], i], [l[l.length - 1], i]]); return e.filter(([p, i]) => !e.some(([q, j]) => j !== i && d3(p, q) <= 0.12)).length; };
+// плита звена над площадкой чужого узла на высоте тела (0,65–2,2 м): полярная сетка точек площадки —
+// внутри обода (1,62 м); каждая — не накрыта ли настилом звена, не приходящего в этот узел. Своё звено
+// уходит с площадки свободно. Мера независима от правила (там — аналитически, здесь — точками).
+const POLAR = [[0, 0]];
+for (const r of [0.4, 0.8, 1.2, 1.62]) for (let k = 0; k < 16; k++) POLAR.push([r * Math.cos(k * Math.PI / 8), r * Math.sin(k * Math.PI / 8)]);
+const platformConflicts = (sim) => {
+  const segs = [], nodes = new Map();
+  for (const r of deckRoutes(sim)) {
+    for (let k = 1; k < r.pts.length; k++) { const a = r.pts[k - 1], b = r.pts[k], ex = b[0] - a[0], ez = b[2] - a[2], l2 = ex * ex + ez * ez; if (l2 > 0.25) segs.push({ id: r.id, a, b, ex, ez, l2 }); }
+    for (const p of r.pts) if (!nodes.has(p.join())) nodes.set(p.join(), p);
+  }
+  let bad = 0, pairs = 0;
+  for (const n of nodes.values()) for (const s of segs) {
+    if (samePt(n, s.a) || samePt(n, s.b)) continue;
+    pairs++;
+    for (const [ox, oz] of POLAR) {
+      const x = n[0] + ox, z = n[2] + oz, u = Math.max(0, Math.min(1, ((x - s.a[0]) * s.ex + (z - s.a[2]) * s.ez) / s.l2));
+      const qx = s.a[0] + u * s.ex - x, qz = s.a[2] + u * s.ez - z;
+      if (qx * qx + qz * qz > (DECK.W / 2) * (DECK.W / 2)) continue;
+      const gap = Math.abs(n[1] - (s.a[1] + u * (s.b[1] - s.a[1])));
+      if (gap > 0.65 && gap < 2.2) { bad++; break; }
+    }
+  }
+  return { bad, pairs };
+};
+// прежние поручни: на каждый маршрут две линии по краю, до самого центра узла
+const oldRails = (routes) => routes.flatMap((r) => [1, -1].map((side) => r.pts.map((p, i) => {
+  const a = r.pts[Math.max(0, i - 1)], b = r.pts[Math.min(r.pts.length - 1, i + 1)], ex = b[0] - a[0], ez = b[2] - a[2], len = Math.hypot(ex, ez) || 1;
+  return [p[0] - (ez / len) * RAIL_OFF * side, p[1], p[2] + (ex / len) * RAIL_OFF * side];
+})));
 console.log('\n3b. дорожки PATH');
 {
   for (const seed of [1, 2, 3]) {
@@ -189,19 +239,30 @@ console.log('\n3b. дорожки PATH');
         if (r.entrance) lowest = Math.min(lowest, ...r.pts.map((p) => p[1]));
       }
     };
-    let noStart = 0;
+    let noStart = 0, railOpen = 0, railIn = 0, railLines = 0, entryClear = null, platBad = 0, platPairs = 0;
     for (let c = 1; c <= 300; c++) {
       sim.step();
       measure();
       const hasEntrance = [...sim.path.routes.values()].some((r) => r.entrance);
       if (hasEntrance && firstEntrance === null) firstEntrance = c;
       if (c > 60 && !hasEntrance) noEntrance++;
-      // точка входа посетителя — у подножия входного пандуса, в свободном месте (после предпрогона в 36 циклов)
+      // точка входа посетителя — на площадке входного якоря, в свободном месте (после предпрогона в 36 циклов)
       if (c >= 36 && !sim.startPose().entrance) noStart++;
       const cr = crossings(sim);
       if (cr.bad > lowCross) lowWhere = c;
       if (cr.foot > 0 && footWhere === null) footWhere = c;
       lowCross += cr.bad; footCross += cr.foot; crossMax = Math.max(crossMax, cr.all);
+      // ограждения и площадки — в семь моментов (настил после постройки не меняется, набор меняется редко)
+      if (c === 36 || c % 50 === 0) {
+        const routes = deckRoutes(sim), w = buildWalkways(routes), lines = [...w.rails.values()].flat();
+        railOpen += openEnds(lines); railIn += railsInside(lines, w.segs); railLines += lines.length;
+        const pc = platformConflicts(sim); platBad += pc.bad; platPairs += pc.pairs;
+        if (c === 36) {
+          // у точки входа в радиусе 1,6 м нет ни поручня, ни стойки: они все не ближе края площадки
+          const pose = sim.startPose(), near = [...lines.flat(), ...[...w.posts.values()].flat().flat()];
+          entryClear = Math.min(...near.map((p) => Math.hypot(p[0] - pose.x, p[2] - pose.z)));
+        }
+      }
     }
     checkInvariants(sim, { deep: true });
     const levelOf = (n) => (sim.path.pos(n)[1] - 2) / 2;
@@ -219,7 +280,12 @@ console.log('\n3b. дорожки PATH');
     check('внутри защищённого объёма якоря нет материи MASS', !inOrgan);
     check('под каждым пересечением настилов можно пройти: 2,2 м над нижним либо вровень (все 300 циклов, по осям и по следу)', lowCross === 0 && footCross === 0 && crossMax > 5, `${lowCross} непроходимых по осям, ${footCross} пар впритык по следу (максимум пересечений в цикле ${crossMax})${lowWhere ? ', по осям в цикле ' + lowWhere : ''}${footWhere ? ', по следу в цикле ' + footWhere : ''}`);
     const pose = sim.startPose();
-    check('посетитель начинает у подножия входного пандуса: точка входа найдена после предпрогона и не пропадает', noStart === 0 && pose.entrance === true, `${JSON.stringify({ x: +pose.x.toFixed(1), z: +pose.z.toFixed(1) })}; без точки входа ${noStart} циклов`);
+    const entrance = [...sim.path.routes.values()].find((r) => r.entrance && r.pts.length >= 2), a0 = entrance && toM(entrance.pts[0], sim.world.w, sim.world.d);
+    check('посетитель начинает на площадке входного якоря, лицом к подъёму: точка входа найдена после предпрогона и не пропадает', noStart === 0 && pose.entrance === true && a0 && Math.hypot(pose.x - a0[0], pose.z - a0[2]) < 1e-6, `${JSON.stringify({ x: +pose.x.toFixed(1), z: +pose.z.toFixed(1) })}; без точки входа ${noStart} циклов`);
+    check('ограждение замкнуто: за 300 циклов (7 измерений) ни один конец поручня не остался без пары', railOpen === 0, `${railOpen} открытых концов, ломаных ${railLines}`);
+    check('ни один поручень не лежит внутри настила того же уровня (не перегораживает проход)', railIn === 0, `${railIn} проб`);
+    check('в радиусе 1,6 м от точки входа нет ни поручня, ни стойки', entryClear !== null && entryClear >= 1.6, `ближайший в ${entryClear !== null ? entryClear.toFixed(2) : '—'} м`);
+    check('плита звена не накрывает площадку чужого узла на высоте тела (7 измерений за 300 циклов)', platBad === 0 && platPairs > 100, `${platBad} пар из ${platPairs} проверенных`);
   }
 }
 
@@ -249,6 +315,27 @@ console.log('\n4. детекторы на заведомо вырожденны�
   for (let i = 0; i < 264; i++) loose.step();
   const ll = crossings(loose);
   check('контроль меры по осям: без правила к 300-му циклу есть непроходимые пересечения', ll.bad > 0, `${ll.bad} непроходимых из ${ll.all} пересечений, впритык по следу ${ll.foot}`);
+  // ── ограждения и ходьба: контроли меры и плита как препятствие (walkways.js без мира) ──
+  const s36 = run({ seed: 1 }, 36), routes36 = deckRoutes(s36), w36 = buildWalkways(routes36);
+  const old = oldRails(routes36).map((l) => l.filter((_, i) => i % 2 === 0));   // каждое второе звено — та же плотность проб
+  check('контроль меры ограждений: прежние поручни (по маршруту, до центра узла) рвутся и лежат внутри настилов', openEnds(old) > 0 && railsInside(old, w36.segs) > 0, `${openEnds(old)} открытых концов, ${railsInside(old, w36.segs)} проб внутри`);
+  const noArcs = [...w36.rails.values()].map((ls) => ls.filter((l) => l.length === 2));   // только прямые: дуг по площадкам нет
+  check('контроль: без дуг по площадкам у ограждения есть открытые концы', openEnds(noArcs) > 0, `${openEnds(noArcs)} открытых концов`);
+  // контроль меры площадок: без правила к 36-му циклу настил накрывает край чужой площадки (измерено 04.12.2026: 62, 0, 85 пар)
+  const looseNodes = [1, 2, 3].map((seed) => platformConflicts(run({ seed, cfg: { path: { deckRule: false } } }, 36)));
+  check('контроль меры площадок: без правила настил накрывает край чужой площадки к 36-му циклу', looseNodes.reduce((n, o) => n + o.bad, 0) > 0, looseNodes.map((o) => `${o.bad} из ${o.pairs}`).join(', ') + ' пар');
+  {
+    const road = [{ id: 1, pts: [[0, 0.3, 0], [16, 0.3, 0]] }], plate = (x, top) => [...road, { id: 2, pts: [[x, top, -8], [x, top, 8]] }];
+    const flat = buildWalkways(road), waist = buildWalkways(plate(8, 1.3)), step = buildWalkways(plate(8, 0.95)), high = buildWalkways(plate(8, 2.4)), aside = buildWalkways(plate(20, 1.3));
+    check('по настилу на земле идут: пол 0,3 м, препятствия нет', flat.floorAt(8, 0, 0) === 0.3 && !flat.blocked(8, 0, 0.3));
+    check('плита на высоте пояса (1,3 м) — стена: сквозь неё не проходят, ступенькой она не становится', waist.blocked(8, 0, 0.3) && waist.floorAt(8, 0, 0.3) === 0.3);
+    check('плита ступенькой выше (0,95 м) — по ней поднимаются, препятствия нет', step.floorAt(8, 0, 0.3) === 0.95 && !step.blocked(8, 0, 0.95));
+    check('плита над головой (2,4 м) — под ней проходят', !high.blocked(8, 0, 0.3) && high.floorAt(8, 0, 0.3) === 0.3);
+    check('плита сбоку от дороги дороге не мешает', !aside.blocked(8, 0, 0.3));
+    // тупик: площадка в конце дороги ограждена дугой больше полуокружности, со стойками
+    const dead = buildWalkways([{ id: 1, pts: [[0, 0.3, 0], [8, 0.3, 0]] }]), rim = [...dead.rails.values()].flat().filter((l) => l.length > 2);
+    check('у тупика площадка ограждена по ободу (дуга больше полуокружности) и стоят стойки-ориентиры', rim.length === 2 && rim.every((l) => l.length >= 16) && dead.posts.get(1).length === 6 && openEnds([...dead.rails.values()].flat()) === 0, `дуги по ${rim.map((l) => l.length).join('/')} точек, стоек ${dead.posts.get(1).length}`);
+  }
 }
 
 // ── 5. воспроизводимость и роль Tracery ────────────────────────────────────────

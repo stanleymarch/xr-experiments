@@ -67,15 +67,17 @@ export default async ({page, cdp}) => {
     `${g.dist} м, ${g.below}°, roll ${g.roll}°, dot ${g.perpendicular}`)
   check('Meta: буквы ≥ 1.49°, панель в первичной зоне', g.letterDeg >= 1.49 && g.top <= 30 && g.bottom >= -30, `${g.letterDeg}°, от ${g.top}° до ${g.bottom}°`)
   const iwerButtons = await page.evaluate(() => window.wsXr.buttons())
-  check('в меню четыре кнопки с живыми подписями', iwerButtons.length === 4 && iwerButtons.every((b) => b.title), JSON.stringify(iwerButtons.map((b) => b.title)))
+  check('в меню пять кнопок с живыми подписями, пятая — выход в браузерный вид', iwerButtons.length === 5 && iwerButtons.every((b) => b.title) && iwerButtons[4].id === 'exit', JSON.stringify(iwerButtons.map((b) => b.title)))
+  const iwerSeed = await page.evaluate(() => ({ title: window.wsXr.title(), seed: window.wsApp.state().seed }))
+  check('в подвал меню передан сид мира', iwerSeed.title.seed === 'seed ' + iwerSeed.seed, JSON.stringify(iwerSeed))
 
   // 2. Мир идёт ВНУТРИ сессии; субтитр высказывания Tracery — перед глазами.
   await page.waitForTimeout(4500)
   const s2 = await page.evaluate(() => ({ cycle: window.wsApp.state().cycle, errs: window.wsXr.tickErrors(), frameErrors: window.wsApp.frameErrors(), caption: window.wsXr.state().caption, menuOpen: window.wsXr.state().menuOpen }))
   check('мир живёт в сессии: цикл растёт', s2.cycle > m1.cycle, `${m1.cycle} → ${s2.cycle}`)
   check('ошибок тика и кадра по-прежнему нет', s2.errs.length === 0 && s2.frameErrors.length === 0, JSON.stringify([s2.errs, s2.frameErrors]).slice(0, 160))
-  // мир идёт и при открытом меню — субтитр тогда стоит ниже панели и дальше (1,44 м); буквы — те же 1,6°
-  check('субтитр высказывания виден: правило Tracery, шаги разворачивания, последствие; буквы ≥ 1,49°', s2.caption.visible && /^TRACERY · (MASS|PATH) · #[a-z_]+#$/.test(s2.caption.title) && s2.caption.tokens >= 3 && s2.caption.note.length > 0 && Math.abs(s2.caption.dist - (s2.menuOpen ? 1.438 : 1.249)) < 0.03 && s2.caption.letterDeg >= 1.49, JSON.stringify({ menuOpen: s2.menuOpen, ...s2.caption }))
+  // мир идёт и при открытом меню — субтитр тогда стоит ниже панели и дальше (1,46 м); буквы — те же 1,6°
+  check('субтитр высказывания виден: правило Tracery, шаги разворачивания, последствие; буквы ≥ 1,49°', s2.caption.visible && /^TRACERY · (MASS|PATH) · #[a-z_]+#$/.test(s2.caption.title) && s2.caption.tokens >= 3 && s2.caption.note.length > 0 && Math.abs(s2.caption.dist - (s2.menuOpen ? 1.464 : 1.249)) < 0.03 && s2.caption.letterDeg >= 1.49, JSON.stringify({ menuOpen: s2.menuOpen, ...s2.caption }))
 
   // 3. Ходьба при открытом меню (стики не заперты).
   const walk = await page.evaluate(() => new Promise((res) => {
@@ -86,7 +88,7 @@ export default async ({page, cdp}) => {
     setTimeout(() => {
       left.dispatchEvent(new CustomEvent('thumbstickmoved', {detail: {x: 0, y: 0}}))
       const p1 = rig.position
-      // вход стоит у подножия пандуса и повёрнут к нему: «вперёд» — это направление рига, а не центр мира
+      // вход стоит на площадке входного якоря и повёрнут к подъёму: «вперёд» — это направление рига, а не центр мира
       res({moved: Math.hypot(p1.x - p0.x, p1.z - p0.z), rise: p1.y - p0.y, menuOpen: window.wsXr.state().menuOpen})
     }, 1800)
   }))

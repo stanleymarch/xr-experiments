@@ -29,7 +29,7 @@ await ev(() => window.wsXr.moveStick('left', 0, -1));
 await sleep(1500);
 const pre = await ev(() => { window.wsXr.moveStick('left', 0, 0); const s = window.wsXr.state(), p = window.wsApp.sim.startPose(); return { rig: s.rig, pose: [p.x, p.y, p.z], menu: s.menuOpen, session: s.sessionActive, present: s.presentRendering }; });
 check('в headless настоящей сессии нет — рамка честности: всё ниже это имитация её кода', pre.present === false && pre.session === false);
-// точка входа больше не фиксирована: она у подножия входного пандуса и зависит от мира
+// точка входа больше не фиксирована: она на площадке входного якоря и зависит от мира
 check('до сессии стик не двигает риг (он стоит в точке входа) и меню не открывается', pre.rig.every((v, i) => Math.abs(v - pre.pose[i]) < 0.05) && !pre.menu, `${JSON.stringify(pre.rig)} при старте ${JSON.stringify(pre.pose.map((v) => +v.toFixed(1)))}`);
 
 console.log('2. вход: код A-Frame для настоящей сессии');
@@ -59,16 +59,20 @@ const g = (await ev(() => window.wsXr.state())).menu;
 console.log('   геометрия меню:', JSON.stringify(g));
 // под стартом может лежать нижний настил другого маршрута (его верх в 0,3 м над землёй): голова всегда в 1,7 м над ним
 check('риг на поверхности под ногами (local-floor: земля или нижний настил, голова 1,7 м)', g.rigY >= -0.01 && g.rigY <= 0.35 && Math.abs(g.headY - g.rigY - 1.7) < 0.02, `риг ${g.rigY}, голова ${g.headY}`);
-// вход к дорожкам: риг в точке входа, в трёх метрах перед нижним концом входного настила, место свободно
+// вход к дорожкам: риг в центре площадки входного якоря, лицом к подъёму; место свободно, площадка без поручней и стоек
 const atEntrance = await ev(() => {
   const app = window.wsApp, rig = document.getElementById('ws-rig').object3D, p = app.sim.startPose(), THREE = AFRAME.THREE;
   const r = [...app.sim.path.routes.values()].find((x) => x.entrance);
-  const a = r.pts[0], foot = [(a[0] + 0.5 - app.sim.world.w / 2) * 2, (a[2] + 0.5 - app.sim.world.d / 2) * 2];
-  const q = rig.position;
-  return { pose: p, dx: Math.hypot(q.x - p.x, q.z - p.z), toFoot: Math.hypot(q.x - foot[0], q.z - foot[1]), free: app.cam.free(q.x, q.z), facing: (() => { const d = new THREE.Vector3(); rig.getWorldDirection(d); const fx = foot[0] - q.x, fz = foot[1] - q.z, l = Math.hypot(fx, fz); return -(d.x * fx + d.z * fz) / l; })() };   // у группы «вперёд» — это −z
+  // подъём — первое звено маршрута с горизонтальной длиной (у начала бывает вертикальное: так же ищет его и startPose)
+  let k = 1; while (k < r.pts.length - 1 && Math.hypot(r.pts[k][0] - r.pts[k - 1][0], r.pts[k][2] - r.pts[k - 1][2]) < 1e-6) k++;
+  const a = r.pts[k - 1], b = r.pts[k], m = (q) => [(q[0] + 0.5 - app.sim.world.w / 2) * 2, (q[2] + 0.5 - app.sim.world.d / 2) * 2];
+  const foot = m(a), up = m(b), q = rig.position;
+  const near = [...app.view.walk.rails.values()].flat().flat().concat([...app.view.walk.posts.values()].flat().flat());
+  return { pose: p, dx: Math.hypot(q.x - p.x, q.z - p.z), toFoot: Math.hypot(q.x - foot[0], q.z - foot[1]), free: app.cam.free(q.x, q.z), clear: Math.min(...near.map((v) => Math.hypot(v[0] - p.x, v[2] - p.z))), seg: [a, b, r.pts.length], facing: (() => { const d = new THREE.Vector3(); rig.getWorldDirection(d); const fx = up[0] - foot[0], fz = up[1] - foot[1], l = Math.hypot(fx, fz); return -(d.x * fx + d.z * fz) / l; })() };   // у группы «вперёд» — это −z
 });
-check('вход к дорожкам: посетитель у подножия входного пандуса, в свободном месте', atEntrance.pose.entrance === true && atEntrance.dx < 0.05 && atEntrance.free && atEntrance.toFoot > 2 && atEntrance.toFoot < 4.5, `до начала настила ${atEntrance.toFoot.toFixed(1)} м, свободно ${atEntrance.free}`);
-check('риг повёрнут к пандусу: «вперёд» в шлеме ведёт на настил', atEntrance.facing > 0.9, `cos угла к пандусу ${atEntrance.facing.toFixed(2)}`);
+check('вход к дорожкам: посетитель в центре площадки входного якоря, в свободном месте', atEntrance.pose.entrance === true && atEntrance.dx < 0.05 && atEntrance.free && atEntrance.toFoot < 0.05, `до якоря ${atEntrance.toFoot.toFixed(2)} м, свободно ${atEntrance.free}`);
+check('риг повёрнут к подъёму: «вперёд» в шлеме ведёт на настил', atEntrance.facing > 0.9, `cos угла к подъёму ${atEntrance.facing.toFixed(2)}`);
+check('на площадке входа не за что зацепиться: поручни и стойки не ближе 1,6 м от посетителя', atEntrance.clear >= 1.6, `${atEntrance.clear.toFixed(2)} м`);
 check('меню не под ногами: выше колен', g.menuY > 0.6, `menuY ${g.menuY}`);
 check('Meta: панель в 1.0–2.0 м от головы', g.dist >= 1.0 && g.dist <= 2.0, `${g.dist} м`);
 check('Meta: центр панели на 10–20° ниже уровня глаз', g.below >= 10 && g.below <= 20, `${g.below}°`);
@@ -108,7 +112,9 @@ const walk = await ev(async () => {
 });
 const forward = Math.hypot(walk.b[0] - walk.a[0], walk.b[2] - walk.a[2]);
 const stopped = Math.hypot(walk.after[0] - walk.b[0], walk.after[2] - walk.b[2]);
-check('левый стик ведёт вперёд — к пандусу', forward > 3, `${forward.toFixed(2)} м`);
+// вход — на площадке якоря: до подъёма на 0,8 м по пандусу в 26,6° нужно меньше двух метров пути,
+// поэтому мерой служит подъём, а дистанция — только нижняя граница (измерено 05.12.2026: 2,56 м)
+check('левый стик ведёт вперёд — на подъём', forward > 1.5, `${forward.toFixed(2)} м`);
 check('шаг вперёд заводит на входной пандус: риг поднялся вместе с настилом', walk.b[1] > walk.a[1] + 0.6, `высота ${walk.a[1].toFixed(2)} → ${walk.b[1].toFixed(2)} м`);
 check('открытое меню не запирает стики', walk.menuOpen && forward > 0.1, `${forward.toFixed(2)} м`);
 check('скорость: лимит ≤ 1.4 м/с (плавное движение без виньетки) и шаг за кадр не выше лимит × 0.1 с', walk.limit <= 1.4 && walk.maxStep <= walk.limit * 0.1 + 1e-3, `лимит ${walk.limit} м/с, максимум ${walk.maxStep.toFixed(3)} м за кадр, ${walk.ticks} кадров`);
@@ -161,7 +167,9 @@ const AIM = `window.__aim = async (id) => {
   ctrl.object3D.position.copy(origin).applyMatrix4(inv);
   const qInv = rig.getWorldQuaternion(new THREE.Quaternion()).invert();
   ctrl.object3D.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), dir.applyQuaternion(qInv));
-  await new Promise((r) => setTimeout(r, 1200));
+  // ждём наведение, а не фиксированную паузу: под нагрузкой headless рендерит кадр секундами, и луч
+  // за 1,2 с не успевал пересобрать объекты (05.12.2026: кнопка сработала — pause=true, а hover=0)
+  for (let i = 0; i < 60 && window.wsXr.hover() !== window.wsXr.buttons().findIndex((b) => b.id === id); i++) await new Promise((r) => setTimeout(r, 150));
   return window.wsXr.hover();
 };`;
 await ev(new Function(AIM));
@@ -185,6 +193,25 @@ const h3 = await ev(() => window.__aim('sound'));
 await ev(() => { window.wsXr.pressButton('trigger'); setTimeout(() => window.wsXr.releaseButton('trigger'), 200); });
 await sleep(400);
 check('кнопка «звук» выключает звук', h3 === 3 && (await ev(() => window.wsApp.audio.isMuted())) === true);
+// пятая кнопка — выход из шлема; нажимается в конце набора (после неё сессии нет)
+const h4 = await ev(() => window.__aim('exit'));
+const exitBtn = await ev(() => { const b = window.wsXr.buttons().find((x) => x.id === 'exit'); return { title: b && b.title, note: b && b.note, count: window.wsXr.buttons().length }; });
+check('в меню пять кнопок, пятая — «выйти»: в браузерный вид, где видна ссылка на каталог; луч наводится на неё', exitBtn.count === 5 && h4 === 4 && exitBtn.title === 'ВЫЙТИ' && exitBtn.note === 'в браузер', JSON.stringify({ h4, ...exitBtn }));
+// сид мира в подвале меню. Абляция по пикселям самой текстуры: без сида правая часть подвала пуста.
+const seedRow = await ev(() => {
+  const menu = window.wsApp.xr.menu, canvas = document.getElementById('ws-menu').object3D.children.find((c) => c.isMesh).material.map.image, ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height, FOOTER_PX = 0.07 * 1024;
+  // правая часть подвала, без рамки (14 px от края)
+  const light = () => { const d = ctx.getImageData(w - 420, h - FOOTER_PX, 384, FOOTER_PX - 14).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] > 300) n++; return n; };
+  const withSeed = light();
+  menu.setTitle({});
+  const without = light();
+  menu.setTitle({ seed: 'seed 4321' });
+  const sample = light();
+  window.wsApp.xr.refresh();
+  return { withSeed, without, sample, after: light(), seed: window.wsApp.state().seed, header: window.wsXr.title(), canvas: [w, h] };
+});
+check('в подвале меню нарисован сид мира (абляция: без сида правая часть подвала пуста)', seedRow.withSeed > 200 && seedRow.without < 20 && seedRow.sample > 200 && seedRow.after === seedRow.withSeed && seedRow.header.seed === 'seed ' + seedRow.seed, JSON.stringify(seedRow));
 await shot('vr-03-mass-menu.png');
 await ev(() => window.wsXr.pressButton('b'));
 await until(() => window.wsXr.state().menuOpen === false);
@@ -210,7 +237,7 @@ await ev(() => window.wsXr.pressButton('y'));
 await until(() => window.wsXr.state().menuOpen === true);
 await sleep(500);
 const capOpen = (await ev(() => window.wsXr.state())).caption;
-check('с открытым меню субтитр уходит под его нижнюю кромку (25°), не залезая на панель', capOpen.visible && capOpen.below >= 28 && capOpen.below <= 36, `${capOpen.below}°`);
+check('с открытым меню субтитр уходит под его нижнюю кромку (26°), не залезая на панель', capOpen.visible && capOpen.below >= 28 && capOpen.below <= 36, `${capOpen.below}°`);
 check('Meta: с открытым меню буквы субтитра не мельче 1,49° — субтитр вырос вместе с расстоянием', capOpen.letterDeg >= 1.49 && capOpen.dist >= 1.4 && capOpen.dist <= 1.5, `${capOpen.letterDeg}° с ${capOpen.dist} м (было 1,39° — живой эмулятор, 04.12.2026)`);
 await shot('vr-06-caption-under-menu.png');
 await ev(() => window.wsXr.pressButton('b'));
@@ -231,9 +258,9 @@ const px = await ev(() => {
   const THREE = AFRAME.THREE, menu = document.getElementById('ws-menu').object3D, s = document.getElementById('ws-scene'), canvas = s.canvas, out = [];
   menu.updateMatrixWorld(true);
   // точки внутри плашек и фона вдали от текста: заголовки кнопок кончаются у x≈−0.06,
-  // подписи справа начинаются у x≈+0.28 → колонка x=0.15 чиста; четвёртая точка — зазор
-  // между последней кнопкой и рамкой (в строке заголовка текст, её не трогаем)
-  for (const [lx, ly] of [[0.15, 0.21], [0.15, 0.02], [0.15, -0.21], [0.15, -0.315]]) {
+  // подписи справа начинаются у x≈+0.28 → колонка x=0.15 чиста; точки — в первой, второй, четвёртой
+  // и пятой кнопке (шаг 0,102 м) и в зазоре между пятой кнопкой и подвалом (в заголовке и подвале текст)
+  for (const [lx, ly] of [[0.15, 0.205], [0.15, 0.103], [0.15, -0.101], [0.15, -0.203], [0.15, -0.262]]) {
     const p = menu.localToWorld(new THREE.Vector3(lx, ly, 0)).project(s.camera);
     out.push([Math.round((p.x + 1) / 2 * canvas.clientWidth), Math.round((1 - p.y) / 2 * canvas.clientHeight)]);
   }
@@ -338,13 +365,23 @@ if (deck.none) {
   check('в пути риг не отрывается от настила и не проваливается', deck.maxGap < 0.5 && deck.samples >= 10, `макс. расхождение ${deck.maxGap} м на ${deck.samples} замерах; вокруг худшего: ${JSON.stringify(deck.worst)}`);
   check('горизонт плывёт, а не прыгает: вертикальная скорость ≤ 1.6 м/с', deck.maxSpeedY <= 1.7, `${deck.maxSpeedY} м/с`);
 }
-// выход: как в настоящей сессии — exit-vr приходит, пока рендерер ещё презентует; затем сессия закрывается
+// выход — кнопкой «выйти» тем же путём, что на Quest: луч → триггер → действие → sceneEl.exitVR().
+// Сессия здесь имитированная: от неё остаётся подмена «презентует» для оболочки — её снимаем сразу после
+// exitVR, как браузер снимает презентацию, когда сессия закрывается (иначе оболочка увидела бы новую сессию).
 const rigBeforeExit = await ev(() => [...window.wsXr.state().rig]);
-await ev(() => { const s = document.getElementById('ws-scene'); s.removeState('vr-mode'); s.emit('exit-vr', { target: s }); window.wsXr.simulatePresenting(false); });
+await ev(() => window.wsXr.pressButton('y'));   // меню открываем той же кнопкой, что и посетитель
+await until(() => window.wsXr.state().menuOpen === true, null, 10000);
+await sleep(600);
+const hExit = await ev(() => window.__aim('exit'));
+await ev(() => { window.wsXr.pressButton('trigger'); setTimeout(() => window.wsXr.releaseButton('trigger'), 200); });
+await until(() => window.wsApp.state().inVr === false, null, 8000).catch(() => {});
+await ev(() => window.wsXr.simulatePresenting(false));
 await sleep(1500);
-const out = await ev(() => ({ inVr: window.wsApp.state().inVr, rig: window.wsXr.state().rig, menu: window.wsXr.state().menuOpen, camY: document.getElementById('ws-camera').object3D.position.y, mode: window.wsApp.cam.mode, walk: [+window.wsApp.cam.walk.pos.x.toFixed(2), +window.wsApp.cam.walk.y.toFixed(2), +window.wsApp.cam.walk.pos.z.toFixed(2)], eye: window.wsApp.cam.obj.getWorldPosition(new AFRAME.THREE.Vector3()).toArray().map((v) => +v.toFixed(2)) }));
-check('выход из сессии: плоский вид возвращается, риг в исходной точке, меню закрыто', out.inVr === false && Math.hypot(...out.rig) < 0.01 && !out.menu && out.camY > 1, JSON.stringify(out));
+const out = await ev(() => ({ inVr: window.wsApp.state().inVr, vrMode: document.getElementById('ws-scene').is('vr-mode'), rig: window.wsXr.state().rig, menu: window.wsXr.state().menuOpen, camY: document.getElementById('ws-camera').object3D.position.y, mode: window.wsApp.cam.mode, walk: [+window.wsApp.cam.walk.pos.x.toFixed(2), +window.wsApp.cam.walk.y.toFixed(2), +window.wsApp.cam.walk.pos.z.toFixed(2)], eye: window.wsApp.cam.obj.getWorldPosition(new AFRAME.THREE.Vector3()).toArray().map((v) => +v.toFixed(2)), exitLink: (() => { const a = document.getElementById('exit-link'); return { hidden: a.hidden, href: a.getAttribute('href'), text: a.textContent.trim() }; })() }));
+check('кнопка «выйти» заканчивает сессию: плоский вид возвращается, риг в исходной точке, меню закрыто', hExit === 4 && out.inVr === false && out.vrMode === false && Math.hypot(...out.rig) < 0.01 && !out.menu && out.camY > 1, JSON.stringify({ hExit, ...out }));
 check('после шлема прогулка продолжается там, где стояли (мировое положение камеры = точка рига + 1,7 м)', out.mode === 'walk' && Math.hypot(out.eye[0] - rigBeforeExit[0], out.eye[2] - rigBeforeExit[2]) < 0.05 && Math.abs(out.eye[1] - rigBeforeExit[1] - 1.7) < 0.05, `${JSON.stringify(rigBeforeExit)} → глаз ${JSON.stringify(out.eye)}`);
+// ссылка на каталог появляется в плоском виде только в опубликованной раскладке (…/aframe/<опыт>/) — здесь опыт раздаётся как корень
+check('в шлеме и после него остаётся путь наружу: ссылка «в каталог» показывается там, где каталог есть (проверка — publish-check), здесь скрыта', out.exitLink.text.length > 0 && out.exitLink.href === '../../' && out.exitLink.hidden === !/\/aframe\/[^/]+\/?$/.test(location.pathname), JSON.stringify(out.exitLink));
 const real = errors.filter((e) => !known(e));
 check('ошибок страницы нет', real.length === 0, real.join(' | ').slice(0, 400));
 await browser.close();

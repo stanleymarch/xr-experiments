@@ -81,9 +81,27 @@ try {
 errors.length = 0;   // дальше — ошибки самой страницы опыта
 await page.click('#start-button', { force: true });
 await page.waitForTimeout(1500);
-const app = await page.evaluate(() => ({ started: window.wsApp.state().started, structures: window.wsApp.state().structures, routes: window.wsApp.state().routes, title: document.title, scene: !!document.getElementById('ws-scene') }));
+const app = await page.evaluate(() => ({ started: window.wsApp.state().started, structures: window.wsApp.state().structures, routes: window.wsApp.state().routes, title: document.title, scene: !!document.getElementById('ws-scene'), seed: window.wsApp.state().seed }));
 check('опыт загружается из опубликованной папки и мир живёт', app.started && app.structures > 0 && app.routes > 0 && app.scene, JSON.stringify(app));
 check('на странице опыта нет ошибок', errors.length === 0, errors.join(' | ').slice(0, 300));
+
+// выход из опыта и сид — только здесь видна опубликованная раскладка (опыт в …/aframe/world-without-us/)
+const addressSeed = new URL(page.url()).searchParams.get('seed');
+check('сид мира — в адресе страницы: ссылку можно сохранить и открыть тот же мир', addressSeed === String(app.seed) && app.seed >= 1 && app.seed <= 999999, `адрес ${page.url()}, сид ${app.seed}`);
+const exitLink = await page.evaluate(() => { const a = document.getElementById('exit-link'), r = a.getBoundingClientRect(); return { hidden: a.hidden, display: getComputedStyle(a).display, href: a.getAttribute('href'), abs: a.href, text: a.textContent.trim(), width: Math.round(r.width), inView: r.top >= 0 && r.bottom <= window.innerHeight && r.width > 0 }; });
+const catalog = await fetch(new URL('../../', page.url()).href);
+const catalogHtml = await catalog.text();
+check('выход из опыта: в шапке видна ссылка «в каталог» на два уровня выше, и по ней лежит каталог', exitLink.text.length > 0 && !exitLink.hidden && exitLink.display !== 'none' && exitLink.inView && exitLink.href === '../../' && exitLink.abs === base + '/' && catalog.status === 200 && catalogHtml.includes('manifest.json'), JSON.stringify({ ...exitLink, status: catalog.status }));
+await page.goto(base + '/aframe/world-without-us/?seed=777', { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => !!window.wsApp, null, { timeout: 150000, polling: 500 });
+await page.waitForTimeout(800);
+const seeded = await page.evaluate(() => ({ seed: window.wsApp.state().seed, shown: document.getElementById('intro-seed').textContent, field: !!document.getElementById('intro-seed-input') }));
+check('по адресу с сидом открывается мир этого сида, и сид назван в прологе', seeded.seed === 777 && seeded.shown.includes('777') && seeded.field, JSON.stringify(seeded));
+errors.length = 0;
+await page.click('#exit-link');
+await page.waitForSelector('.card', { timeout: 15000 });
+check('ссылка «в каталог» ведёт на главную каталога', new URL(page.url()).pathname === '/' && (await page.$$('.card')).length >= 1, page.url());
+check('на главной каталога нет ошибок скрипта', errors.length === 0, errors.join(' | ').slice(0, 200));
 await browser.close();
 await new Promise((closed) => server.close(closed));
 done();

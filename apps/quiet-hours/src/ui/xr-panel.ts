@@ -1,0 +1,100 @@
+import type { UIKit, UIKitMLAsset, World } from '@iwsdk/core';
+import type { AppBridge, AppSnapshot } from '../runtime/contracts.js';
+import type { UiBinding } from './binding.js';
+import { translate } from './i18n/index.js';
+import type { TranslationKey } from './i18n/index.js';
+import { formatTime, selectUiView, selectXrView } from './view-model.js';
+
+/** Scene-authored, world-space UI. Safety never goes through the world command bus. */
+export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding {
+  const safety = world.requireSceneObject<UIKitMLAsset>('safety-panel');
+  const lab = world.requireSceneObject<UIKitMLAsset>('lab-panel');
+  const cleanups: (() => void)[] = [];
+  let snapshot = bridge.getSnapshot();
+  let destroyed = false;
+
+  /** Addressable control whose click listener is released on destroy. */
+  function bind<T extends UIKit.Component<any>>(panel: UIKitMLAsset, id: string, onClick: () => void): T {
+    const control = panel.requireElementById<T>(id);
+    control.name = id;
+    control.addEventListener('click', onClick);
+    cleanups.push(() => control.removeEventListener('click', onClick));
+    return control;
+  }
+
+  bind(safety, 'pause-button', () => (snapshot.session?.paused ? bridge.resume() : bridge.pause()));
+  bind(safety, 'mute-button', () => bridge.setMuted(!snapshot.muted));
+  bind(safety, 'exit-button', () => { void bridge.exit(); });
+  bind(safety, 'lab-button', () => bridge.setLabOpen(!snapshot.labOpen));
+  const cohabitation = bind(safety, 'cohabitation-button', () => bridge.beginCohabitation());
+  // Deliberate upper-berth entry: an aimed press on a labelled control, never a default.
+  const upper = bind(safety, 'upper-button', () => bridge.enterUpperBerth());
+  bind(safety, 'floor-return-button', () => bridge.returnToFloor());
+  const reseat = bind(safety, 'reseat-button', () => bridge.enterUpperBerth());
+  bind(lab, 'lab-close-button', () => bridge.setLabOpen(false));
+
+  const pause = safety.requireElementById<UIKit.Text>('pause-label');
+  const mute = safety.requireElementById<UIKit.Text>('mute-label');
+  const status = safety.requireElementById<UIKit.Text>('safety-status');
+  const veil = safety.requireElementById<UIKit.Text>('veil-text');
+  const labText = lab.requireElementById<UIKit.Text>('lab-text');
+  /** Labels that change only with the language. */
+  const labels = [
+    [safety.requireElementById<UIKit.Text>('exit-label'), 'exit'],
+    [safety.requireElementById<UIKit.Text>('lab-label'), 'lab'],
+    [safety.requireElementById<UIKit.Text>('floor-return-label'), 'floorReturn'],
+    [safety.requireElementById<UIKit.Text>('upper-label'), 'upper'],
+    [safety.requireElementById<UIKit.Text>('reseat-label'), 'reseat'],
+    [safety.requireElementById<UIKit.Text>('cohabitation-label'), 'cohabitation'],
+    [lab.requireElementById<UIKit.Text>('lab-close-label'), 'close'],
+  ] as const satisfies readonly (readonly [UIKit.Text, TranslationKey])[];
+  let previousLanguage = '';
+
+  function update(next: AppSnapshot): void {
+    if (destroyed) return;
+    snapshot = next;
+    const view = selectUiView(snapshot);
+    const xr = selectXrView(snapshot);
+    safety.visible = xr.safety;
+    lab.visible = xr.lab;
+    const t = (key: TranslationKey) => translate(snapshot.language, key);
+    if (snapshot.language !== previousLanguage) {
+      for (const [label, key] of labels) label.setProperties({ text: t(key) });
+      previousLanguage = snapshot.language;
+    }
+    pause.setProperties({ text: t(view.pauseKey) });
+    mute.setProperties({ text: t(view.muteKey) });
+    status.setProperties({ text: `${snapshot.session?.mode ?? ''} / ${snapshot.session?.provenance ?? ''}\nr${snapshot.session?.revision ?? 0} / ${formatTime(snapshot.session?.simulationTimeMs ?? 0)}` });
+    upper.setProperties({ display: xr.upper ? 'flex' : 'none' });
+    reseat.setProperties({ display: xr.reseat ? 'flex' : 'none' });
+    cohabitation.setProperties({ display: xr.cohabitation ? 'flex' : 'none' });
+    veil.setProperties({ text: xr.reseat ? t('veil') : '', display: xr.reseat ? 'flex' : 'none' });
+    if (xr.lab) {
+      const records = bridge.getLab();
+      labText.setProperties({ text: [
+        `${t('revision')}: ${snapshot.session?.revision ?? 0}`,
+        `${t('provider')}: ${snapshot.provider ? t(`provider.${snapshot.provider.state}`) : t('noProvider')}`,
+        translate(snapshot.language, 'attempts', { used: snapshot.session?.attemptsUsed ?? 0, cap: snapshot.session?.attemptsCap ?? 0 }),
+        `${t('scheduler')}: ${records?.scheduler.inFlight ? records.scheduler.activeActor ?? '' : '-'}`,
+        ...Object.entries(records?.scheduler.nextDueSec ?? {}).map(([actor, due]) => `${actor}: ${due.toFixed(1)} s`),
+        `${t('agents')}: ${snapshot.world?.agents.filter((agent) => agent.present).length ?? 0}`,
+        `${t('decisions')}: ${records?.decisions.length ?? 0}`,
+        `${t('behaviour')}: ${records?.behaviour.length ?? 0}`,
+        t('labDisclaimer'),
+      ].join('\n') });
+    }
+  }
+  const unsubscribe = bridge.subscribe(update);
+  update(snapshot);
+  return {
+    update,
+    destroy() {
+      if (destroyed) return;
+      destroyed = true;
+      unsubscribe();
+      for (const cleanup of cleanups) cleanup();
+      safety.visible = false;
+      lab.visible = false;
+    },
+  };
+}

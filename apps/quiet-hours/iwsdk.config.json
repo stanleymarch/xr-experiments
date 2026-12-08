@@ -1,0 +1,59 @@
+{
+  "$schema": "./node_modules/@iwsdk/core/dist/schemas/iwsdk-project.v1.schema.json",
+  "version": "iwsdk.project.v1",
+  "scene": "./public/scenes/main.iwsdk.scene.json",
+  "assets": {
+    "module": "./src/assets"
+  },
+  "components": {
+    "module": "./src/components"
+  },
+  "world": {
+    "xr": {
+      "mode": "vr",
+      "offer": "none",
+      "referenceSpace": "local-floor",
+      "features": {
+        "handTracking": true
+      }
+    },
+    "input": {
+      "canvasPointerEvents": {
+        "enabled": true,
+        "activeDuringXR": false
+      }
+    },
+    "render": {
+      "fov": 70,
+      "near": 0.03,
+      "far": 60,
+      "camera": {
+        "position": [0.95, 1.6, -0.18],
+        "lookAt": [1.15, 1.7, -3.35]
+      }
+    },
+    "features": {
+      "locomotion": {
+        "useWorker": true,
+        "turningMethod": "snap",
+        "enableJumping": false,
+        "browserControls": true
+      },
+      "grabbing": true,
+      "physics": false,
+      "sceneUnderstanding": false,
+      "environmentRaycast": false,
+      "spatialUI": {
+        "kit": "horizon",
+        "preferredColorScheme": "dark"
+      }
+    }
+  },
+  "dev": {
+    "emulator": {
+      "device": "metaQuest3",
+      "activation": "localhost",
+      "injectOnBuild": false
+    }
+  }
+}

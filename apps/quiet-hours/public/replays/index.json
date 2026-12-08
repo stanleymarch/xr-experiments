@@ -1,0 +1,12 @@
+[
+  {
+    "id": "scripted-demo",
+    "title": "Scripted demo · authored, offline",
+    "provenance": "scripted-demo",
+    "provider": "scripted-demo",
+    "label": "SCRIPTED//DEMO",
+    "eventCount": 31,
+    "durationSec": 109.00416377006326,
+    "demo": true
+  }
+]

@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, shrink-to-fit=no"
+    />
+    <link rel="icon" href="data:," />
+    <title>quiet-hours</title>
+    <style>
+      #ui-root {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+      }
+      #ui-root button {
+        pointer-events: auto;
+      }
+    </style>
+  </head>
+  <body style="margin: 0">
+    <div id="scene-container"></div>
+    <div id="ui-root">
+      <button id="enter-vr" type="button">Enter VR</button>
+      <button id="exit-vr" type="button">Exit</button>
+    </div>
+    <script type="module" src="/src/index.ts"></script>
+  </body>
+</html>

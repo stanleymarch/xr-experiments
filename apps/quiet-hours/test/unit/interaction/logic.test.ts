@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest';
+import { ANCHORS, UPPER_SEATED_ENVELOPE, ceilingY } from '../../../src/environment/room-layout.js';
+import { commandForAnchor, ANCHOR_COMMANDS } from '../../../src/interaction/commands.js';
+import { VeilFade, isInsideUpperEnvelope } from '../../../src/interaction/envelope.js';
+import { restingPreview } from '../../../src/interaction/prop-preview.js';
+import { canReachAnchor, canReachPoint } from '../../../src/interaction/reach.js';
+import { TELEPORT_TARGETS, teleportTarget } from '../../../src/interaction/teleport-targets.js';
+import { eyeTranslation, viewpoint } from '../../../src/interaction/viewpoints.js';
+import { createInitialState } from '../../../src/simulation/state.js';
+import { applyAction } from '../../../src/simulation/apply-action.js';
+import { HUMAN_ACTOR_ID } from '../../../src/simulation/types.js';
+
+describe('upper berth safety', () => {
+  it('includes exact envelope borders and rejects beyond each border', () => {
+    const e = UPPER_SEATED_ENVELOPE;
+    for (const x of e.x) for (const z of e.z) {
+      expect(isInsideUpperEnvelope({ x, z, y: e.eyesYMin })).toBe(true);
+      const top = ceilingY(x, z) - e.ceilingMargin;
+      expect(isInsideUpperEnvelope({ x, z, y: top })).toBe(true);
+      expect(isInsideUpperEnvelope({ x, z, y: top + 0.0001 })).toBe(false);
+    }
+    expect(isInsideUpperEnvelope({ x: e.x[0] - 0.0001, y: 2, z: 1 })).toBe(false);
+    expect(isInsideUpperEnvelope({ x: e.x[1] + 0.0001, y: 2, z: 1 })).toBe(false);
+    expect(isInsideUpperEnvelope({ x: 1.68, y: 2, z: e.z[0] - 0.0001 })).toBe(false);
+    expect(isInsideUpperEnvelope({ x: 1.68, y: 2, z: e.z[1] + 0.0001 })).toBe(false);
+    expect(isInsideUpperEnvelope({ x: 1.68, y: e.eyesYMin - 0.0001, z: 1 })).toBe(false);
+    expect(isInsideUpperEnvelope({ x: NaN, y: 2, z: 1 })).toBe(false);
+  });
+  it('follows the asymmetric sloping ceiling, not a constant Y maximum', () => {
+    expect(isInsideUpperEnvelope({ x: 1.35, y: 2.4, z: 1 })).toBe(true);
+    expect(isInsideUpperEnvelope({ x: 2.1, y: 2.4, z: 1 })).toBe(false);
+  });
+  it('fades over one real second, reverses without jumps, and clamps', () => {
+    const veil = new VeilFade();
+    expect(veil.update(true, 0.25)).toBe(0.25);
+    expect(veil.active).toBe(true);
+    expect(veil.update(true, 0.75)).toBe(1);
+    expect(veil.update(true, 5)).toBe(1);
+    expect(veil.update(false, 0.4)).toBeCloseTo(0.6);
+    expect(veil.update(true, 0.2)).toBeCloseTo(0.8);
+    expect(veil.update(false, 1)).toBe(0);
+    veil.reset();
+    expect(veil.active).toBe(false);
+  });
+});
+
+describe('authored viewpoints', () => {
+  it('uses the four authored desktop eye heights', () => {
+    expect(viewpoint('floor_standing').eyes.y).toBe(1.6);
+    expect(viewpoint('floor_seated').eyes.y).toBe(1.1);
+    expect(viewpoint('lower_bed').eyes.y).toBe(0.82);
+    expect(viewpoint('upper_bed').eyes).toEqual({ x: 1.68, y: 2.05, z: 1.05 });
+  });
+  it('computes one origin translation independent of physical starting height', () => {
+    const target = viewpoint('upper_bed').eyes;
+    for (const y of [1.1, 1.6, 1.9]) {
+      const from = { x: 0.95, y, z: 0.18 };
+      const delta = eyeTranslation(from, target);
+      expect({ x: from.x + delta.x, y: from.y + delta.y, z: from.z + delta.z }).toEqual(target);
+    }
+  });
+});
+
+describe('human reach and command mapping', () => {
+  it('requires an origin and accepts at most 0.75 metres', () => {
+    const state = createInitialState();
+    expect(canReachAnchor(state, null, 'light_switch')).toBe(false);
+    expect(canReachAnchor(state, { x: 1.56, y: 1.2, z: 0.78 }, 'light_switch')).toBe(true);
+    expect(canReachAnchor(state, { x: 1.56, y: 1.2, z: 0.781 }, 'light_switch')).toBe(false);
+    expect(canReachAnchor(state, { x: 1, y: 1, z: 1 }, 'unknown')).toBe(false);
+  });
+  it('uses shared occluders instead of distance alone', () => {
+    const state = createInitialState();
+    const origin = { x: 0.6, y: 0.2, z: 1.46 };
+    expect(canReachPoint(state, origin, { x: 0.2, y: 0.8, z: 1.46 })).toBe(false);
+    expect(canReachPoint(state, origin, { x: 0.6, y: 0.8, z: 1.46 })).toBe(true);
+  });
+  it('maps every authored anchor to its shared resource, with aperture semantics', () => {
+    const state = createInitialState();
+    for (const anchor of ANCHORS) {
+      const command = commandForAnchor(anchor.id, state.controls);
+      expect(command?.action).toBe(ANCHOR_COMMANDS[anchor.id as keyof typeof ANCHOR_COMMANDS]);
+      expect(command).not.toBeNull();
+    }
+    expect(commandForAnchor('door_handle', { ...state.controls, door: 0 })).toEqual({ action: 'SET_DOOR', target: 'door', value: 1 });
+    expect(commandForAnchor('curtain_pull', { ...state.controls, curtain: 1 })).toEqual({ action: 'SET_CURTAIN', target: 'curtain', value: 0 });
+    expect(commandForAnchor('laptop', { ...state.controls, laptop_lid: 0 })).toEqual({ action: 'SET_LAPTOP', target: 'laptop', value: 1 });
+    expect(commandForAnchor('light_switch', { ...state.controls, ceiling_light: 1 })).toEqual({ action: 'SET_LIGHT', target: 'ceiling_light', value: 0 });
+    expect(commandForAnchor('unknown', state.controls)).toBeNull();
+  });
+});
+
+describe('named teleports and prop previews', () => {
+  it('offers only floor centres, rejecting occupied or reserved capacity', () => {
+    const state = createInitialState();
+    expect(TELEPORT_TARGETS.map((item) => item.zoneId)).toEqual(['entrance_zone', 'cabinet_zone', 'floor_zone_01', 'floor_zone_02', 'floor_zone_03']);
+    expect(teleportTarget(state, 'floor_zone_01')?.blocked).toBe(false);
+    expect(teleportTarget(state, 'upper_bed')).toBeNull();
+    applyAction(state, HUMAN_ACTOR_ID, { action: 'BEGIN_COHABITATION' }, { mode: 'C', layer: 'human' });
+    const resident = state.agents['RESIDENT//01'];
+    resident.zoneId = 'floor_zone_01';
+    resident.position = { x: 0.93, y: 0, z: 1.46 };
+    expect(teleportTarget(state, 'floor_zone_01')?.blocked).toBe(true);
+    resident.zoneId = 'lower_bed';
+    resident.position = { x: 1.8, y: 0.45, z: 1.46 };
+    resident.reservation = 'floor_zone_01';
+    expect(teleportTarget(state, 'floor_zone_01')?.blocked).toBe(true);
+  });
+  it('rejects a free zone when the actual human footprint overlaps a neighbouring body', () => {
+    const state = createInitialState();
+    applyAction(state, HUMAN_ACTOR_ID, { action: 'BEGIN_COHABITATION' }, { mode: 'C', layer: 'human' });
+    const resident = state.agents['RESIDENT//01'];
+    resident.zoneId = 'cabinet_zone';
+    resident.position = { x: 0.93, y: 0, z: 1.2 };
+    expect(teleportTarget(state, 'floor_zone_01')?.blocked).toBe(true);
+  });
+  it('snaps support height but never repairs invalid XZ coordinates', () => {
+    const state = createInitialState();
+    const valid = restingPreview(state, { x: 0.95, y: 0.3, z: 1.5 }, 0.12, 'new-prop');
+    expect(valid.position).toEqual({ x: 0.95, y: 0.06, z: 1.5 });
+    expect(valid.valid).toBe(true);
+    expect(restingPreview(state, { x: -1, y: 0.3, z: 1.5 }, 0.12, 'new-prop').valid).toBe(false);
+  });
+});

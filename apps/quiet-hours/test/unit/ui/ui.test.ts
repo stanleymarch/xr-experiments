@@ -1,0 +1,218 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { AppBridge, AppSnapshot, LabView, SessionView, WorldView } from '../../../src/runtime/contracts.js';
+import type { AgentObservation, SessionMetrics } from '../../../src/simulation/types.js';
+import { en, ru, NOTICE_CODES, noticeText, translate } from '../../../src/ui/i18n/index.js';
+import { XR_FONT_CHARSET } from '../../../src/ui/xr-charset.js';
+import { formatBytes, formatLab, latestObservation, selectUiView, selectXrView, writeText } from '../../../src/ui/view-model.js';
+
+const session: SessionView = {
+  id: 'test-session', mode: 'C', provenance: 'live-local', provider: 'local', modelId: 'test-model',
+  paused: false, simulationTimeMs: 65_000, revision: 3, phase: 'cohabitation', replay: false,
+  replaySpeed: 1, attemptsUsed: 2, attemptsCap: 30, consents: { remoteSignals: false, persistPhysical: false }, persistent: true,
+};
+function fixture(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
+  return { screen: 'start', language: 'en', volume: 0.3, muted: false, device: null, model: null, remote: null,
+    session: null, lastEnded: null, world: null, provider: null, notices: [], sessions: [], labOpen: false, xrActive: false,
+    veilActive: false, seatedUpper: false, ...overrides };
+}
+const preferences = { illumination: .5, acousticActivity: .5, density: .5, space: .5, stability: .5, contact: .5, novelty: .5, form: .5 };
+const world: WorldView = {
+  controls: { ceiling_light: .5, curtain: 0, window: 0, door: 0, laptop_lid: 0, laptop_screen: 0 },
+  agents: [{
+    actorId: 'RESIDENT//01', kind: 'resident', present: true, zoneId: 'lower_bed', scale: 1, form: 'compact',
+    emitter: 0, sound: null, moving: false, reservedZone: null, preferences, ruleCount: 0, composition: null,
+    compositionAudience: 'self', memoryCount: 1, intention: null,
+  }],
+  humanStance: 'floor', looseProps: 0, visitors: 0,
+};
+const observation: AgentObservation = {
+  actorId: 'RESIDENT//01', revision: 1, simTimeSec: 60, mode: 'C',
+  self: { zone: 'lower_bed', scale: 1, form: 'compact', emitter: 0, sound: null, moving: false, reservedZone: null },
+  profile: { preferences, rules: [], composition: null, memory: ['<img src=x onerror=alert(1)>'] },
+  world: { ceilingLight: .5, curtain: 0, window: 0, door: 0, laptop: null, localEmitters: 0, looseProps: 0 },
+  others: [], visitorsPresent: 0, changes: [], dedications: [], leaveRequestedBy: null, affordances: [], recentOutcomes: [], physical: { status: 'disabled', reason: 'consent' },
+};
+const metrics: SessionMetrics = {
+  byLayer: { human: { accepted: 0, rejected: 0 }, behaviour: { accepted: 0, rejected: 0 }, cognitive: { accepted: 0, rejected: 0 }, system: { accepted: 0, rejected: 0 }, scripted: { accepted: 0, rejected: 0 }, replay: { accepted: 0, rejected: 0 } },
+  humanOperations: 0, agentOperations: 0, rejections: 0, visitorsInvited: 0, lightEvents: 0, soundEvents: 0, cancelledChanges: 0, conflicts: 0, cognitiveRevisions: 0, preferenceChanges: 0, ruleChanges: 0, compositionsCreated: 0, compositionsByAudience: { self: 0, other: 0 }, behaviourByMotive: {},
+};
+function labFixture(): LabView {
+  return {
+    decisions: [{ id: 'decision-1', seq: 1, simulationTimeMs: 60_000, actorId: observation.actorId, status: 'accepted', raw: '<script>steal()</script>', revision: { waitSec: 40 }, repairUsed: true, reducedSchema: false, inferenceMs: 12 }],
+    behaviour: [], scheduler: { running: true, paused: false, inFlight: false, activeActor: null, nextDueSec: { 'RESIDENT//01': 80 }, mode: 'C', cognition: 'model' },
+    events: [{ seq: 1, simulationTimeMs: 60_000, actorId: observation.actorId, layer: 'cognitive', action: 'WAIT', status: 'accepted', changes: [], observation }], metrics,
+  };
+}
+
+/** Code points the shipped face can draw, read from its `cmap` (formats 4 and 12). */
+function geologicaCodePoints(): Set<number> {
+  const bytes = readFileSync(new URL('../../../public/assets/fonts/Geologica-Regular.ttf', import.meta.url));
+  const u16 = (at: number) => bytes.readUInt16BE(at);
+  const u32 = (at: number) => bytes.readUInt32BE(at);
+  let cmap = -1;
+  for (let index = 0; index < u16(4); index++) {
+    const entry = 12 + 16 * index;
+    if (bytes.toString('latin1', entry, entry + 4) === 'cmap') cmap = u32(entry + 8);
+  }
+  const covered = new Set<number>();
+  for (let index = 0; index < u16(cmap + 2); index++) {
+    const table = cmap + u32(cmap + 8 + 8 * index);
+    if (u16(table) === 12) {
+      for (let group = 0; group < u32(table + 12); group++) {
+        const at = table + 16 + 12 * group;
+        for (let code = u32(at); code <= u32(at + 4); code++) {
+          if (u32(at + 8) + code - u32(at) !== 0) covered.add(code);
+        }
+      }
+    } else if (u16(table) === 4) {
+      const segments = u16(table + 6) / 2;
+      const starts = table + 16 + 2 * segments;
+      const deltas = starts + 2 * segments;
+      const ranges = deltas + 2 * segments;
+      for (let segment = 0; segment < segments; segment++) {
+        const first = u16(starts + 2 * segment);
+        const offset = u16(ranges + 2 * segment);
+        for (let code = first; code <= u16(table + 14 + 2 * segment); code++) {
+          const glyph = offset === 0
+            ? (code + bytes.readInt16BE(deltas + 2 * segment)) & 0xffff
+            : u16(ranges + 2 * segment + offset + 2 * (code - first));
+          if (glyph !== 0) covered.add(code);
+        }
+      }
+    }
+  }
+  return covered;
+}
+
+describe('RU/EN translation contract', () => {
+  it('keeps every key and placeholder identical', () => {
+    expect(Object.keys(en).sort()).toEqual(Object.keys(ru).sort());
+    for (const key of Object.keys(en) as (keyof typeof en)[]) {
+      expect(ru[key].trim(), key).not.toBe('');
+      expect([...en[key].matchAll(/\{(\w+)\}/gu)].map((match) => match[1]).sort(), key)
+        .toEqual([...ru[key].matchAll(/\{(\w+)\}/gu)].map((match) => match[1]).sort());
+    }
+  });
+  it('translates controller notice codes and refuses to interpolate inherited properties', () => {
+    for (const code of NOTICE_CODES) {
+      for (const language of ['ru', 'en'] as const) {
+        expect(noticeText(language, { code, params: { detail: 'x', seconds: 12, code: 'x' } }), code).not.toContain('Unrecognised');
+      }
+    }
+    expect(NOTICE_CODES).toEqual(expect.arrayContaining(['notice.remotePaidResponse', 'notice.inferencePausedHidden', 'notice.sessionRequired', 'notice.replayReadOnly']));
+    expect(noticeText('ru', { code: 'notice.remotePaused429', params: { seconds: 17 } })).toContain('17 секунд');
+    expect(noticeText('en', { code: '__proto__' })).toBe('Unrecognised notice: __proto__');
+    expect(translate('ru', 'status', { mode: 'C', provenance: 'test', provider: 'local', revision: 4, time: '1:00' })).toContain('р4');
+  });
+});
+
+describe('snapshot-only screen selection', () => {
+  it('selects start, live, replay and veil views from the fake bridge snapshot', () => {
+    let current = fixture();
+    const bridge: Pick<AppBridge, 'getSnapshot'> = { getSnapshot: () => current };
+    expect(selectUiView(bridge.getSnapshot())).toMatchObject({ start: true, session: false, replay: false, veil: false, survey: false, canExport: false });
+    current = fixture({ screen: 'session', session });
+    expect(selectUiView(bridge.getSnapshot())).toMatchObject({ start: false, session: true, replay: false, pauseKey: 'pause', muteKey: 'mute' });
+    expect(selectUiView(current).status).toContain('Live local model');
+    expect(selectUiView(current).status).toContain('1:05');
+    current = fixture({ screen: 'session', session: { ...session, replay: true, paused: true, provenance: 'scripted-demo' }, muted: true });
+    expect(selectUiView(bridge.getSnapshot())).toMatchObject({ replay: true, pauseKey: 'resume', muteKey: 'unmute' });
+    expect(selectUiView(current).status).toContain('SCRIPTED//DEMO');
+    current = { ...current, veilActive: true };
+    expect(selectUiView(bridge.getSnapshot()).veil).toBe(true);
+    current = { ...current, screen: 'start' };
+    expect(selectUiView(bridge.getSnapshot()).veil).toBe(false);
+    current = { ...current, session: null, lastEnded: { id: 'ended', at: '2026-12-05T00:00:00Z', surveySubmitted: false } };
+    expect(selectUiView(current)).toMatchObject({ survey: true, canExport: true });
+    current = { ...current, lastEnded: { ...current.lastEnded!, surveySubmitted: true } };
+    expect(selectUiView(current).survey).toBe(false);
+  });
+  it('does not present an unknown download total as zero', () => {
+    expect(formatBytes('unknown', 'en')).toBe('unknown');
+    expect(formatBytes('unknown', 'ru')).toBe('неизвестно');
+    expect(formatBytes(1024 * 1024, 'en')).toBe('1 MiB (1,048,576 B)');
+  });
+});
+
+describe('world-space panel visibility', () => {
+  const hidden = { safety: false, lab: false, upper: false, reseat: false, cohabitation: false };
+  it('offers the upper berth only inside a live XR session and only before seating there', () => {
+    let current = fixture();
+    expect(selectXrView(current)).toEqual(hidden);
+    current = fixture({ screen: 'session', session: { ...session, phase: 'alone' }, labOpen: true });
+    expect(selectXrView(current)).toEqual(hidden);
+    current = { ...current, xrActive: true };
+    expect(selectXrView(current)).toEqual({ safety: true, lab: true, upper: true, reseat: false, cohabitation: true });
+    current = { ...current, seatedUpper: true, veilActive: true };
+    expect(selectXrView(current)).toEqual({ safety: true, lab: true, upper: false, reseat: true, cohabitation: true });
+    current = { ...current, seatedUpper: false, veilActive: false, session: { ...session, replay: true } };
+    expect(selectXrView(current)).toEqual({ safety: true, lab: true, upper: true, reseat: false, cohabitation: false });
+    current = { ...current, screen: 'start', xrActive: false };
+    expect(selectXrView(current)).toEqual(hidden);
+  });
+  it('rasterises every RU/EN letter, digit and slash the panels print into the Geologica atlas', () => {
+    for (const sample of ['АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ', 'абвгдеёжзийклмнопрстуфхцчшщъыьэюя', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz', '0123456789', ' //:-_']) {
+      for (const character of sample) expect(XR_FONT_CHARSET, character).toContain(character);
+    }
+    for (const dictionary of [en, ru]) {
+      for (const text of Object.values(dictionary)) {
+        for (const character of text) expect(XR_FONT_CHARSET, JSON.stringify(character)).toContain(character);
+      }
+    }
+    expect(new Set(XR_FONT_CHARSET).size, 'charset lists each glyph once').toBe(XR_FONT_CHARSET.length);
+  });
+  it('ships a Geologica face that contains every atlas character', () => {
+    const drawable = geologicaCodePoints();
+    const missing = [...XR_FONT_CHARSET].filter((character) => character.codePointAt(0)! > 0x20 && !drawable.has(character.codePointAt(0)!));
+    expect(missing).toEqual([]);
+  });
+  it('keeps literal panel text inside the bundled atlas so the production preflight stays silent', () => {
+    // @iwsdk/vite-plugin-dev's UIKitML preflight flags every literal glyph outside ASCII and a
+    // few German letters; it cannot inspect a custom TTF, so localized text arrives at runtime.
+    for (const name of ['safety', 'lab']) {
+      const source = readFileSync(new URL(`../../../public/ui/${name}.uikitml`, import.meta.url), 'utf8');
+      const literal = source.replace(/<style>[\s\S]*?<\/style>/gu, '').replace(/<!--[\s\S]*?-->/gu, '').replace(/<[^>]*>/gu, '');
+      expect([...literal].filter((character) => character.trim() !== '' && !/[\x20-\x7e]/u.test(character)), name).toEqual([]);
+    }
+  });
+  it('renders every runtime-written panel text with the custom Geologica family', () => {
+    for (const name of ['safety', 'lab']) {
+      const source = readFileSync(new URL(`../../../public/ui/${name}.uikitml`, import.meta.url), 'utf8');
+      const rules = new Map([...source.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/gu)].map((match) => [match[1], match[2]]));
+      const spans = [...source.matchAll(/<span\b([^>]*)>/gu)];
+      expect(spans.length, name).toBeGreaterThan(0);
+      for (const [, attributes] of spans) {
+        const className = /\bclass="([^"]+)"/u.exec(attributes)?.[1] ?? '';
+        expect(rules.get(className), `${name}: <span ${attributes}>`).toContain("font-family: 'Geologica'");
+      }
+    }
+  });
+});
+
+describe('LAB records are literal read-only text', () => {
+  it('passes memory and raw output to textContent without an HTML sink', () => {
+    const lab = labFixture();
+    const snapshot = fixture({ screen: 'session', session, world });
+    const sections = formatLab(snapshot, lab);
+    const sink = { textContent: null as string | null, set innerHTML(_value: string) { throw new Error('HTML sink forbidden'); } };
+    const memoryText = sections.find((section) => section.id === `agent-${observation.actorId}`)!.text;
+    writeText(sink, memoryText);
+    expect(sink.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(sink.textContent).toContain('Generated record, not access to internal computation.');
+    writeText(sink, sections.find((section) => section.id === 'decisions')!.text);
+    expect(sink.textContent).toContain('<script>steal()</script>');
+    expect(sink.textContent).toContain('Repair: true');
+    expect(sink.textContent).toContain('Inference (ms): 12');
+    expect(latestObservation(lab, observation.actorId)?.observation).toBe(observation);
+    expect(latestObservation(lab, 'VISITOR//01')).toBeNull();
+    expect(sections.find((section) => section.id === 'metrics')!.text).toContain('30 simulation seconds');
+  });
+  it('shows changes made after the last observation without rewriting that observation', () => {
+    const lab = labFixture();
+    lab.events.push({ seq: 2, simulationTimeMs: 61_000, actorId: observation.actorId, layer: 'cognitive', action: 'UPDATE_MEMORY', status: 'accepted', changes: [{ kind: 'memory', actorId: observation.actorId, added: { seq: 2, simulationTimeMs: 61_000, text: 'a later note' }, evicted: null }] });
+    const actor = formatLab(fixture({ world }), lab).find((section) => section.id === `agent-${observation.actorId}`)!;
+    expect(actor.text).toContain('a later note');
+    expect(observation.profile.memory).toEqual(['<img src=x onerror=alert(1)>']);
+  });
+});

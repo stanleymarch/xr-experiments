@@ -1,0 +1,51 @@
+{
+  "format": "quiet-hours/model-manifest",
+  "version": 1,
+  "key": "qwen",
+  "label": "Qwen3-0.6B, ONNX q4f16 for WebGPU (fallback candidate)",
+  "modelId": "onnx-community/Qwen3-0.6B-ONNX",
+  "revision": "79346d370dfae34801d26993fda9ae2372900fd0",
+  "task": "text-generation",
+  "dtype": "q4f16",
+  "requiresShaderF16": true,
+  "chatTemplateKwargs": {
+    "enable_thinking": false
+  },
+  "license": {
+    "name": "Apache License 2.0",
+    "file": "licenses/Qwen3-0.6B-Apache-2.0.txt",
+    "source": "https://huggingface.co/Qwen/Qwen3-0.6B/raw/main/LICENSE",
+    "sha256": "832dd9e00a68dd83b3c3fb9f5588dad7dcf337a0db50f7d9483f310cd292e92e",
+    "licensor": "Alibaba Cloud (Copyright 2024 Alibaba Cloud)",
+    "attribution": "Qwen3-0.6B by Alibaba Cloud, through the ONNX export onnx-community/Qwen3-0.6B-ONNX. This project ships no weights: the browser downloads them from huggingface.co only after an explicit choice.",
+    "notice": "Fallback candidate only. It is run when the primary model produces fewer than 90% valid revisions after one repair, and its larger download always needs its own consent."
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 912,
+      "sha256": "8a04114ba59cc42b47d804d35d1d5c61d746ae4634f41f796768c6e302d39b9e"
+    },
+    {
+      "path": "generation_config.json",
+      "size": 219,
+      "sha256": "9e9e031ae8bca36eefcdcdd0b35d83c61baa01e31d68d5f5a961c9ca1a4b95bf"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 10369,
+      "sha256": "7c5194eecfd95a4dcbd6b4b502af785d2541fd65a388d1cae7ad43693c67b802"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 9117040,
+      "sha256": "e7a95fce95bf5b0946d0ddb3f9d7caa030b7e850bbe92b0edb26bcf563e9f3d5"
+    },
+    {
+      "path": "onnx/model_q4f16.onnx",
+      "size": 569789750,
+      "sha256": "9e33a5911974174761d0dfdcc0bec975d9c45af0eae5e9eb647b8ba9442a8f91"
+    }
+  ],
+  "totalBytes": 578918290
+}

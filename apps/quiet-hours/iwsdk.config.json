@@ -28,8 +28,8 @@
       "near": 0.03,
       "far": 60,
       "camera": {
-        "position": [0.95, 1.6, -0.18],
-        "lookAt": [1.15, 1.7, -3.35]
+        "position": [0, 1.6, 0],
+        "lookAt": [0.2, 1.7, -3.17]
       }
     },
     "features": {

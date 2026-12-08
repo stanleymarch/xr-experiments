@@ -32,6 +32,7 @@ import {
   type WorldEvent,
   type WorldState,
 } from '../simulation/types.js';
+import { interactionNoticeKey } from '../ui/i18n/index.js';
 import type { TranslationKey } from '../ui/i18n/index.js';
 import { SimulationClock } from './clock.js';
 import type {
@@ -268,6 +269,11 @@ export class AppController implements AppBridge {
     if (!this.snapshot.notices.some((notice) => notice.id === id)) return;
     this.snapshot = { ...this.snapshot, notices: this.snapshot.notices.filter((n) => n.id !== id) };
     this.emit(true);
+  }
+
+  /** Room-interaction rejections are shown, not only logged: in XR the DOM notices are hidden. */
+  onInteractionNotice(code: string, detail?: string): void {
+    this.notice(interactionNoticeKey(code), 'warn', detail ? { detail } : undefined, 3500);
   }
 
   private refreshWorldView(): void {
@@ -772,7 +778,9 @@ export class AppController implements AppBridge {
     const session = this.session;
     if (!session) return null;
     if (session.replay) {
+      // Playback is read-only: a command would fork the state away from the recording.
       this.notice('notice.replayReadOnly', 'warn', undefined, 4000);
+      return null;
     }
     return session.runtime.submit(HUMAN_ACTOR_ID, command, { humanOrigin: origin ?? undefined });
   }

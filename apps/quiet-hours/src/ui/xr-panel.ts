@@ -1,7 +1,7 @@
 import type { UIKit, UIKitMLAsset, World } from '@iwsdk/core';
 import type { AppBridge, AppSnapshot } from '../runtime/contracts.js';
 import type { UiBinding } from './binding.js';
-import { translate } from './i18n/index.js';
+import { noticeText, translate } from './i18n/index.js';
 import type { TranslationKey } from './i18n/index.js';
 import { formatTime, selectUiView, selectXrView } from './view-model.js';
 
@@ -36,6 +36,7 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
   const pause = safety.requireElementById<UIKit.Text>('pause-label');
   const mute = safety.requireElementById<UIKit.Text>('mute-label');
   const status = safety.requireElementById<UIKit.Text>('safety-status');
+  const latestNotice = safety.requireElementById<UIKit.Text>('safety-notice');
   const veil = safety.requireElementById<UIKit.Text>('veil-text');
   const labText = lab.requireElementById<UIKit.Text>('lab-text');
   /** Labels that change only with the language. */
@@ -65,6 +66,8 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
     pause.setProperties({ text: t(view.pauseKey) });
     mute.setProperties({ text: t(view.muteKey) });
     status.setProperties({ text: `${snapshot.session?.mode ?? ''} / ${snapshot.session?.provenance ?? ''}\nr${snapshot.session?.revision ?? 0} / ${formatTime(snapshot.session?.simulationTimeMs ?? 0)}` });
+    const notice = snapshot.notices[snapshot.notices.length - 1];
+    latestNotice.setProperties({ text: notice ? noticeText(snapshot.language, notice) : '', display: notice ? 'flex' : 'none' });
     upper.setProperties({ display: xr.upper ? 'flex' : 'none' });
     reseat.setProperties({ display: xr.reseat ? 'flex' : 'none' });
     cohabitation.setProperties({ display: xr.cohabitation ? 'flex' : 'none' });

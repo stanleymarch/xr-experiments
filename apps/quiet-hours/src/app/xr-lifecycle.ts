@@ -78,7 +78,7 @@ export function installXrLifecycle(
     // first, otherwise pause and focus Pause). Opening the LAB here too made
     // one keypress pause and then reopen the LAB.
     requestSafetyUi() { /* handled by the DOM UI */ },
-    onNotice(code, detail) { console.info('[QUIET//HOURS] interaction:', code, detail ?? ''); },
+    onNotice(code, detail) { controller.onInteractionNotice(code, detail); },
   };
   const interaction = createInteractionController(world, host);
   for (const id in stage.room.interactionMeshes) interaction.registerControl(id, stage.room.interactionMeshes[id]);

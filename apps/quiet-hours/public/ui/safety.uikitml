@@ -20,6 +20,7 @@
 <div class="qh-safety-panel">
   <span class="qh-safety-title">QUIET//HOURS</span>
   <span id="safety-status" class="qh-safety-status">Quiet hours</span>
+  <span id="safety-notice" class="qh-safety-note" style="display: none"></span>
   <div class="qh-safety-row">
     <button id="pause-button" class="qh-safety-action"><span id="pause-label" class="qh-safety-label">Pause</span></button>
     <button id="mute-button" class="qh-safety-action"><span id="mute-label" class="qh-safety-label">Mute</span></button>

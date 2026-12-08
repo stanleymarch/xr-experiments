@@ -1,5 +1,5 @@
 import {
-  BoxGeometry, Color, DistanceGrabbable, Euler, Grabbed, GrabSystem, Hovered,
+  BoxGeometry, CircleGeometry, Color, DistanceGrabbable, Euler, Grabbed, GrabSystem, Hovered,
   LocomotionSystem, Mesh, MeshBasicMaterial, MovementMode, Pressed,
   Quaternion, RayInteractable, SlideSystem, TeleportSystem, TurnSystem, TurningMethod,
   Vector3, VisibilityState, createSystem,
@@ -75,7 +75,9 @@ export function createInteractionController(world: World, host: InteractionHost)
 
     init(): void {
       this.camera.rotation.reorder('YXZ');
-      this.camera.position.y = viewpoint('floor_standing').eyes.y;
+      // The player carries the position on desktop; a camera offset from the
+      // project config or a former head pose would be added to every viewpoint.
+      this.camera.position.set(0, viewpoint('floor_standing').eyes.y, 0);
       this.cleanupFuncs.push(
         this.queries.pressed.subscribe('qualify', (entity) => {
           const target = this.targets.get(entity);
@@ -212,7 +214,7 @@ export function createInteractionController(world: World, host: InteractionHost)
         const point = layoutToWorld({ ...viewpoint(id).eyes, y: 0 });
         this.temporary.set(point.x, 0, point.z);
         this.world.getSystem(LocomotionSystem)!.setPlayerPosition(this.temporary);
-        this.camera.position.y = viewpoint(id).eyes.y;
+        this.camera.position.set(0, viewpoint(id).eyes.y, 0);
       } else this.translateEyes(id);
       host.onSeatedUpper(false);
       this.clearVeil();
@@ -234,7 +236,7 @@ export function createInteractionController(world: World, host: InteractionHost)
       const point = layoutToWorld(entrance.position);
       this.temporary.set(point.x, 0, point.z);
       this.world.getSystem(LocomotionSystem)!.setPlayerPosition(this.temporary);
-      if (this.isDesktop()) this.camera.position.y = viewpoint('floor_standing').eyes.y;
+      if (this.isDesktop()) this.camera.position.set(0, viewpoint('floor_standing').eyes.y, 0);
       this.applyMotionPolicy();
       host.onSeatedUpper(false);
       this.clearVeil();
@@ -267,7 +269,12 @@ export function createInteractionController(world: World, host: InteractionHost)
       proxy.name = kind === 'teleport' ? `teleport:${id}` : `control:${id}`;
       proxy.traverse((object) => {
         if (!(object instanceof Mesh)) return;
-        object.geometry = object.geometry.clone();
+        // A floor marker is a thin ring: a ray aimed at its centre would pass
+        // straight through the hole. Its hit area is the filled disc of the same radius.
+        if (kind === 'teleport') {
+          object.geometry.computeBoundingSphere();
+          object.geometry = new CircleGeometry(object.geometry.boundingSphere!.radius, 24);
+        } else object.geometry = object.geometry.clone();
         const material = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
         object.material = material;
         object.castShadow = false;
@@ -441,7 +448,7 @@ export function createInteractionController(world: World, host: InteractionHost)
         if (this.active && this.ready()) {
           if (this.stance === 'upper_bed') this.translateEyes('upper_bed');
           else if (this.stance === 'lower_bed') this.translateEyes('lower_bed');
-          else if (!xr) this.camera.position.y = viewpoint(this.desktopView).eyes.y;
+          else if (!xr) this.camera.position.set(0, viewpoint(this.desktopView).eyes.y, 0);
         }
       }
       this.applyMotionPolicy();

@@ -22,3 +22,9 @@ export function noticeText(language: Language, notice: Pick<Notice, 'code' | 'pa
   }
   return translate(language, 'notice.unknown', { code: notice.code });
 }
+
+/** Room-interaction rejection codes (`reach.rejected`, ...) map onto `notice.<code>`. */
+export function interactionNoticeKey(code: string): TranslationKey {
+  const key = `notice.${code}`;
+  return Object.prototype.hasOwnProperty.call(en, key) ? (key as TranslationKey) : 'notice.action.rejected';
+}

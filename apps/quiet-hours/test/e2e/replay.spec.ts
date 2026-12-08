@@ -1,9 +1,12 @@
 /**
- * SCRIPTED//DEMO: the authored, offline recording played through the replay
- * transport. The transport is the observable state: its time field mirrors the
- * simulation clock, its select the playback speed and its button the paused
- * state. Nothing here is evidence of model inference.
+ * OBSERVATION//REPLAY: the authored SCRIPTED//DEMO recording and the published
+ * recordings of real model sessions, played through the replay transport. The
+ * transport is the observable state: its time field mirrors the simulation
+ * clock, its select the playback speed and its button the paused state.
+ * Nothing here is evidence of live model inference: a recording is a
+ * recording, whatever produced it.
  */
+import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 import { expect, test } from './support.js';
 import { anyLanguage, closeLab, openApp, readSnapshot, readStatus, startSession, ui } from './ui.js';
@@ -140,4 +143,25 @@ test.describe('SCRIPTED//DEMO replay', () => {
     await expect(stored.filter({ hasText: `fork of ${recording.id}` }), 'the fork is stored as its own session').toHaveCount(1);
     await expect(stored.filter({ hasText: 'SCRIPTED//DEMO' }).filter({ hasText: `${RECORDING_END}.0 s` }), 'the recording keeps its full length').toHaveCount(1);
   });
+});
+
+/** The recordings of real model sessions the experience ships with. */
+const recorded = (JSON.parse(readFileSync(new URL('../../public/replays/index.json', import.meta.url), 'utf8')) as { id: string; provenance: string }[])
+  .filter((entry) => entry.provenance === 'recorded-model');
+
+test.describe('recorded model sessions', () => {
+  for (const recording of recorded) {
+    test(`plays "${recording.id}" as a recorded model session`, async ({ page }) => {
+      await openApp(page);
+      await startSession(page, 'replay', { recordingId: recording.id });
+      expect((await readStatus(page)).provenance).toMatch(/Recorded model session|Запись сессии модели/u);
+      const { session } = await readSnapshot(page);
+      expect(session.replay).toBe(true);
+      expect(session.id).toBe(recording.id);
+      await expect(ui.labSection(page, 'decisions').locator('pre'), 'the recorded revisions come up').not.toHaveText(anyLanguage('empty'), { timeout: 45_000 });
+      await closeLab(page);
+      await expect(ui.transport(page)).toBeVisible();
+      await expect(ui.cohabitation(page), 'a recording is not a live session').toBeHidden();
+    });
+  }
 });

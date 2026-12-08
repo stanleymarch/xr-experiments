@@ -8,5 +8,49 @@
     "eventCount": 31,
     "durationSec": 109.00416377006326,
     "demo": true
+  },
+  {
+    "id": "recorded-free-router-01",
+    "title": "Free router, two inhabitants, no human action · 2026-12-08",
+    "provenance": "recorded-model",
+    "provider": "remote",
+    "modelId": "openrouter/free",
+    "label": "RECORDED//REMOTE",
+    "eventCount": 42,
+    "durationSec": 145.72840000009538,
+    "demo": false
+  },
+  {
+    "id": "recorded-free-router-02",
+    "title": "Free router: the human raises the light, a resident answers · 2026-12-08",
+    "provenance": "recorded-model",
+    "provider": "remote",
+    "modelId": "openrouter/free",
+    "label": "RECORDED//REMOTE",
+    "eventCount": 48,
+    "durationSec": 147.3202000002861,
+    "demo": false
+  },
+  {
+    "id": "recorded-free-router-03",
+    "title": "Free router: the inhabitants compose for each other · 2026-12-08",
+    "provenance": "recorded-model",
+    "provider": "remote",
+    "modelId": "openrouter/free",
+    "label": "RECORDED//REMOTE",
+    "eventCount": 59,
+    "durationSec": 150.1207999997139,
+    "demo": false
+  },
+  {
+    "id": "recorded-free-router-04",
+    "title": "Free router: a keep-everything answer rejected on an empty note (app defect, fixed) · 2026-12-08",
+    "provenance": "recorded-model",
+    "provider": "remote",
+    "modelId": "openrouter/free",
+    "label": "RECORDED//REMOTE",
+    "eventCount": 7,
+    "durationSec": 78.02359999990463,
+    "demo": false
   }
 ]

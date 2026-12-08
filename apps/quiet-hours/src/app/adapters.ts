@@ -7,7 +7,7 @@
 import { LAYOUT_VERSION } from '../environment/room-layout.js';
 import { LocalWebGPUProvider } from '../inference/local/local-webgpu-provider.js';
 import type { LocalProviderStatus } from '../inference/local/local-webgpu-provider.js';
-import { RemoteCatalog } from '../inference/remote/catalog.js';
+import { FREE_ROUTER_ID, RemoteCatalog } from '../inference/remote/catalog.js';
 import { RemoteProviderError } from '../inference/remote/errors.js';
 import { OpenRouterProvider } from '../inference/remote/openrouter-provider.js';
 import { createReplayProvider, loadRecording } from '../replay/index.js';
@@ -123,6 +123,17 @@ export class LocalIntelAdapter implements LocalIntel {
 
 /** OpenRouter keys are opaque `sk-or-v1-…` tokens: no whitespace, bounded length. */
 const KEY_PATTERN = /^[A-Za-z0-9_-]{20,200}$/u;
+/**
+ * Request shape of every remote revision, measured against the live service
+ * (2026-12-08). Most free routes think before answering and, within the
+ * revision's completion budget, spend all of it on reasoning and return no
+ * content; a revision needs no reasoning, so it is switched off, and
+ * `require_parameters` keeps the free router on routes that honour that.
+ * Fallbacks let OpenRouter try another endpoint when the top-ranked one is
+ * overloaded; `provider.max_price` applies to every endpoint of a request, so
+ * a fallback cannot be a paid one, and a charged answer still stops the provider.
+ */
+const REMOTE_REQUEST = { allowFallbacks: true, reasoning: { effort: 'none' as const } };
 
 /**
  * One catalog for the page. `connect` only keeps the key in a private field;
@@ -166,10 +177,14 @@ export class RemoteIntelAdapter implements RemoteIntel {
     try {
       await this.catalog.refresh();
       this.#catalogError = undefined;
-      // A default keeps the picker usable; a chosen model that left the free catalog is not replaced.
+      // The router is the default: OpenRouter picks an available free model with
+      // the structured output the revision needs, and the model that answered is
+      // shown. No specific model is pinned here; the picker offers the catalog.
+      // A chosen model that left the free catalog is not replaced.
       if (this.#selectedModelId === null) {
         const models = this.catalog.getModels();
-        this.#selectedModelId = (models.find((model) => model.structuredOutputs) ?? models[0])?.id ?? null;
+        this.#selectedModelId = (models.find((model) => model.id === FREE_ROUTER_ID)
+          ?? models.find((model) => model.structuredOutputs) ?? models[0])?.id ?? null;
       } else if (!this.catalog.getModels().some((model) => model.id === this.#selectedModelId)) {
         this.#selectedModelId = null;
       }
@@ -217,10 +232,11 @@ export class RemoteIntelAdapter implements RemoteIntel {
     const modelId = this.#selectedModelId;
     if (this.#key === '' || modelId === null) return null;
     const provider = new OpenRouterProvider({
-      sessionId: options.sessionId,
       modelId,
+      sessionId: options.sessionId,
       apiKey: this.#key,
       catalog: this.catalog,
+      ...REMOTE_REQUEST,
       getAttemptsUsed: options.getAttemptsUsed,
       setAttemptsUsed: options.setAttemptsUsed,
       getSessionCap: options.getSessionCap,

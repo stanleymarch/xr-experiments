@@ -1,6 +1,8 @@
 import { RemoteProviderError } from './errors.js';
 
 export const MODELS_URL = 'https://openrouter.ai/api/v1/models';
+/** OpenRouter's automatic free router: it picks an available free model that supports what a request needs. */
+export const FREE_ROUTER_ID = 'openrouter/free';
 export const CATALOG_TTL_MS = 60_000;
 
 export interface RemoteModel {
@@ -29,14 +31,18 @@ export function filterFreeModels(payload: unknown): RemoteModel[] {
   const models = new Map<string, RemoteModel>();
   for (const candidate of payload.data) {
     if (!candidate || typeof candidate !== 'object') continue;
-    const { id, name, architecture, pricing, supported_parameters: parameters } = candidate;
+    const { id, name, architecture, pricing, supported_parameters: parameters, reasoning } = candidate;
     if (typeof id !== 'string' || id.length > 200 ||
-      !(id.endsWith(':free') || id === 'openrouter/free') ||
+      !(id.endsWith(':free') || id === FREE_ROUTER_ID) ||
       !architecture || !Array.isArray(architecture.input_modalities) ||
       !architecture.input_modalities.includes('text') || !Array.isArray(architecture.output_modalities) ||
       !architecture.output_modalities.includes('text') || !pricing || typeof pricing !== 'object' ||
       !isZeroPrice(pricing.prompt) || !isZeroPrice(pricing.completion) ||
       !Object.values(pricing).every(isZeroPrice)) continue;
+    // A revision must fit its completion budget. A route that has to reason
+    // first spends the budget on reasoning and returns no content, and it
+    // refuses `reasoning.effort: "none"` (measured live against the service).
+    if (reasoning?.mandatory === true) continue;
     models.set(id, Object.freeze({
       id,
       name: typeof name === 'string' ? name : id,
@@ -46,12 +52,15 @@ export function filterFreeModels(payload: unknown): RemoteModel[] {
   }
   // The documented free router is an explicitly allowed endpoint, not an auto/paid fallback.
   // Do not override an explicitly priced/invalid router entry in the server catalog.
-  if (!payload.data.some((model) => model?.id === 'openrouter/free')) {
-    models.set('openrouter/free', Object.freeze({
-      id: 'openrouter/free', name: 'OpenRouter Free Router', structuredOutputs: false, responseFormat: false,
+  if (!payload.data.some((model) => model?.id === FREE_ROUTER_ID)) {
+    models.set(FREE_ROUTER_ID, Object.freeze({
+      id: FREE_ROUTER_ID, name: 'OpenRouter Free Router', structuredOutputs: false, responseFormat: false,
     }));
   }
-  return [...models.values()];
+  // The router leads the picker; specific free models follow in the catalog's own order.
+  const ordered = [...models.values()];
+  const router = ordered.find((model) => model.id === FREE_ROUTER_ID);
+  return router ? [router, ...ordered.filter((model) => model !== router)] : ordered;
 }
 
 /** Construction and cached reads are network-free. Fetch only after selecting REMOTE. */

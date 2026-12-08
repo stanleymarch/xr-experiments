@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CognitiveRevisionSchema, extractJsonObject } from '../../simulation/schemas.js';
+import { CognitiveRevisionSchema } from '../../simulation/schemas.js';
 import { LIMITS } from '../../simulation/types.js';
 import type { DecisionProvider, GenerationRequest, GenerationResult, ProviderStatus } from '../../simulation/types.js';
 import { RemoteCatalog } from './catalog.js';
@@ -19,7 +19,8 @@ const UsageSchema = z.object({
 const ResponseSchema = z.object({
   model: z.string().min(1).max(200),
   choices: z.array(z.object({
-    message: z.object({ content: z.string().min(1) }),
+    // A route that spends its completion budget on reasoning returns `content: null`.
+    message: z.object({ content: z.string().nullable().optional() }),
     finish_reason: z.string().optional().nullable(),
     error: z.unknown().optional(),
   })).min(1),
@@ -42,6 +43,19 @@ export interface OpenRouterOptions {
   /** Optional initial credential; the options object itself is never retained. */
   apiKey?: string;
   catalog?: RemoteCatalog;
+  /**
+   * Let OpenRouter try other endpoints of the zero-price catalog when the
+   * top-ranked one is overloaded. `provider.max_price` applies to every
+   * endpoint of the request, so a fallback cannot be a paid one.
+   */
+  allowFallbacks?: boolean;
+  /**
+   * Reasoning budget for routes that think before answering. A revision needs
+   * none: without a cap a thinking model spends the whole completion budget on
+   * reasoning and returns no content. The cap is added to the completion
+   * budget, so the answer keeps its own tokens.
+   */
+  reasoning?: { effort?: 'none' | 'minimal' | 'low'; maxTokens?: number };
   getAttemptsUsed: () => number;
   setAttemptsUsed: (used: number) => void;
   getSessionCap: () => number;
@@ -107,6 +121,8 @@ export class OpenRouterProvider implements DecisionProvider {
   #modelId: string;
   #catalog: RemoteCatalog;
   #credentials: Credentials;
+  #allowFallbacks: boolean;
+  #reasoning: OpenRouterOptions['reasoning'];
   #getUsed: () => number;
   #setUsed: (used: number) => void;
   #getCap: () => number;
@@ -125,6 +141,8 @@ export class OpenRouterProvider implements DecisionProvider {
     this.#credentials = credentials(options.apiKey);
     this.#getUsed = options.getAttemptsUsed;
     this.#setUsed = options.setAttemptsUsed;
+    this.#allowFallbacks = options.allowFallbacks ?? false;
+    this.#reasoning = options.reasoning;
     this.#getCap = options.getSessionCap;
     this.#status = { state: 'idle', modelId: this.#modelId, lockHeld: null,
       accountFreeRemaining: null, attemptsRemaining: 0 };
@@ -211,8 +229,11 @@ export class OpenRouterProvider implements DecisionProvider {
         : error instanceof RemoteProviderError ? error
         : new RemoteProviderError('network-error', 'OpenRouter could not be reached or decoded.');
       if (!this.#disposed) {
+        // An unusable answer from a free route (no content, malformed body) is
+        // that turn's failure: the host pauses the actor and asks again later,
+        // within the same attempt budget. Security and payment refusals stay final.
         const state = safe.code === 'aborted' ? (previousState === 'ready' ? 'ready' : 'interrupted') :
-          safe.code === 'invalid-revision' ? 'ready' :
+          safe.code === 'invalid-revision' || safe.code === 'invalid-response' ? 'ready' :
           safe.code === 'rate-limited' ? 'paused' : safe.code === 'budget-exhausted' ? 'budget-exhausted' :
           safe.code === 'catalog-unavailable' || safe.code === 'model-not-free' || safe.code === 'lock-unavailable' ||
           safe.httpStatus === 400 ? 'unavailable' : 'stopped';
@@ -317,12 +338,19 @@ export class OpenRouterProvider implements DecisionProvider {
         model = await this.#catalog.requireFreeModel(this.#modelId, operationSignal);
         operationSignal.throwIfAborted();
       } while (Date.now() - lastDispatchMs < LIMITS.remoteMinIntervalMs);
+      // The zero-price guards live in `provider.max_price` (an object, the only
+      // documented place): a scalar top-level `max_price` is refused with HTTP 400.
+      const reasoning = this.#reasoning;
       const body: Record<string, unknown> = {
         model: this.#modelId, messages: input.messages.map(({ role, content }) => ({ role, content })),
-        max_tokens: input.maxNewTokens, stream: false, max_price: 0,
-        provider: { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 },
+        max_tokens: input.maxNewTokens + (reasoning?.maxTokens ?? 0), stream: false,
+        provider: { allow_fallbacks: this.#allowFallbacks, max_price: { prompt: 0, completion: 0, request: 0, image: 0 },
           ...(model.structuredOutputs ? { require_parameters: true } : {}) },
       };
+      if (reasoning?.effort !== undefined || reasoning?.maxTokens !== undefined) {
+        body.reasoning = { ...(reasoning.effort !== undefined ? { effort: reasoning.effort } : {}),
+          ...(reasoning.maxTokens !== undefined ? { max_tokens: reasoning.maxTokens } : {}) };
+      }
       if (model.structuredOutputs) {
         revisionJsonSchema ??= z.toJSONSchema(CognitiveRevisionSchema);
         body.response_format = { type: 'json_schema', json_schema: {
@@ -358,11 +386,12 @@ export class OpenRouterProvider implements DecisionProvider {
       this.#publish({ actualModelId: data.model, usage });
       if ((usage?.cost ?? 0) > 0) throw new RemoteProviderError('cost-violation', 'OpenRouter reported a non-zero cost despite zero-price guards. Decision discarded; generation stopped.');
       const choice = data.choices[0];
-      if (!choice.message.content.trim() || !CognitiveRevisionSchema.safeParse(extractJsonObject(choice.message.content)).success) {
-        throw new RemoteProviderError('invalid-revision', 'Model response is not a valid cognitive revision; the host may make one bounded repair attempt.');
-      }
+      // Whether the text is an applicable revision is the host's decision: it
+      // parses the text and may repair once with the raw answer in hand.
+      const content = choice.message.content ?? '';
+      if (!content.trim()) throw new RemoteProviderError('invalid-revision', 'The route returned no content: it spent its completion budget on reasoning, or answered nothing.');
       this.#publish({ state: this.#budget().remaining === 0 ? 'budget-exhausted' : 'ready' });
-      return { text: choice.message.content, provider: this.id, modelId: data.model, usage,
+      return { text: content, provider: this.id, modelId: data.model, usage,
         finishReason: choice.finish_reason ?? undefined };
     });
   }

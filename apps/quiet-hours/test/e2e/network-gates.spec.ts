@@ -28,12 +28,12 @@ const CompletionBodySchema = z.looseObject({
   messages: z.array(z.unknown()),
   max_tokens: z.number(),
   stream: z.boolean(),
-  max_price: z.number(),
   provider: z.record(z.string(), z.unknown()),
   response_format: z.unknown().optional(),
+  reasoning: z.record(z.string(), z.unknown()).optional(),
 });
 
-const REQUEST_FIELDS = ['max_price', 'max_tokens', 'messages', 'model', 'provider', 'response_format', 'stream'];
+const REQUEST_FIELDS = ['max_tokens', 'messages', 'model', 'provider', 'response_format', 'reasoning', 'stream'];
 /** Strictly numeric zero for every price: a string, -0 or 0.001 all fail toEqual/toBe. */
 const ZERO_PRICE = { prompt: 0, completion: 0, request: 0, image: 0 };
 
@@ -196,12 +196,17 @@ test.describe('Gate C: key connected, remote autonomy started', () => {
         expect(body.model, 'one named free model, no models[] routing').toBe(model);
         expect(body).not.toHaveProperty('models');
         expect(body.stream).toBe(false);
-        expect(body.max_price).toBe(0);
-        expect(body.provider, 'exactly the zero-price guards').toEqual({
-          allow_fallbacks: false,
+        // The live API refuses a scalar top-level `max_price` with HTTP 400; the guards live in `provider` only.
+        expect(body).not.toHaveProperty('max_price');
+        // Fallbacks stay inside the zero-price catalog (`provider.max_price` binds every endpoint);
+        // the revision needs no reasoning, and the free routes that think by default return no
+        // content within the revision's budget (measured live).
+        expect(body.provider, 'the zero-price guards').toEqual({
+          allow_fallbacks: true,
           max_price: ZERO_PRICE,
           ...(structured ? { require_parameters: true } : {}),
         });
+        expect(body.reasoning, 'reasoning is switched off').toEqual({ effort: 'none' });
         if (structured) expect(body.response_format).toMatchObject({ type: 'json_schema' });
       }
 

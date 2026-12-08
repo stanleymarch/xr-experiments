@@ -5,6 +5,7 @@ import { buildScriptedDemo } from '../../../src/replay/index.js';
 import { DEMO_TITLE } from '../../../src/replay/scripted-demo.js';
 import { replayEvents, validateEnvelope } from '../../../src/simulation/replay.js';
 import type { RecordingDescriptor } from '../../../src/replay/index.js';
+import type { SessionEnvelope, WorldState } from '../../../src/simulation/types.js';
 
 const directory = fileURLToPath(new URL('../../../public/replays/', import.meta.url));
 const demo = buildScriptedDemo();
@@ -62,11 +63,39 @@ describe('authored offline demonstration', () => {
   });
 
   it('builds or checks the shipped catalogue and recording', () => {
-    const files = { 'scripted-demo.json': `${JSON.stringify(demo)}\n`, 'index.json': `${JSON.stringify([descriptor], null, 2)}\n` };
+    const demoText = `${JSON.stringify(demo)}\n`;
     if (process.env.QUIET_HOURS_BUILD_DEMO === '1') {
       mkdirSync(directory, { recursive: true });
-      for (const [file, text] of Object.entries(files)) writeFileSync(`${directory}/${file}`, text);
+      // The builder rewrites the demo and its own entry; recordings of real sessions stay.
+      const existing = JSON.parse(readFileSync(`${directory}/index.json`, 'utf8')) as RecordingDescriptor[];
+      writeFileSync(`${directory}/scripted-demo.json`, demoText);
+      writeFileSync(`${directory}/index.json`, `${JSON.stringify([descriptor, ...existing.filter((entry) => entry.id !== descriptor.id)], null, 2)}\n`);
     }
-    for (const [file, text] of Object.entries(files)) expect(readFileSync(`${directory}/${file}`, 'utf8')).toBe(text);
+    expect(readFileSync(`${directory}/scripted-demo.json`, 'utf8')).toBe(demoText);
+    const index = JSON.parse(readFileSync(`${directory}/index.json`, 'utf8')) as RecordingDescriptor[];
+    expect(index[0], 'the authored demo leads the catalogue, exactly as built').toEqual(descriptor);
+    expect(readFileSync(`${directory}/index.json`, 'utf8'), 'the catalogue keeps its canonical formatting').toBe(`${JSON.stringify(index, null, 2)}\n`);
+  });
+
+  it('ships recordings of real model sessions that validate and replay to their checkpoints', () => {
+    const index = JSON.parse(readFileSync(`${directory}/index.json`, 'utf8')) as RecordingDescriptor[];
+    const recordings = index.filter((entry) => entry.provenance === 'recorded-model');
+    expect(recordings.length, 'live recordings travel with the experience').toBeGreaterThanOrEqual(2);
+    for (const entry of recordings) {
+      const text = readFileSync(`${directory}/${entry.id}.json`, 'utf8');
+      expect(text, 'a recording never carries a credential').not.toMatch(/sk-or-v1-[A-Za-z0-9]{16,}/u);
+      const envelope = JSON.parse(text) as SessionEnvelope;
+      expect(validateEnvelope(envelope, envelope.initialState.layoutVersion)).toEqual({ ok: true });
+      expect(envelope.session, 'the session says what the catalogue says').toMatchObject({
+        id: entry.id, provenance: 'recorded-model', provider: entry.provider, modelId: entry.modelId, label: entry.label,
+      });
+      expect(envelope.events.length).toBe(entry.eventCount);
+      const last = envelope.checkpoints.at(-1)!;
+      // The human's tracked pose is a local fact of the session that took it, not an event:
+      // a replay keeps the initial pose, so everything else must reproduce the checkpoint.
+      const withoutPose = (state: WorldState): WorldState => ({ ...structuredClone(state), human: structuredClone(envelope.initialState.human) });
+      expect(withoutPose(replayEvents(envelope.initialState, envelope.events.filter((event) => event.seq <= last.seq)))).toEqual(withoutPose(last.state));
+      expect(envelope.events.filter((event) => event.provenance?.provider === entry.provider).length, 'the cognitive decisions came from that provider').toBeGreaterThan(0);
+    }
   });
 });

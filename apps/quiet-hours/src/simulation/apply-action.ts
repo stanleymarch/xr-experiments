@@ -353,7 +353,9 @@ export function applyRevision(state: WorldState, actorId: ActorId, revision: Cog
   }
   if (input.rules?.length || input.clearRules) commands.push({ action: 'SET_RULES', value: { rules: input.rules ?? [], clear: input.clearRules ?? false } });
   if (input.composition !== undefined) commands.push({ action: 'SET_COMPOSITION', value: input.composition });
-  if (input.memory !== undefined) commands.push({ action: 'UPDATE_MEMORY', value: input.memory });
+  // A model that keeps everything fills the strict schema's keys with empty
+  // values (seen live); an empty note is no memory update, not a malformed one.
+  if (input.memory !== undefined && input.memory.trim() !== '') commands.push({ action: 'UPDATE_MEMORY', value: input.memory });
   if (input.invite) commands.push({ action: 'INVITE_INTENT' });
   const clone = structuredClone(state), accepted: ActionCommand[] = [];
   for (const command of commands) {

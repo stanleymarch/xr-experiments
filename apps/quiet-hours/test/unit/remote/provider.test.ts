@@ -81,9 +81,13 @@ describe('free catalog', () => {
       model('floor/model:free:floor'), model('nitro/model:free:nitro'),
       { ...model('image/model:free'), architecture: { input_modalities: ['image'], output_modalities: ['text'] } },
       { ...model('output/model:free'), architecture: { input_modalities: ['text'], output_modalities: ['image'] } },
+      // A route that must reason first never returns a revision within its budget (measured live).
+      { ...model('thinker/model:free'), reasoning: { mandatory: true } },
+      { ...model('thinker/optional:free'), reasoning: { mandatory: false, default_enabled: true } },
     ];
-    expect(filterFreeModels({ data: candidates }).map((entry) => entry.id)).toEqual(['yes/model:free', 'openrouter/free']);
-    expect(filterFreeModels({ data: candidates })[0].structuredOutputs).toBe(true);
+    expect(filterFreeModels({ data: candidates }).map((entry) => entry.id)).toEqual(['openrouter/free', 'yes/model:free', 'thinker/optional:free']);
+    expect(filterFreeModels({ data: candidates })[1].structuredOutputs).toBe(true);
+    expect(filterFreeModels({ data: candidates })[2].structuredOutputs).toBe(false);
     expect(filterFreeModels({ data: [model('openrouter/free', { prompt: '1', completion: '0' })] })).toEqual([]);
     expect(() => filterFreeModels({ nope: [] })).toThrow();
   });
@@ -107,7 +111,7 @@ describe('free catalog', () => {
     await vi.advanceTimersByTimeAsync(60_001);
     const snapshot = remoteCatalog.getSnapshot();
     expect(snapshot.ageMs).toBe(60_001);
-    expect(snapshot.models.map((entry) => entry.id)).toEqual(['example/model:free', 'openrouter/free']);
+    expect(snapshot.models.map((entry) => entry.id)).toEqual(['openrouter/free', 'example/model:free']);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     fetchMock.mockResolvedValueOnce(json({ error: 'unavailable' }, 503));
     await expect(remoteCatalog.refresh()).rejects.toMatchObject({ code: 'catalog-unavailable' });
@@ -123,9 +127,10 @@ describe('generation routing and validation', () => {
     const result = await p.generate(request);
     const [, init] = posts()[0];
     const body = JSON.parse(init.body);
-    expect(body).toMatchObject({ model: 'example/model:free', stream: false, max_price: 0, max_tokens: 384,
+    expect(body).toMatchObject({ model: 'example/model:free', stream: false, max_tokens: 384,
       provider: { allow_fallbacks: false, max_price: { prompt: 0, completion: 0, request: 0, image: 0 } } });
-    for (const field of ['models', 'plugins', 'tools', 'tool_choice', 'search']) expect(body).not.toHaveProperty(field);
+    // The live API refuses a scalar top-level `max_price` with HTTP 400: the guards live in `provider` only.
+    for (const field of ['models', 'plugins', 'tools', 'tool_choice', 'search', 'max_price']) expect(body).not.toHaveProperty(field);
     if (parameters.includes('structured_outputs')) {
       expect(body.response_format).toMatchObject({ type: 'json_schema', json_schema: { strict: true, name: 'cognitive_revision' } });
       expect(body.provider.require_parameters).toBe(true);
@@ -176,8 +181,6 @@ describe('generation routing and validation', () => {
 
   it.each([
     { choices: [] }, { choices: [{ message: { content: '' } }] },
-    { choices: [{ message: { content: 'text' } }] },
-    { choices: [{ message: { content: '{"waitSec":30,"tool":"run"}' } }] },
     { choices: [{ message: { content: '{"waitSec":30}' }, error: { code: 502 } }] },
     { usage: { cost: 'unknown' } }, { model: '' },
   ])('does not accept malformed/unsafe response %j', async (overrides) => {
@@ -186,6 +189,20 @@ describe('generation routing and validation', () => {
     await p.initialize();
     await expect(p.generate(request)).rejects.toHaveProperty('name', 'RemoteProviderError');
     expect(used).toBe(1);
+  });
+
+  it('hands non-revision text to the host, which parses it and may repair once', async () => {
+    const p = await create();
+    await p.initialize();
+    for (const content of ['text', '{"waitSec":30,"tool":"run"}']) {
+      completion = async () => json(answer({ choices: [{ message: { content } }] }));
+      if (used > 0) await nextTurn();
+      await expect(p.generate(request)).resolves.toMatchObject({ text: content });
+    }
+    expect(used).toBe(2);
+    completion = async () => json(answer({ choices: [{ message: { content: '  ' } }] }));
+    await nextTurn();
+    await expect(p.generate(request)).rejects.toMatchObject({ code: 'invalid-revision' });
   });
 
   it('stops and discards a charged response', async () => {
@@ -205,7 +222,7 @@ describe('bounded attempts, timing and stopping', () => {
     await p.initialize();
     expect(used).toBe(0);
     completion = async () => json(answer({ choices: [{ message: { content: 'bad revision' } }] }));
-    await expect(p.generate(request)).rejects.toMatchObject({ code: 'invalid-revision' });
+    await expect(p.generate(request)).resolves.toMatchObject({ text: 'bad revision' });
     expect(used).toBe(1);
     completion = async () => json(answer());
     await nextTurn();

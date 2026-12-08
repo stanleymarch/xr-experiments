@@ -164,6 +164,18 @@ describe('strict cognitive parsing', () => {
   });
 });
 
+describe('applying a revision', () => {
+  it('accepts a keep-everything answer with empty memory and note and changes nothing', () => {
+    // Seen live: a model asked for the strict schema fills every key, with empty strings.
+    const { host, state, events } = rig();
+    const before = structuredClone(state.agents[A].profile);
+    const result = host.applyRevision(A, { preferences: {}, rules: [], composition: null, invite: false, memory: '', note: '', waitSec: 60 }, {});
+    expect(result.status).toBe('accepted');
+    expect(state.agents[A].profile).toEqual(before);
+    expect(events.some((event) => event.action === 'UPDATE_MEMORY'), 'no memory event for an empty note').toBe(false);
+  });
+});
+
 describe('seeded procedural cognition', () => {
   it('is byte-identical for the same seed and cycles light, spatial, body, WAIT', () => {
     const { state, runtime } = rig(), observation = buildObservation(state, A, { physical: disabled });

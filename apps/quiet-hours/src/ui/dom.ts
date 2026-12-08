@@ -4,6 +4,7 @@ import { translate, noticeText } from './i18n/index.js';
 import type { TranslationKey } from './i18n/index.js';
 import { formatBytes, formatLab, selectUiView, writeText } from './view-model.js';
 import type { UiBinding } from './binding.js';
+import { FREE_ROUTER_ID } from '../inference/remote/catalog.js';
 import './styles.css';
 
 
@@ -167,6 +168,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   action(remoteButtons, 'disconnect', () => { key.value = ''; bridge.disconnectRemote(); });
   action(remoteButtons, 'refreshCatalog', () => void run(() => bridge.refreshRemoteCatalog()));
   const remoteModel = selectField(remoteBlock, 'freeModel');
+  labelled('p', remoteBlock, 'freeRouterHint', 'qh-muted');
   listen(remoteModel, 'change', () => bridge.selectRemoteModel(remoteModel.value));
   const cap = field(remoteBlock, 'cap', 'number');
   cap.min = '30'; cap.max = '50'; cap.step = '1'; cap.value = '30';
@@ -420,10 +422,10 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     writeText(remoteStatus, remote ? `${t(`provider.${remote.status.state}`)} · ${translate(snapshot.language, 'attempts', { used: remote.attemptsUsed, cap: remote.attemptsCap })}${remote.status.detail ? `\n${remote.status.detail}` : ''}${remote.catalogError ? `\n${remote.catalogError}` : ''}` : t('remote-unavailable'));
     writeText(remoteLock, t(remote?.lockHeld === null ? 'lockUnavailable' : remote?.lockHeld ? 'lockHeld' : 'lockMissing'));
     if (doc.activeElement !== cap) cap.value = String(remote?.attemptsCap ?? 30);
-    const remoteKey = JSON.stringify(remote?.catalog ?? []);
+    const remoteKey = JSON.stringify([snapshot.language, remote?.catalog ?? []]);
     if (remoteKey !== remoteSignature) {
       remoteModel.replaceChildren();
-      for (const modelEntry of remote?.catalog ?? []) { const option = element('option', remoteModel); option.value = modelEntry.id; writeText(option, `${modelEntry.name} / ${modelEntry.id}`); }
+      for (const modelEntry of remote?.catalog ?? []) { const option = element('option', remoteModel); option.value = modelEntry.id; writeText(option, modelEntry.id === FREE_ROUTER_ID ? t('freeRouterOption') : `${modelEntry.name} / ${modelEntry.id}`); }
       remoteSignature = remoteKey;
     }
     remoteModel.value = remote?.selectedModelId ?? '';

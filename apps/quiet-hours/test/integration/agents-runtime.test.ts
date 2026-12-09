@@ -312,4 +312,23 @@ describe('embodied realization through the shared executor', () => {
     await test.tick(arrival + 3000);
     expect(test.events.filter((event) => event.actorId === A && event.action === 'INVITE_VISITOR')).toHaveLength(1);
   });
+  it('refuses on record an invitation that cannot start', async () => {
+    const test = setup();
+    // Seen live: the human stands by the door and RESIDENT//02 got there first; the
+    // inviter's way to the handle is blocked (here PATH_BLOCKED, there OCCUPIED).
+    Object.assign(test.state.agents[B], { position: { x: 0.7, y: 0, z: 0.32 }, zoneId: 'entrance_zone', motion: null, reservation: null });
+    test.host.applyRevision(A, { invite: true, waitSec: 60 });
+    await test.tick(0);
+    const refused = test.events.filter((event) => event.actorId === A && event.action === 'MOVE');
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toMatchObject({ status: 'rejected', reasonCode: 'PATH_BLOCKED' });
+    expect(test.runtime.getLab().behaviour).toEqual(expect.arrayContaining([
+      expect.objectContaining({ actorId: A, action: 'MOVE', status: 'rejected', reason: 'PATH_BLOCKED', motive: 'invite:invite:profile' }),
+    ]));
+    // The refusal is a recent outcome of the inviter, visible to its next revision.
+    expect(test.state.agents[A].recentOutcomes.some((outcome) => outcome.action === 'MOVE' && outcome.status === 'rejected' && outcome.reasonCode === 'PATH_BLOCKED')).toBe(true);
+    // One refusal ends this invitation; nothing keeps trying in the background.
+    await test.tick(20_000);
+    expect(test.events.filter((event) => event.actorId === A && event.action === 'MOVE')).toHaveLength(1);
+  });
 });

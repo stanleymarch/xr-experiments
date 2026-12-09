@@ -72,6 +72,9 @@ export class BehaviourController {
     this.report({ seq: result.event.seq, simulationTimeMs: result.event.simulationTimeMs, actorId: this.actorId, intention: plan.key, action: plan.command.action, status: result.status, ...(result.event.reasonCode ? { reason: result.event.reasonCode } : {}), motive });
     if (result.status === 'rejected') {
       if (result.event.reasonCode === 'RATE_LIMITED') { this.blocked.set(plan.key, now + 8000); return; }
+      // Somebody else in transit in the narrow room is a momentary condition,
+      // not the answer to an invitation: wait, then ask again.
+      if (result.event.reasonCode === 'BUSY' && (plan.kind === 'invite' || plan.kind === 'rule')) { this.blocked.set(plan.key, now + 8000); return; }
       if (plan.kind === 'invite' || plan.kind === 'rule') {
         this.blockedInvite = true;
         if (plan.kind === 'rule') this.ruleInvites.shift();
@@ -122,8 +125,10 @@ export class BehaviourController {
   private invite(state: WorldState, actor: AgentState, kind: 'invite' | 'rule', id: string): Plan | null {
     const key = `invite:${id}`;
     if (actor.zoneId !== 'entrance_zone') {
-      const command = this.move(state, 'entrance_zone');
-      return command ? { key, kind, command } : null;
+      // An invitation that cannot even start is still the inviter's own outcome:
+      // the refused move (no room by the door, a blocked way) is logged and
+      // reaches its next observation instead of vanishing without a trace.
+      return { key, kind, command: this.move(state, 'entrance_zone') ?? { action: 'MOVE', target: 'entrance_zone' } };
     }
     const command: ActionCommand = state.controls.door < LIMITS.doorOpenThreshold ? { action: 'SET_DOOR', target: 'door', value: 1 } : { action: 'INVITE_VISITOR' };
     return { key, kind, command };

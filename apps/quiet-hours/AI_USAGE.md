@@ -32,8 +32,8 @@ IWSDK, TypeScript, Three runtime из `@iwsdk/core`, Transformers.js, ONNX Runti
 | PROCEDURAL//BASELINE | Без LLM; seeded процедура создаёт ревизии того же типа. Явная provenance `procedural-baseline` |
 | LOCAL//INTELLIGENCE | Кандидат `onnx-community/LFM2.5-350M-ONNX`, pinned revision `7dd4999565b0342c381ba90a3d8fc467d6df19c4`, q4/WebGPU через Transformers.js worker; LFM Open License v1.0 |
 | Отдельный fallback candidate | `onnx-community/Qwen3-0.6B-ONNX`, revision `79346d370dfae34801d26993fda9ae2372900fd0`, q4f16, disabled thinking; Apache-2.0. Нужны отдельное согласие и поддержка shader-f16 |
-| REMOTE//INTELLIGENCE | OpenRouter с собственным ключом посетителя; проверка бесплатных цен, запрет платного routing fallback, session attempt cap. Actual model определяется реальным ответом сервиса |
-| OBSERVATION//REPLAY | Применение уже записанных событий без новой модельной генерации |
+| REMOTE//INTELLIGENCE | OpenRouter с собственным ключом посетителя. По умолчанию роутер бесплатных моделей `openrouter/free` (модель выбирает сервис по структурированному выводу; список конкретных бесплатных моделей — живой каталог); нулевые цены на каждом запросе, reasoning выключен, fallback только внутри нулевой цены, session attempt cap. Actual model определяется реальным ответом сервиса и виден в LAB. Живые записи 2026-12-08 сделаны так |
+| OBSERVATION//REPLAY | Применение уже записанных событий без новой модельной генерации; записи настоящих сессий с роутером OpenRouter (provenance `recorded-model`) не редактировались |
 | SCRIPTED//DEMO | Авторская последовательность для знакомства с affordances, явно не recorded-model |
 
 Официальная runtime-зависимость Transformers.js закреплена в package.json на 4.3.2, IWSDK — 1.2.0. Веса скачиваются отдельно по явному действию, не поставляются в сборке. Полные размеры и лицензионные ограничения приведены в [README](README.md) и [ASSET_CREDITS](ASSET_CREDITS.md). Закреплённый manifest — не доказательство совместимости GPU, качества ревизий или выполнения benchmark. Сейчас каталог комплектных replays содержит только SCRIPTED//DEMO, а не подлинные записи автономной модели.

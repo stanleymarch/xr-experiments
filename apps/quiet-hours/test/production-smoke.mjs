@@ -1,0 +1,72 @@
+#!/usr/bin/env node
+/**
+ * Opens the published experience and plays its bundled demo for a few seconds.
+ *
+ *   node test/production-smoke.mjs https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/
+ *
+ * Proves the static paths and the asset base of a deployed build: the start
+ * screen mounts under the published prefix, every request answers with a
+ * success status and its own type (never HTML in place of a resource), the
+ * bundled catalogue reaches the picker, the demo opens a session and its
+ * status line reports the demo's provenance while time advances. It is not a
+ * model, device or performance check.
+ */
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium } from '@playwright/test';
+
+const url = process.argv[2];
+if (!url) {
+  console.error('usage: node test/production-smoke.mjs <url>');
+  process.exit(2);
+}
+const results = [];
+const check = (name, pass, detail) => {
+  results.push(pass);
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail !== undefined ? ` — ${JSON.stringify(detail).slice(0, 300)}` : ''}`);
+};
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+  const problems = [];
+  const seen = new Set();
+  page.on('response', (response) => {
+    const requestUrl = response.url();
+    seen.add(requestUrl);
+    const type = (response.headers()['content-type'] ?? '').split(';')[0];
+    const resource = response.request().resourceType();
+    if (response.status() >= 400) problems.push(`${response.status()} ${requestUrl}`);
+    else if (resource !== 'document' && type === 'text/html' && !/\.html$/iu.test(new URL(requestUrl).pathname)) problems.push(`HTML instead of a resource: ${requestUrl}`);
+  });
+  page.on('pageerror', (error) => problems.push(`uncaught: ${error.message}`));
+  page.on('console', (message) => { if (message.type() === 'error') problems.push(`console: ${message.text().slice(0, 200)}`); });
+
+  const response = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  check('the document answers 200', response?.status() === 200, response?.status());
+  await page.locator('#ui-root h1').waitFor({ timeout: 120_000 });
+  check('the start screen mounts', (await page.locator('#ui-root h1').textContent())?.includes('QUIET//HOURS'));
+  const intelligence = page.locator('#ui-root select').filter({ has: page.locator('option[value="replay"]') }).first();
+  await intelligence.selectOption('replay');
+  const recording = page.locator('#ui-root select').filter({ has: page.locator('option[value="scripted-demo"]') }).first();
+  await recording.waitFor({ state: 'attached', timeout: 30_000 });
+  await page.waitForFunction(() => [...document.querySelectorAll('select')].some((select) => [...select.options].some((option) => option.value.startsWith('recorded-'))), null, { timeout: 30_000 });
+  const recordings = await recording.locator('option').evaluateAll((options) => options.map((option) => option.value));
+  check('the bundled catalogue reaches the picker', recordings.length >= 2, recordings);
+  await page.getByRole('button', { name: /^(Start (in desktop|on desktop)|Начать на компьютере)/u }).click({ timeout: 30_000 });
+  await page.locator('#ui-root .qh-status').waitFor({ timeout: 60_000 });
+  await page.waitForFunction(() => /SCRIPTED\/\/DEMO/u.test(document.querySelector('#ui-root .qh-status')?.textContent ?? ''), null, { timeout: 30_000 });
+  const first = await page.locator('#ui-root .qh-status').textContent();
+  await page.waitForTimeout(8_000);
+  const later = await page.locator('#ui-root .qh-status').textContent();
+  check('the demo session runs under its provenance', first !== later && /SCRIPTED\/\/DEMO/u.test(later), later);
+  mkdirSync('artifacts', { recursive: true });
+  await page.screenshot({ path: resolve('artifacts', 'production-smoke.png') });
+  check('every request succeeded with its own type', problems.length === 0, problems.slice(0, 8));
+  console.log(`${seen.size} requests seen; screenshot artifacts/production-smoke.png`);
+} finally {
+  await browser.close();
+}
+const failed = results.filter((pass) => !pass).length;
+console.log(failed === 0 ? `PRODUCTION PASS (${results.length} checks)` : `PRODUCTION FAIL (${failed}/${results.length})`);
+process.exit(failed === 0 ? 0 : 1);

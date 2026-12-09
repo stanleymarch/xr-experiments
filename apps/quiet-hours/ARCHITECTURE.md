@@ -39,7 +39,7 @@ flowchart TD
 | `src/interaction` | Desktop/XR ввод, reach, preview переноса, именованные anchors, точки обзора и seated envelope |
 | `src/audio` | Авторский WebAudio-синтез, spatial panners, фильтрация по комнате, master mute/limiter |
 | `src/agents` | Наблюдение и prompt; `behaviour/` реализует профиль, `cognition/` разбирает ревизии/правила и baseline; один scheduler |
-| `src/inference` | WebGPU worker, отдельный кеш весов и manifests; OpenRouter catalog, ценовые guards, бюджет, отмена |
+| `src/inference` | WebGPU worker, отдельный кеш весов и manifests; OpenRouter: живой каталог бесплатных маршрутов, роутер `openrouter/free` по умолчанию, нулевые цены на каждом запросе, reasoning выключен, бюджет попыток, отмена |
 | `src/sensors` | Opt-in microphone/movement, агрегаты, явный synthetic demo input |
 | `src/storage` | Dexie/IndexedDB, whitelist сериализации, memory-only режим, импорт/экспорт |
 | `src/replay` | Каталог и загрузка записей, источник событий, явно авторская SCRIPTED//DEMO |

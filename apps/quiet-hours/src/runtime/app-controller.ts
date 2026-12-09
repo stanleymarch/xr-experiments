@@ -32,6 +32,7 @@ import {
   type WorldEvent,
   type WorldState,
 } from '../simulation/types.js';
+import type { RecordingDescriptor } from '../replay/index.js';
 import { interactionNoticeKey } from '../ui/i18n/index.js';
 import type { TranslationKey } from '../ui/i18n/index.js';
 import { SimulationClock } from './clock.js';
@@ -404,6 +405,11 @@ export class AppController implements AppBridge {
       }
     }
     return this.store;
+  }
+
+  /** Bundled recordings of the published catalogue; an unreadable catalogue adds nothing to the picker. */
+  async listRecordings(): Promise<RecordingDescriptor[]> {
+    try { return await this.deps.recordings.list(); } catch { return []; }
   }
 
   async listSessions(): Promise<SessionSummary[]> {

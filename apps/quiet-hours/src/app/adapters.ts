@@ -10,7 +10,8 @@ import type { LocalProviderStatus } from '../inference/local/local-webgpu-provid
 import { FREE_ROUTER_ID, RemoteCatalog } from '../inference/remote/catalog.js';
 import { RemoteProviderError } from '../inference/remote/errors.js';
 import { OpenRouterProvider } from '../inference/remote/openrouter-provider.js';
-import { createReplayProvider, loadRecording } from '../replay/index.js';
+import type { RecordingDescriptor } from '../replay/index.js';
+import { createReplayProvider, listRecordings, loadRecording } from '../replay/index.js';
 import type { ModelCacheView, RemoteView } from '../runtime/contracts.js';
 import type {
   ImportOutcome,
@@ -291,6 +292,10 @@ export class RecordingAdapter implements RecordingSource {
 
   loadBundled(id: string): Promise<SessionEnvelope> {
     return loadRecording(this.baseUrl, id);
+  }
+
+  list(): Promise<RecordingDescriptor[]> {
+    return listRecordings(this.baseUrl);
   }
 
   createReplayProvider(envelope: SessionEnvelope, fromSeq: number): DecisionProvider {

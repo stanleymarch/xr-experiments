@@ -182,6 +182,19 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const recording = selectField(replayBlock, 'recording');
   const demo = labelled('option', recording, 'demo');
   demo.value = 'scripted-demo';
+  /** Bundled recordings of the published catalogue; the authored demo is always offered. */
+  const bundled = new Set<string>([demo.value]);
+  const bundledOptions = new Set<HTMLOptionElement>([demo]);
+  void run(async () => {
+    for (const item of await bridge.listRecordings()) {
+      bundled.add(item.id);
+      if ([...recording.options].some((option) => option.value === item.id)) continue;
+      const option = element('option', recording);
+      option.value = item.id;
+      writeText(option, `${item.label} · ${Math.round(item.durationSec)} s`);
+      bundledOptions.add(option);
+    }
+  });
 
   const deviceSection = section(start, 'device');
   const support = element('p', deviceSection);
@@ -330,7 +343,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     const selected = intelligence.value as Intelligence;
     return {
       mode: (modeInputs.find((radio) => radio.checked)?.value ?? 'A') as ExperienceMode,
-      intelligence: selected === 'replay' && recording.value === 'scripted-demo' ? 'demo' : selected,
+      intelligence: selected === 'replay' && bundled.has(recording.value) ? 'demo' : selected,
       language: snapshot.language, volume: snapshot.volume,
       consents: { remoteSignals: selected === 'remote' && remoteSignals.checked, persistPhysical: !['replay', 'demo'].includes(selected) && persistPhysical.checked },
       ...(selected === 'remote' ? { remoteModelId: snapshot.remote?.selectedModelId ?? undefined, remoteSessionCap: snapshot.remote?.attemptsCap ?? 30 } : {}),
@@ -443,8 +456,11 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       }
       if (!snapshot.sessions.length) writeText(element('li', sessionsList), t('noSessions'));
       const selectedRecording = recording.value;
-      for (const option of [...recording.options]) if (option !== demo) option.remove();
-      for (const item of snapshot.sessions) { const option = element('option', recording); option.value = item.id; writeText(option, `${item.label ?? item.id} · ${t(`provenance.${item.provenance}`)}`); }
+      for (const option of [...recording.options]) if (!bundledOptions.has(option)) option.remove();
+      for (const item of snapshot.sessions) {
+        if ([...recording.options].some((option) => option.value === item.id)) continue;
+        const option = element('option', recording); option.value = item.id; writeText(option, `${item.label ?? item.id} · ${t(`provenance.${item.provenance}`)}`);
+      }
       if ([...recording.options].some((option) => option.value === selectedRecording)) recording.value = selectedRecording;
       sessionListSignature = listKey;
     }

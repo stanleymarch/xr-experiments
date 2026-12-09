@@ -14,6 +14,7 @@ import type {
   WorldEvent,
   WorldState,
 } from '../simulation/types.js';
+import type { RecordingDescriptor } from '../replay/index.js';
 import type { ModelCacheView, RemoteView, StoredSession } from './contracts.js';
 import type { SessionSummary as StoredSessionSummary } from '../simulation/types.js';
 
@@ -88,6 +89,8 @@ export interface RemoteIntel {
 export interface RecordingSource {
   /** Bundled recording from `public/replays` by id (`scripted-demo` always exists). */
   loadBundled(id: string): Promise<SessionEnvelope>;
+  /** The published catalogue of bundled recordings. */
+  list(): Promise<RecordingDescriptor[]>;
   createReplayProvider(envelope: SessionEnvelope, fromSeq: number): DecisionProvider;
 }
 

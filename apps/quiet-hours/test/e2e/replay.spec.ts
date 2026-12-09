@@ -158,10 +158,15 @@ test.describe('recorded model sessions', () => {
       const { session } = await readSnapshot(page);
       expect(session.replay).toBe(true);
       expect(session.id).toBe(recording.id);
-      await expect(ui.labSection(page, 'decisions').locator('pre'), 'the recorded revisions come up').not.toHaveText(anyLanguage('empty'), { timeout: 45_000 });
+      // Archive playback applies the recorded event stream itself; it does not run
+      // new cognitive turns. What grows is the world revision as events land.
+      await page.waitForTimeout(8_000);
+      const settled = (await readSnapshot(page)).session.revision;
+      await expect.poll(async () => (await readSnapshot(page)).session.revision, 'the recorded events keep being applied as the recording plays', { timeout: 60_000 }).toBeGreaterThan(settled);
       await closeLab(page);
       await expect(ui.transport(page)).toBeVisible();
       await expect(ui.cohabitation(page), 'a recording is not a live session').toBeHidden();
+      await expect(ui.status(page)).toHaveText(/RECORDED\/\/REMOTE|openrouter\/free/u);
     });
   }
 });

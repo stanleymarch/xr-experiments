@@ -90,11 +90,13 @@ describe('authored offline demonstration', () => {
         id: entry.id, provenance: 'recorded-model', provider: entry.provider, modelId: entry.modelId, label: entry.label,
       });
       expect(envelope.events.length).toBe(entry.eventCount);
-      const last = envelope.checkpoints.at(-1)!;
       // The human's tracked pose is a local fact of the session that took it, not an event:
       // a replay keeps the initial pose, so everything else must reproduce the checkpoint.
+      // A session shorter than the checkpoint interval ships none; its whole log must replay.
       const withoutPose = (state: WorldState): WorldState => ({ ...structuredClone(state), human: structuredClone(envelope.initialState.human) });
-      expect(withoutPose(replayEvents(envelope.initialState, envelope.events.filter((event) => event.seq <= last.seq)))).toEqual(withoutPose(last.state));
+      const last = envelope.checkpoints.at(-1);
+      if (last) expect(withoutPose(replayEvents(envelope.initialState, envelope.events.filter((event) => event.seq <= last.seq)))).toEqual(withoutPose(last.state));
+      expect(replayEvents(envelope.initialState, envelope.events).nextSeq, 'the whole log replays').toBe(envelope.events.at(-1)!.seq + 1);
       expect(envelope.events.filter((event) => event.provenance?.provider === entry.provider).length, 'the cognitive decisions came from that provider').toBeGreaterThan(0);
     }
   });

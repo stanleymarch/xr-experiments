@@ -30,6 +30,7 @@ import type {
   WorldEvent,
   WorldState,
 } from '../simulation/types.js';
+import type { RecordingDescriptor } from '../replay/index.js';
 
 export type Screen = 'start' | 'session';
 export type Intelligence = 'procedural' | 'local' | 'remote' | 'replay' | 'demo';
@@ -292,6 +293,8 @@ export interface AppBridge {
   detectDevice(): Promise<DeviceSupport>;
   start(options: StartOptions): Promise<StartResult>;
   listSessions(): Promise<SessionSummary[]>;
+  /** Bundled recordings of the published catalogue; unreadable, it lists nothing. */
+  listRecordings(): Promise<RecordingDescriptor[]>;
   deleteSession(id: string): Promise<void>;
   resetRoom(): Promise<void>;
 

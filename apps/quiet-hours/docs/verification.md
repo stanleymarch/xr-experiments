@@ -16,6 +16,7 @@
 | `QUIET_HOURS_LIVE_KEY=… npx playwright test test/e2e/live-remote.spec.ts` | **PASS** — живая сессия на роутере `openrouter/free` в production-сборке (§5) |
 | `QUIET_HOURS_LIVE_KEY=… node test/xr/live.mjs` | **LIVE XR PASS (14/14)** — сессия на роутере внутри XR, вмешательство человека лучом, ревизия в ответ (§5) |
 | `QUIET_HOURS_LIVE_KEY=… node test/bench/remote-probe.mjs --models openrouter/free --cases all --fallbacks true --reasoning-effort none` | **12/12 применимых ревизий** (11 с первой попытки) |
+| `node test/production-smoke.mjs https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/` | **PRODUCTION PASS (5/5)** на опубликованном сайте (2026-12-09, после merge PR #9 и #10) |
 | `npm run bench:model -- --model lfm --cases 12 --max-new-tokens 192` | **NOT VERIFIED** — на хосте нет WebGPU-адаптера (см. §7) |
 
 Приёмка e2e выполнялась на одном свежем `npm run build`; порт задавался через `QUIET_HOURS_E2E_PORT=4187`, чтобы не конфликтовать с параллельными прогонами. Два пропущенных теста — Enter-VR в мобильном проекте (по дизайну там проверяется только стартовый экран).
@@ -171,7 +172,11 @@
 5. **Сопоставление режимов A/B/C** — записи живой модели теперь есть (`recorded-free-router-01…04`, режим C); систематического сравнения A/B/C на одном снимке с настоящей моделью не проводилось.
 6. **Субъективное качество и комфорт звука, аппаратная частота кадров.**
 
-## 8. Инструкция для проверки на физическом Quest 3
+## 8. Опубликованный адрес (2026-12-09)
+
+PR #9 (ветка `feat/quiet-hours`) и PR #10 (печать позиции воспроизведения) слиты в `main`; workflow «Deploy to GitHub Pages» завершился успехом (build 1m58s / deploy 18s, повторно build 2m01s / deploy 16s). `test/production-smoke.mjs` на опубликованном URL настоящим браузером: документ 200; стартовый экран монтируется; каталог из пяти записей доходит до списка «Запись»; демо-сессия идёт под provenance SCRIPTED//DEMO; 34 запроса, все успешны и со своим типом (ни HTML вместо ресурса, ни 4xx/5xx, ни ошибок консоли). Это проверка статических путей и базы ассетов опубликованной сборки, не устройств и не модели.
+
+## 9. Инструкция для проверки на физическом Quest 3
 
 1. Подключить гарнитуру по USB, включить отладку: `metavr device list` — выбрать реальный serial.
 2. Открыть HTTPS-адрес Pages (после публикации) или доверенный dev URL на гарнитуре (`adb -s <serial> reverse tcp:8095 tcp:8095`, затем URL из `npx @iwsdk/cli dev status` → `runtimeUrls.local`).

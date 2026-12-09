@@ -12,7 +12,7 @@
 
 В комплектном каталоге `public/replays/index.json`: **SCRIPTED//DEMO** (авторская демонстрация) и четыре записи настоящих сессий с удалённой моделью через бесплатный роутер OpenRouter (provenance `recorded-model`, 2026-12-08): композиции для себя и друг для друга, реакция на вмешательство человека, честно записанный отказ. Записи не редактировались: решения, сырые ответы модели и отказы — как они произошли.
 
-Адрес публикации: <https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/> — туда существующий GitHub Pages-пайплайн выкладывает опыт из `main` (`scripts/build-all.js`, без изменений в root). Приложение app-local принято, поэтому `listed: false` из `exp.json` снято; отсутствие физической Quest-проверки этим не замалчивается (см. выше).
+Адрес публикации: <https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/> — туда существующий GitHub Pages-пайплайн выкладывает опыт из `main` (`scripts/build-all.js`, без изменений в root); проверка опубликованной сборки — `node test/production-smoke.mjs <адрес>` (5/5, 2026-12-09). Приложение app-local принято, поэтому `listed: false` из `exp.json` снято; отсутствие физической Quest-проверки этим не замалчивается (см. выше).
 
 ## Запуск
 
@@ -52,6 +52,7 @@ npm run build
 | `QUIET_HOURS_LIVE_KEY=… node test/xr/live.mjs` | То же внутри XR в управляемом браузере: вмешательство человека лучом и ревизия в ответ |
 | `QUIET_HOURS_LIVE_KEY=… node test/bench/remote-probe.mjs --models openrouter/free --cases all --fallbacks true --reasoning-effort none` | Проба бесплатных маршрутов по 12 кейсам через production-провайдер |
 | `node tools/replays/publish-recording.mjs <export.json> --id <id> --title "<title>"` | Публикация экспорта живой сессии как записи OBSERVATION//REPLAY |
+| `node test/production-smoke.mjs <адрес>` | Открыть опубликованную сборку настоящим браузером и проиграть демо: статические пути и база ассетов |
 
 Это перечень scripts из `package.json`, **не отчёт об успешном выполнении**. IWER не заменяет физическую гарнитуру. Протокол измерений описан в [RESEARCH.md](RESEARCH.md), границы модулей — в [ARCHITECTURE.md](ARCHITECTURE.md).
 

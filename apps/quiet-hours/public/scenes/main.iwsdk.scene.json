@@ -1,0 +1,49 @@
+{
+  "version": "iwsdk.scene.v1",
+  "units": "meters",
+  "components": {
+    "com.iwsdk.components.DomeTexture": {
+      "src": "./assets/hdri/kloppenheim_01_puresky_1k.hdr",
+      "blurriness": 0,
+      "intensity": 1,
+      "rotation": [0, 1.5707963267948966, 0],
+      "_needsUpdate": true
+    },
+    "com.iwsdk.components.IBLTexture": {
+      "src": "./assets/hdri/kloppenheim_01_puresky_1k.hdr",
+      "intensity": 0.06,
+      "rotation": [0, 1.5707963267948966, 0],
+      "_needsUpdate": true
+    }
+  },
+  "environment": { "toneMapping": "aces", "exposure": 1.25, "shadows": true, "shadowMapType": "pcf" },
+  "resources": {},
+  "authoring": {
+    "views": [
+      { "id": "entrance", "role": "hero", "projection": "perspective", "position": [0, 1.6, 0], "target": [0.2, 1.25, -2.95], "fov": 70 },
+      { "id": "window", "role": "diagnostic", "projection": "perspective", "position": [0.2, 1.6, -2.88], "target": [0.05, 1.25, 0], "fov": 70 },
+      { "id": "upper", "role": "diagnostic", "projection": "perspective", "position": [0.73, 2.05, -0.87], "target": [-0.75, 1.65, -1.3], "fov": 70 },
+      { "id": "lower", "role": "diagnostic", "projection": "perspective", "position": [0.77, 0.82, -1.22], "target": [-0.7, 0.85, -1.5], "fov": 70 }
+    ]
+  },
+  "nodes": [
+    { "id": "room-root", "name": "Room", "content": { "type": "group" } },
+    {
+      "id": "room-floor", "name": "Room navigation floor", "framingRole": "support",
+      "content": { "type": "asset", "asset": "room-floor", "receiveShadow": true },
+      "components": { "LocomotionEnvironment": {} }
+    },
+    {
+      "id": "safety-panel", "name": "Safety panel",
+      "content": { "type": "asset", "asset": "safety-panel" },
+      "transform": { "position": [-0.92, 2.18, -0.67], "rotationDeg": [0, 90, 0], "scale": 0.9 },
+      "components": { "RayInteractable": {}, "PokeInteractable": {} }
+    },
+    {
+      "id": "lab-panel", "name": "LAB panel",
+      "content": { "type": "asset", "asset": "lab-panel" },
+      "transform": { "position": [-0.92, 2.14, -1.42], "rotationDeg": [0, 90, 0], "scale": 0.9 },
+      "components": { "RayInteractable": {}, "PokeInteractable": {} }
+    }
+  ]
+}

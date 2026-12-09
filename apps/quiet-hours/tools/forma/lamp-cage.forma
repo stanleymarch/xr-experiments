@@ -1,0 +1,5 @@
+units("m")
+ring_top = pipe(0.14,0.136,0.006) | move(0,0,-0.025) | mat("cage_steel",color=(0.21,0.22,0.21),metallic=0.7,roughness=0.5)
+ring_bottom = pipe(0.13,0.126,0.006) | move(0,0,-0.16) | mat("cage_steel",color=(0.21,0.22,0.21),metallic=0.7,roughness=0.5)
+struts = tube([(0.14,0,-0.025),(0.14,0,-0.08),(0.13,0,-0.16)],r=0.0025) | radial(8,r=0,axis=z) | mat("cage_steel",color=(0.21,0.22,0.21),metallic=0.7,roughness=0.5)
+mount = cyl(0.055,0.018,segs=24,z0=-0.018) | mat("mount",color=(0.7,0.69,0.65),roughness=0.8)

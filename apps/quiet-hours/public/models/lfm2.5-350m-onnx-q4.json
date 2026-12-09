@@ -1,0 +1,54 @@
+{
+  "format": "quiet-hours/model-manifest",
+  "version": 1,
+  "key": "lfm",
+  "label": "LFM2.5-350M, ONNX q4 for WebGPU",
+  "modelId": "onnx-community/LFM2.5-350M-ONNX",
+  "revision": "7dd4999565b0342c381ba90a3d8fc467d6df19c4",
+  "task": "text-generation",
+  "dtype": "q4",
+  "requiresShaderF16": false,
+  "chatTemplateKwargs": {},
+  "license": {
+    "name": "LFM Open License v1.0",
+    "file": "licenses/LFM-Open-License-v1.0.txt",
+    "source": "https://huggingface.co/LiquidAI/LFM2.5-350M/raw/main/LICENSE",
+    "sha256": "4d28ca14dedc0b3d0fcc2b3339f0e79931faa33874f3d24f522183a8fc70068c",
+    "licensor": "Liquid AI, Inc.",
+    "attribution": "LFM2.5-350M by Liquid AI, Inc., through the ONNX export onnx-community/LFM2.5-350M-ONNX. This project ships no weights: the browser downloads them from huggingface.co only after an explicit choice.",
+    "notice": "Not public domain, and commercial use is not unconditional: Section 5 licenses Commercial Use only below an annual revenue threshold of USD 10,000,000, except for qualified non-profit organizations. Redistribution must pass on this license."
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 1443,
+      "sha256": "544d8d604bacf4cb89383c49c9a54621afa26a6741f3f55fd8b840ca1d640419"
+    },
+    {
+      "path": "generation_config.json",
+      "size": 136,
+      "sha256": "94bfac0e1c207691baf4e172389a8efb114f8b60eb3a5c07a2f418aefa8f8bb6"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 3825,
+      "sha256": "e70cd070c2696bf1b0f1ad303c34502753670cca6f844637821cb1c37e6bea8d"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 3297793,
+      "sha256": "29d43b4be8e8a896fefd7cd836ca6d6b4eedd249f823866ce0453b368e646f49"
+    },
+    {
+      "path": "onnx/model_q4.onnx",
+      "size": 183442,
+      "sha256": "d1a705712e93aafaba1346b32245fa59e7857a46e2272003c0e8c524977e0de8"
+    },
+    {
+      "path": "onnx/model_q4.onnx_data",
+      "size": 293629952,
+      "sha256": "71ec6ad38a4c463dcb3dba671d06a1d9861be3a23e51290d818b95c0b7d2a5db"
+    }
+  ],
+  "totalBytes": 297116591
+}

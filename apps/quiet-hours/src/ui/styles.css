@@ -1,0 +1,59 @@
+#ui-root { --qh-bg: #171b1e; --qh-text: #f0eee6; --qh-muted: #b6c1c5; --qh-line: #56636b; --qh-accent: #abd4ca; position: fixed; inset: 0; pointer-events: none; color: var(--qh-text); font-family: Geologica, sans-serif; font-size: 15px; line-height: 1.55; z-index: 20; }
+#ui-root *, #ui-root *::before, #ui-root *::after { box-sizing: border-box; }
+#ui-root [hidden] { display: none !important; }
+#ui-root .qh-interactive { pointer-events: auto; }
+#ui-root button, #ui-root input, #ui-root select, #ui-root a, #ui-root summary { pointer-events: auto; font: inherit; }
+#ui-root button, #ui-root select, #ui-root input:not([type=checkbox]):not([type=radio]):not([type=range]) { min-height: 44px; max-width: 100%; color: var(--qh-text); background: #232b30; border: 1px solid #718088; border-radius: 2px; padding: 8px 12px; }
+#ui-root button { cursor: pointer; }
+#ui-root button:hover { background: #34434a; }
+#ui-root button:disabled { opacity: .55; cursor: not-allowed; }
+#ui-root :focus-visible { outline: 3px solid #b9e8dc; outline-offset: 3px; }
+#ui-root a { color: #b9dfec; text-decoration: underline; text-underline-offset: .2em; overflow-wrap: anywhere; }
+#ui-root input { accent-color: var(--qh-accent); }
+#ui-root input[type=checkbox], #ui-root input[type=radio] { width: 20px; height: 20px; flex-shrink: 0; }
+#ui-root input[type=range] { width: min(230px, 100%); min-height: 44px; }
+#ui-root label { display: flex; gap: 12px; align-items: center; min-height: 44px; }
+#ui-root label.qh-field { align-items: stretch; flex-direction: column; gap: 4px; }
+#ui-root h1 { font-size: clamp(32px, 5vw, 64px); letter-spacing: -.055em; line-height: 1.05; font-weight: 500; margin: 0 0 14px; }
+#ui-root h2 { font-size: 19px; font-weight: 500; margin: 0 0 16px; }
+#ui-root h3 { font-size: 16px; font-weight: 500; margin: 18px 0 10px; }
+#ui-root p { margin: 0 0 14px; }
+#ui-root .qh-muted { color: var(--qh-muted); }
+#ui-root .qh-start { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--qh-bg); padding: 28px max(24px, calc((100vw - 1060px) / 2)) 64px; }
+#ui-root .qh-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 32px; }
+#ui-root .qh-story { max-width: 72ch; font-size: 17px; }
+#ui-root .qh-section { border-top: 1px solid var(--qh-line); padding-top: 24px; margin-top: 26px; min-width: 0; }
+#ui-root fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+#ui-root legend { font-size: 19px; margin-bottom: 16px; }
+#ui-root .qh-choice { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; }
+#ui-root .qh-choice span { display: block; }
+#ui-root .qh-choice small { display: block; color: var(--qh-muted); font-size: 14px; }
+#ui-root .qh-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; }
+#ui-root .qh-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+#ui-root .qh-stack { display: flex; flex-direction: column; gap: 12px; }
+#ui-root .qh-primary { background: #b2d8cf; color: #142423; border-color: #b2d8cf; font-weight: 500; }
+#ui-root .qh-primary:hover { background: #cbe8e0; }
+#ui-root .qh-warning { border-left: 3px solid #d5c7a6; padding-left: 16px; }
+#ui-root .qh-session { position: absolute; inset: 0; pointer-events: none; padding: 16px; display: flex; align-items: flex-start; flex-direction: column; gap: 12px; }
+#ui-root .qh-hud { pointer-events: auto; background: #171b1ef5; padding: 10px 14px; max-width: 100%; }
+#ui-root .qh-status { font-size: 12px; margin-bottom: 8px; overflow-wrap: anywhere; }
+#ui-root .qh-hud details > summary { cursor: pointer; min-height: 44px; padding: 8px 0; }
+#ui-root .qh-viewpoints { max-width: 620px; }
+#ui-root .qh-notices { position: absolute; right: 16px; bottom: 16px; max-width: min(520px, calc(100% - 32px)); max-height: 35vh; overflow-y: auto; pointer-events: auto; }
+#ui-root .qh-notice { background: #252e34; border: 1px solid #82949e; padding: 12px; margin-top: 8px; display: flex; align-items: flex-start; gap: 14px; overflow-wrap: anywhere; }
+#ui-root .qh-notice[data-level=error] { border-color: #e7aaa1; }
+#ui-root .qh-notice p { margin: 0; flex: 1; }
+#ui-root .qh-lab { position: absolute; right: 16px; top: 16px; bottom: 16px; width: min(720px, calc(100% - 32px)); background: #171b1e; border: 1px solid #81919b; padding: 22px; overflow-y: auto; overscroll-behavior: contain; pointer-events: auto; z-index: 3; }
+#ui-root .qh-lab header { position: sticky; top: -22px; background: #171b1e; padding: 12px 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; }
+#ui-root .qh-lab details { border-top: 1px solid var(--qh-line); padding: 12px 0; }
+#ui-root .qh-lab summary { cursor: pointer; min-height: 44px; }
+#ui-root pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 2; margin: 8px 0; }
+#ui-root .qh-veil { position: absolute; inset: 0; background: #1b2025; display: grid; place-content: center; padding: 24px; pointer-events: auto; z-index: 1; }
+#ui-root .qh-veil > div { max-width: 56ch; }
+#ui-root .qh-session.qh-veiled .qh-safety { z-index: 2; position: relative; }
+#ui-root .qh-file-list { max-height: 180px; overflow-y: auto; }
+#ui-root .qh-sessions { list-style: none; margin: 0; padding: 0; }
+#ui-root .qh-sessions li { border-top: 1px solid #3c484f; padding: 14px 0; overflow-wrap: anywhere; }
+#ui-root .qh-sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+@media (max-width: 700px) { #ui-root .qh-start { padding: 22px 18px 80px; } #ui-root .qh-header { flex-direction: column-reverse; gap: 20px; } #ui-root .qh-columns { grid-template-columns: minmax(0, 1fr); gap: 0; } #ui-root .qh-lab { inset: 8px; width: auto; padding: 16px; } #ui-root .qh-session { padding: 8px; } #ui-root .qh-hud { padding: 8px; } #ui-root .qh-status { font-size: 11px; } }
+@media (prefers-reduced-motion: reduce) { #ui-root *, #ui-root *::before, #ui-root *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

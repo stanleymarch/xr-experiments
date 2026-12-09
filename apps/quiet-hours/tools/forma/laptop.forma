@@ -1,0 +1,4 @@
+units("m")
+base = box(0.32, 0.22, 0.014, z0=0) | bevel(vertical, 0.008, segs=3) | mat("black_abs", color=(0.065,0.07,0.075), roughness=0.48)
+lid = box(0.32, 0.22, 0.008, z0=0.018) | bevel(vertical, 0.007, segs=3) | mat("black_abs", color=(0.055,0.06,0.065), roughness=0.5)
+hinge = cyl(0.006,0.29,axis=x,at=(0,0.103,0.016)) | mat("hinge",color=(0.13,0.14,0.15),metallic=0.6,roughness=0.4)

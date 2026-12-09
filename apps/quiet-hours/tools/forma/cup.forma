@@ -1,0 +1,4 @@
+units("m")
+_body = cyl(0.036,0.085,segs=32,z0=0) | shell(0.004,open_top=true)
+_handle = arc_tube(center=(0.034,0,0.044),rx=0.022,rz=0.029,start=-95,end=95,r=0.0045)
+cup = _body | add(_handle) | mat("cream_ceramic",color=(0.79,0.77,0.70),roughness=0.32)

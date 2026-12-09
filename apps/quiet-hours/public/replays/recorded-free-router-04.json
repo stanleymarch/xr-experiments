@@ -1,0 +1,3216 @@
+{
+  "format": "quiet-hours/session",
+  "version": 1,
+  "session": {
+    "id": "recorded-free-router-04",
+    "createdAt": "2026-12-08T20:20:29.903Z",
+    "updatedAt": "2026-12-08T20:21:53.984Z",
+    "mode": "C",
+    "provenance": "recorded-model",
+    "modelId": "openrouter/free",
+    "seed": 537303306,
+    "layoutVersion": 1,
+    "remoteAttemptsUsed": 5,
+    "remoteSessionCap": 30,
+    "consents": {
+      "remoteSignals": false,
+      "persistPhysical": false
+    },
+    "language": "ru",
+    "paused": false,
+    "provider": "remote",
+    "label": "RECORDED//REMOTE"
+  },
+  "initialState": {
+    "layoutVersion": 1,
+    "revision": 0,
+    "simulationTimeMs": 0,
+    "nextSeq": 0,
+    "phase": "alone",
+    "controls": {
+      "ceiling_light": 1,
+      "curtain": 1,
+      "window": 0,
+      "door": 0,
+      "laptop_lid": 1,
+      "laptop_screen": 0
+    },
+    "lastLightChangeMs": -2000,
+    "agents": {},
+    "props": {},
+    "human": {
+      "actorId": "RESIDENT//00",
+      "position": {
+        "x": 0.95,
+        "y": 0,
+        "z": 0.18
+      },
+      "zoneId": "entrance_zone",
+      "stance": "floor",
+      "eyesY": 1.6,
+      "yaw": 0
+    },
+    "counters": {
+      "prop": 0,
+      "visitor": 0,
+      "composition": 0,
+      "rule": 0
+    },
+    "acceptedOperations": 0,
+    "controlHistory": []
+  },
+  "events": [
+    {
+      "seq": 0,
+      "simulationTimeMs": 0,
+      "actorId": "RESIDENT//00",
+      "layer": "system",
+      "action": "BEGIN_COHABITATION",
+      "status": "accepted",
+      "changes": [
+        {
+          "kind": "phase",
+          "before": "alone",
+          "after": "cohabitation"
+        },
+        {
+          "kind": "actorSpawn",
+          "actor": {
+            "actorId": "RESIDENT//01",
+            "kind": "resident",
+            "present": true,
+            "zoneId": "lower_bed",
+            "position": {
+              "x": 1.78,
+              "y": 0.45,
+              "z": 1.27
+            },
+            "body": {
+              "scale": 1,
+              "form": "compact",
+              "extents": {
+                "x": 0.36,
+                "y": 0.52,
+                "z": 0.5
+              }
+            },
+            "motion": null,
+            "reservation": null,
+            "emitter": 0,
+            "sound": null,
+            "profile": {
+              "preferences": {
+                "illumination": 0.5,
+                "acousticActivity": 0.5,
+                "density": 0.5,
+                "space": 0.5,
+                "stability": 0.5,
+                "contact": 0.5,
+                "novelty": 0.5,
+                "form": 0.5
+              },
+              "rules": [],
+              "composition": null,
+              "memory": [],
+              "inviteIntent": false
+            },
+            "perception": "spatial-fine",
+            "visualSeed": 3173272260,
+            "recentOutcomes": [],
+            "nextDueMs": 1500,
+            "intention": null,
+            "leaveRequestedBy": null,
+            "exiting": false
+          }
+        },
+        {
+          "kind": "actorSpawn",
+          "actor": {
+            "actorId": "RESIDENT//02",
+            "kind": "resident",
+            "present": true,
+            "zoneId": "far_bed",
+            "position": {
+              "x": 1.85,
+              "y": 0.45,
+              "z": 2.86
+            },
+            "body": {
+              "scale": 1,
+              "form": "compact",
+              "extents": {
+                "x": 0.42,
+                "y": 0.55,
+                "z": 0.42
+              }
+            },
+            "motion": null,
+            "reservation": null,
+            "emitter": 0,
+            "sound": null,
+            "profile": {
+              "preferences": {
+                "illumination": 0.5,
+                "acousticActivity": 0.5,
+                "density": 0.5,
+                "space": 0.5,
+                "stability": 0.5,
+                "contact": 0.5,
+                "novelty": 0.5,
+                "form": 0.5
+              },
+              "rules": [],
+              "composition": null,
+              "memory": [],
+              "inviteIntent": false
+            },
+            "perception": "spectral-fine",
+            "visualSeed": 3223605117,
+            "recentOutcomes": [],
+            "nextDueMs": 4500,
+            "intention": null,
+            "leaveRequestedBy": null,
+            "exiting": false
+          }
+        },
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//00",
+          "outcome": {
+            "seq": 0,
+            "simulationTimeMs": 0,
+            "action": "BEGIN_COHABITATION",
+            "status": "accepted",
+            "layer": "system"
+          }
+        }
+      ]
+    },
+    {
+      "seq": 1,
+      "simulationTimeMs": 2750.5,
+      "actorId": "RESIDENT//01",
+      "layer": "cognitive",
+      "action": "WAIT",
+      "status": "accepted",
+      "changes": [
+        {
+          "kind": "nextDue",
+          "actorId": "RESIDENT//01",
+          "before": 1500,
+          "after": 62750.5
+        },
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//01",
+          "outcome": {
+            "seq": 1,
+            "simulationTimeMs": 2750.5,
+            "action": "WAIT",
+            "status": "accepted",
+            "layer": "cognitive"
+          }
+        }
+      ],
+      "baseRevision": 1,
+      "decisionId": "cognition-1",
+      "provenance": {
+        "provider": "remote",
+        "modelId": "nvidia/nemotron-3.5-super-vl:free",
+        "inferenceMs": 1510.8000001907349,
+        "repairUsed": false
+      },
+      "raw": "{\"waitSec\": 60}",
+      "observation": {
+        "actorId": "RESIDENT//01",
+        "revision": 1,
+        "simTimeSec": 1.9354000000953675,
+        "mode": "C",
+        "self": {
+          "zone": "lower_bed",
+          "scale": 1,
+          "form": "compact",
+          "emitter": 0,
+          "sound": null,
+          "moving": false,
+          "reservedZone": null
+        },
+        "profile": {
+          "preferences": {
+            "illumination": 0.5,
+            "acousticActivity": 0.5,
+            "density": 0.5,
+            "space": 0.5,
+            "stability": 0.5,
+            "contact": 0.5,
+            "novelty": 0.5,
+            "form": 0.5
+          },
+          "rules": [],
+          "composition": null,
+          "memory": []
+        },
+        "world": {
+          "ceilingLight": 1,
+          "curtain": 1,
+          "window": 0,
+          "door": 0,
+          "laptop": {
+            "lid": 1,
+            "screen": 0
+          },
+          "localEmitters": 0,
+          "looseProps": 0
+        },
+        "others": [
+          {
+            "actorId": "RESIDENT//02",
+            "kind": "resident",
+            "zone": "far_bed",
+            "distanceM": 1.591540134586621,
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": false,
+            "moving": false
+          },
+          {
+            "actorId": "RESIDENT//00",
+            "kind": "human",
+            "zone": "entrance_zone",
+            "distanceM": 1.2747548776559172,
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": false,
+            "moving": false
+          }
+        ],
+        "visitorsPresent": 0,
+        "changes": [],
+        "dedications": [],
+        "leaveRequestedBy": null,
+        "affordances": [
+          {
+            "action": "WAIT",
+            "status": "available"
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "LEAVE",
+            "status": "available"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.6"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.8"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "unavailable",
+            "values": [
+              "1"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.2"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.4"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "unavailable",
+            "values": [
+              "compact"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "extended"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "porous"
+            ]
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "own_emitter"
+            ]
+          },
+          {
+            "action": "PLAY_SOUND",
+            "status": "available",
+            "targets": [
+              "RESIDENT//01"
+            ],
+            "values": [
+              "pulse",
+              "hum",
+              "rustle"
+            ]
+          },
+          {
+            "action": "STOP_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//01"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "MODULATE_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//01"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "INVITE_VISITOR",
+            "status": "unavailable",
+            "reason": "DOOR_CLOSED"
+          },
+          {
+            "action": "INVITE_INTENT",
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_PREFERENCE",
+            "targets": [
+              "illumination",
+              "acousticActivity",
+              "density",
+              "space",
+              "stability",
+              "contact",
+              "novelty",
+              "form"
+            ],
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "available"
+          },
+          {
+            "action": "SET_RULES",
+            "status": "available"
+          },
+          {
+            "action": "SET_COMPOSITION",
+            "status": "available"
+          },
+          {
+            "action": "SET_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "ceiling_light"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "laptop_screen"
+            ]
+          },
+          {
+            "action": "SET_CURTAIN",
+            "status": "unavailable",
+            "targets": [
+              "curtain"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_WINDOW",
+            "status": "unavailable",
+            "targets": [
+              "window"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_DOOR",
+            "status": "unavailable",
+            "targets": [
+              "door"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LAPTOP",
+            "status": "available",
+            "targets": [
+              "laptop"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_03"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "window_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "far_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          }
+        ],
+        "recentOutcomes": [],
+        "physical": {
+          "status": "disabled",
+          "reason": "Physical features are excluded from event records."
+        }
+      },
+      "waitSec": 60,
+      "nextDueMs": 62750.5
+    },
+    {
+      "seq": 2,
+      "simulationTimeMs": 9183.800000190735,
+      "actorId": "RESIDENT//02",
+      "layer": "cognitive",
+      "action": "UPDATE_MEMORY",
+      "status": "rejected",
+      "changes": [
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//02",
+          "outcome": {
+            "seq": 2,
+            "simulationTimeMs": 9183.800000190735,
+            "action": "UPDATE_MEMORY",
+            "status": "rejected",
+            "layer": "cognitive",
+            "reasonCode": "INVALID_DECISION"
+          }
+        }
+      ],
+      "value": "",
+      "baseRevision": 2,
+      "decisionId": "rev-2",
+      "provenance": {
+        "provider": "remote",
+        "modelId": "nvidia/nemotron-3.5-super-vl:free",
+        "inferenceMs": 1398.7000002861023,
+        "repairUsed": false
+      },
+      "raw": "{\"preferences\": {}, \"rules\": [], \"composition\": null, \"invite\": false, \"memory\": \"\", \"note\": \"\", \"waitSec\": 60}",
+      "note": "",
+      "observation": {
+        "actorId": "RESIDENT//02",
+        "revision": 2,
+        "simTimeSec": 8.383800000190735,
+        "mode": "C",
+        "self": {
+          "zone": "far_bed",
+          "scale": 1,
+          "form": "compact",
+          "emitter": 0,
+          "sound": null,
+          "moving": false,
+          "reservedZone": null
+        },
+        "profile": {
+          "preferences": {
+            "illumination": 0.5,
+            "acousticActivity": 0.5,
+            "density": 0.5,
+            "space": 0.5,
+            "stability": 0.5,
+            "contact": 0.5,
+            "novelty": 0.5,
+            "form": 0.5
+          },
+          "rules": [],
+          "composition": null,
+          "memory": []
+        },
+        "world": {
+          "ceilingLight": 1,
+          "curtain": 1,
+          "window": 0,
+          "door": 0,
+          "laptop": {
+            "lid": 1,
+            "screen": 0
+          },
+          "localEmitters": 0,
+          "looseProps": 0
+        },
+        "others": [
+          {
+            "actorId": "RESIDENT//01",
+            "kind": "resident",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          },
+          {
+            "actorId": "RESIDENT//00",
+            "kind": "human",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          }
+        ],
+        "visitorsPresent": 0,
+        "changes": [],
+        "dedications": [],
+        "leaveRequestedBy": null,
+        "affordances": [
+          {
+            "action": "WAIT",
+            "status": "available"
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "LEAVE",
+            "status": "available"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.6"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.8"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "unavailable",
+            "values": [
+              "1"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.2"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.4"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "unavailable",
+            "values": [
+              "compact"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "extended"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "porous"
+            ]
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "own_emitter"
+            ]
+          },
+          {
+            "action": "PLAY_SOUND",
+            "status": "available",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "values": [
+              "pulse",
+              "hum",
+              "rustle"
+            ]
+          },
+          {
+            "action": "STOP_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "MODULATE_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "INVITE_VISITOR",
+            "status": "unavailable",
+            "reason": "DOOR_CLOSED"
+          },
+          {
+            "action": "INVITE_INTENT",
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_PREFERENCE",
+            "targets": [
+              "illumination",
+              "acousticActivity",
+              "density",
+              "space",
+              "stability",
+              "contact",
+              "novelty",
+              "form"
+            ],
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "available"
+          },
+          {
+            "action": "SET_RULES",
+            "status": "available"
+          },
+          {
+            "action": "SET_COMPOSITION",
+            "status": "available"
+          },
+          {
+            "action": "SET_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "ceiling_light"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "laptop_screen"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_CURTAIN",
+            "status": "available",
+            "targets": [
+              "curtain"
+            ]
+          },
+          {
+            "action": "SET_WINDOW",
+            "status": "available",
+            "targets": [
+              "window"
+            ]
+          },
+          {
+            "action": "SET_DOOR",
+            "status": "unavailable",
+            "targets": [
+              "door"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LAPTOP",
+            "status": "unavailable",
+            "targets": [
+              "laptop"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "entrance_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "cabinet_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_01"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_02"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          }
+        ],
+        "recentOutcomes": [],
+        "physical": {
+          "status": "disabled",
+          "reason": "Physical features are excluded from event records."
+        }
+      },
+      "reasonCode": "INVALID_DECISION",
+      "reasonDetail": "UPDATE_MEMORY: MALFORMED_VALUE"
+    },
+    {
+      "seq": 3,
+      "simulationTimeMs": 23916.300000190735,
+      "actorId": "RESIDENT//02",
+      "layer": "cognitive",
+      "action": "UPDATE_MEMORY",
+      "status": "rejected",
+      "changes": [
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//02",
+          "outcome": {
+            "seq": 3,
+            "simulationTimeMs": 23916.300000190735,
+            "action": "UPDATE_MEMORY",
+            "status": "rejected",
+            "layer": "cognitive",
+            "reasonCode": "INVALID_DECISION"
+          }
+        }
+      ],
+      "value": "",
+      "baseRevision": 2,
+      "decisionId": "rev-3",
+      "provenance": {
+        "provider": "remote",
+        "modelId": "nvidia/nemotron-3.5-super-vl:free",
+        "inferenceMs": 16126.900000095367,
+        "repairUsed": true
+      },
+      "raw": "{\"preferences\": {}, \"rules\": [], \"composition\": null, \"invite\": false, \"memory\": \"\", \"note\": \"\", \"waitSec\": 60}",
+      "note": "",
+      "observation": {
+        "actorId": "RESIDENT//02",
+        "revision": 2,
+        "simTimeSec": 8.383800000190735,
+        "mode": "C",
+        "self": {
+          "zone": "far_bed",
+          "scale": 1,
+          "form": "compact",
+          "emitter": 0,
+          "sound": null,
+          "moving": false,
+          "reservedZone": null
+        },
+        "profile": {
+          "preferences": {
+            "illumination": 0.5,
+            "acousticActivity": 0.5,
+            "density": 0.5,
+            "space": 0.5,
+            "stability": 0.5,
+            "contact": 0.5,
+            "novelty": 0.5,
+            "form": 0.5
+          },
+          "rules": [],
+          "composition": null,
+          "memory": []
+        },
+        "world": {
+          "ceilingLight": 1,
+          "curtain": 1,
+          "window": 0,
+          "door": 0,
+          "laptop": {
+            "lid": 1,
+            "screen": 0
+          },
+          "localEmitters": 0,
+          "looseProps": 0
+        },
+        "others": [
+          {
+            "actorId": "RESIDENT//01",
+            "kind": "resident",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          },
+          {
+            "actorId": "RESIDENT//00",
+            "kind": "human",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          }
+        ],
+        "visitorsPresent": 0,
+        "changes": [],
+        "dedications": [],
+        "leaveRequestedBy": null,
+        "affordances": [
+          {
+            "action": "WAIT",
+            "status": "available"
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "LEAVE",
+            "status": "available"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.6"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.8"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "unavailable",
+            "values": [
+              "1"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.2"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.4"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "unavailable",
+            "values": [
+              "compact"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "extended"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "porous"
+            ]
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "own_emitter"
+            ]
+          },
+          {
+            "action": "PLAY_SOUND",
+            "status": "available",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "values": [
+              "pulse",
+              "hum",
+              "rustle"
+            ]
+          },
+          {
+            "action": "STOP_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "MODULATE_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "INVITE_VISITOR",
+            "status": "unavailable",
+            "reason": "DOOR_CLOSED"
+          },
+          {
+            "action": "INVITE_INTENT",
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_PREFERENCE",
+            "targets": [
+              "illumination",
+              "acousticActivity",
+              "density",
+              "space",
+              "stability",
+              "contact",
+              "novelty",
+              "form"
+            ],
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "available"
+          },
+          {
+            "action": "SET_RULES",
+            "status": "available"
+          },
+          {
+            "action": "SET_COMPOSITION",
+            "status": "available"
+          },
+          {
+            "action": "SET_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "ceiling_light"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "laptop_screen"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_CURTAIN",
+            "status": "available",
+            "targets": [
+              "curtain"
+            ]
+          },
+          {
+            "action": "SET_WINDOW",
+            "status": "available",
+            "targets": [
+              "window"
+            ]
+          },
+          {
+            "action": "SET_DOOR",
+            "status": "unavailable",
+            "targets": [
+              "door"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LAPTOP",
+            "status": "unavailable",
+            "targets": [
+              "laptop"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "entrance_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "cabinet_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_01"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_02"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          }
+        ],
+        "recentOutcomes": [],
+        "physical": {
+          "status": "disabled",
+          "reason": "Physical features are excluded from event records."
+        }
+      },
+      "reasonCode": "INVALID_DECISION",
+      "reasonDetail": "UPDATE_MEMORY: MALFORMED_VALUE"
+    },
+    {
+      "seq": 4,
+      "simulationTimeMs": 23916.300000190735,
+      "actorId": "RESIDENT//02",
+      "layer": "cognitive",
+      "action": "WAIT",
+      "status": "accepted",
+      "changes": [
+        {
+          "kind": "nextDue",
+          "actorId": "RESIDENT//02",
+          "before": 4500,
+          "after": 33916.300000190735
+        },
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//02",
+          "outcome": {
+            "seq": 4,
+            "simulationTimeMs": 23916.300000190735,
+            "action": "WAIT",
+            "status": "accepted",
+            "layer": "cognitive"
+          }
+        }
+      ],
+      "baseRevision": 2,
+      "decisionId": "cognition-5",
+      "provenance": {
+        "provider": "remote",
+        "modelId": "nvidia/nemotron-3.5-super-vl:free",
+        "repairUsed": true
+      },
+      "raw": "{\"preferences\": {}, \"rules\": [], \"composition\": null, \"invite\": false, \"memory\": \"\", \"note\": \"\", \"waitSec\": 60}",
+      "note": "UPDATE_MEMORY: MALFORMED_VALUE",
+      "observation": {
+        "actorId": "RESIDENT//02",
+        "revision": 2,
+        "simTimeSec": 8.383800000190735,
+        "mode": "C",
+        "self": {
+          "zone": "far_bed",
+          "scale": 1,
+          "form": "compact",
+          "emitter": 0,
+          "sound": null,
+          "moving": false,
+          "reservedZone": null
+        },
+        "profile": {
+          "preferences": {
+            "illumination": 0.5,
+            "acousticActivity": 0.5,
+            "density": 0.5,
+            "space": 0.5,
+            "stability": 0.5,
+            "contact": 0.5,
+            "novelty": 0.5,
+            "form": 0.5
+          },
+          "rules": [],
+          "composition": null,
+          "memory": []
+        },
+        "world": {
+          "ceilingLight": 1,
+          "curtain": 1,
+          "window": 0,
+          "door": 0,
+          "laptop": {
+            "lid": 1,
+            "screen": 0
+          },
+          "localEmitters": 0,
+          "looseProps": 0
+        },
+        "others": [
+          {
+            "actorId": "RESIDENT//01",
+            "kind": "resident",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          },
+          {
+            "actorId": "RESIDENT//00",
+            "kind": "human",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          }
+        ],
+        "visitorsPresent": 0,
+        "changes": [],
+        "dedications": [],
+        "leaveRequestedBy": null,
+        "affordances": [
+          {
+            "action": "WAIT",
+            "status": "available"
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "LEAVE",
+            "status": "available"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.6"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.8"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "unavailable",
+            "values": [
+              "1"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.2"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.4"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "unavailable",
+            "values": [
+              "compact"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "extended"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "porous"
+            ]
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "own_emitter"
+            ]
+          },
+          {
+            "action": "PLAY_SOUND",
+            "status": "available",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "values": [
+              "pulse",
+              "hum",
+              "rustle"
+            ]
+          },
+          {
+            "action": "STOP_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "MODULATE_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "INVITE_VISITOR",
+            "status": "unavailable",
+            "reason": "DOOR_CLOSED"
+          },
+          {
+            "action": "INVITE_INTENT",
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_PREFERENCE",
+            "targets": [
+              "illumination",
+              "acousticActivity",
+              "density",
+              "space",
+              "stability",
+              "contact",
+              "novelty",
+              "form"
+            ],
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "available"
+          },
+          {
+            "action": "SET_RULES",
+            "status": "available"
+          },
+          {
+            "action": "SET_COMPOSITION",
+            "status": "available"
+          },
+          {
+            "action": "SET_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "ceiling_light"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "laptop_screen"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_CURTAIN",
+            "status": "available",
+            "targets": [
+              "curtain"
+            ]
+          },
+          {
+            "action": "SET_WINDOW",
+            "status": "available",
+            "targets": [
+              "window"
+            ]
+          },
+          {
+            "action": "SET_DOOR",
+            "status": "unavailable",
+            "targets": [
+              "door"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LAPTOP",
+            "status": "unavailable",
+            "targets": [
+              "laptop"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "entrance_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "cabinet_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_01"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_02"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          }
+        ],
+        "recentOutcomes": [],
+        "physical": {
+          "status": "disabled",
+          "reason": "Physical features are excluded from event records."
+        }
+      },
+      "waitSec": 10,
+      "nextDueMs": 33916.300000190735
+    },
+    {
+      "seq": 5,
+      "simulationTimeMs": 34549.09999990463,
+      "actorId": "RESIDENT//02",
+      "layer": "cognitive",
+      "action": "WAIT",
+      "status": "accepted",
+      "changes": [
+        {
+          "kind": "nextDue",
+          "actorId": "RESIDENT//02",
+          "before": 33916.300000190735,
+          "after": 94549.09999990463
+        },
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//02",
+          "outcome": {
+            "seq": 5,
+            "simulationTimeMs": 34549.09999990463,
+            "action": "WAIT",
+            "status": "accepted",
+            "layer": "cognitive"
+          }
+        }
+      ],
+      "baseRevision": 3,
+      "decisionId": "cognition-6",
+      "provenance": {
+        "provider": "remote",
+        "modelId": "nvidia/nemotron-3.5-super-vl:free",
+        "inferenceMs": 634.7999997138977,
+        "repairUsed": false
+      },
+      "raw": "{\"waitSec\": 60}",
+      "observation": {
+        "actorId": "RESIDENT//02",
+        "revision": 3,
+        "simTimeSec": 34.549099999904634,
+        "mode": "C",
+        "self": {
+          "zone": "far_bed",
+          "scale": 1,
+          "form": "compact",
+          "emitter": 0,
+          "sound": null,
+          "moving": false,
+          "reservedZone": null
+        },
+        "profile": {
+          "preferences": {
+            "illumination": 0.5,
+            "acousticActivity": 0.5,
+            "density": 0.5,
+            "space": 0.5,
+            "stability": 0.5,
+            "contact": 0.5,
+            "novelty": 0.5,
+            "form": 0.5
+          },
+          "rules": [],
+          "composition": null,
+          "memory": []
+        },
+        "world": {
+          "ceilingLight": 1,
+          "curtain": 1,
+          "window": 0,
+          "door": 0,
+          "laptop": {
+            "lid": 1,
+            "screen": 0
+          },
+          "localEmitters": 0,
+          "looseProps": 0
+        },
+        "others": [
+          {
+            "actorId": "RESIDENT//01",
+            "kind": "resident",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          },
+          {
+            "actorId": "RESIDENT//00",
+            "kind": "human",
+            "zone": "far",
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": 0,
+            "moving": false
+          }
+        ],
+        "visitorsPresent": 0,
+        "changes": [],
+        "dedications": [],
+        "leaveRequestedBy": null,
+        "affordances": [
+          {
+            "action": "WAIT",
+            "status": "available"
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "LEAVE",
+            "status": "available"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.6"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.8"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "unavailable",
+            "values": [
+              "1"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.2"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.4"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "unavailable",
+            "values": [
+              "compact"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "extended"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "porous"
+            ]
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "own_emitter"
+            ]
+          },
+          {
+            "action": "PLAY_SOUND",
+            "status": "available",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "values": [
+              "pulse",
+              "hum",
+              "rustle"
+            ]
+          },
+          {
+            "action": "STOP_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "MODULATE_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//02"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "INVITE_VISITOR",
+            "status": "unavailable",
+            "reason": "DOOR_CLOSED"
+          },
+          {
+            "action": "INVITE_INTENT",
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_PREFERENCE",
+            "targets": [
+              "illumination",
+              "acousticActivity",
+              "density",
+              "space",
+              "stability",
+              "contact",
+              "novelty",
+              "form"
+            ],
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "available"
+          },
+          {
+            "action": "SET_RULES",
+            "status": "available"
+          },
+          {
+            "action": "SET_COMPOSITION",
+            "status": "available"
+          },
+          {
+            "action": "SET_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "ceiling_light"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "laptop_screen"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_CURTAIN",
+            "status": "available",
+            "targets": [
+              "curtain"
+            ]
+          },
+          {
+            "action": "SET_WINDOW",
+            "status": "available",
+            "targets": [
+              "window"
+            ]
+          },
+          {
+            "action": "SET_DOOR",
+            "status": "unavailable",
+            "targets": [
+              "door"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LAPTOP",
+            "status": "unavailable",
+            "targets": [
+              "laptop"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "entrance_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "cabinet_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_01"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_02"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          }
+        ],
+        "recentOutcomes": [
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "rejected",
+            "reason": "INVALID_DECISION",
+            "layer": "cognitive",
+            "agoSec": 25.365299999713898
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "rejected",
+            "reason": "INVALID_DECISION",
+            "layer": "cognitive",
+            "agoSec": 10.632799999713898
+          },
+          {
+            "action": "WAIT",
+            "status": "accepted",
+            "layer": "cognitive",
+            "agoSec": 10.632799999713898
+          }
+        ],
+        "physical": {
+          "status": "disabled",
+          "reason": "Physical features are excluded from event records."
+        }
+      },
+      "waitSec": 60,
+      "nextDueMs": 94549.09999990463
+    },
+    {
+      "seq": 6,
+      "simulationTimeMs": 78023.59999990463,
+      "actorId": "RESIDENT//01",
+      "layer": "cognitive",
+      "action": "WAIT",
+      "status": "accepted",
+      "changes": [
+        {
+          "kind": "nextDue",
+          "actorId": "RESIDENT//01",
+          "before": 62750.5,
+          "after": 138023.59999990463
+        },
+        {
+          "kind": "outcome",
+          "actorId": "RESIDENT//01",
+          "outcome": {
+            "seq": 6,
+            "simulationTimeMs": 78023.59999990463,
+            "action": "WAIT",
+            "status": "accepted",
+            "layer": "cognitive"
+          }
+        }
+      ],
+      "baseRevision": 4,
+      "decisionId": "cognition-7",
+      "provenance": {
+        "provider": "remote",
+        "modelId": "nvidia/nemotron-3.5-super-vl:free",
+        "inferenceMs": 15579,
+        "repairUsed": false
+      },
+      "raw": "{\"note\": \"Observed the human's presence near entrance and distance to lower berth recorded.\", \"waitSec\": 60}",
+      "note": "Observed the human's presence near entrance and distance to lower berth recorded.",
+      "observation": {
+        "actorId": "RESIDENT//01",
+        "revision": 4,
+        "simTimeSec": 63.74530000019074,
+        "mode": "C",
+        "self": {
+          "zone": "lower_bed",
+          "scale": 1,
+          "form": "compact",
+          "emitter": 0,
+          "sound": null,
+          "moving": false,
+          "reservedZone": null
+        },
+        "profile": {
+          "preferences": {
+            "illumination": 0.5,
+            "acousticActivity": 0.5,
+            "density": 0.5,
+            "space": 0.5,
+            "stability": 0.5,
+            "contact": 0.5,
+            "novelty": 0.5,
+            "form": 0.5
+          },
+          "rules": [],
+          "composition": null,
+          "memory": []
+        },
+        "world": {
+          "ceilingLight": 1,
+          "curtain": 1,
+          "window": 0,
+          "door": 0,
+          "laptop": {
+            "lid": 1,
+            "screen": 0
+          },
+          "localEmitters": 0,
+          "looseProps": 0
+        },
+        "others": [
+          {
+            "actorId": "RESIDENT//02",
+            "kind": "resident",
+            "zone": "far_bed",
+            "distanceM": 1.591540134586621,
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": false,
+            "moving": false
+          },
+          {
+            "actorId": "RESIDENT//00",
+            "kind": "human",
+            "zone": "entrance_zone",
+            "distanceM": 1.2747548776559172,
+            "bodyScale": 1,
+            "bodyForm": "compact",
+            "sound": null,
+            "soundBand": null,
+            "emitter": false,
+            "moving": false
+          }
+        ],
+        "visitorsPresent": 0,
+        "changes": [],
+        "dedications": [],
+        "leaveRequestedBy": null,
+        "affordances": [
+          {
+            "action": "WAIT",
+            "status": "available"
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "floor_zone_03"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "MOVE",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "window_zone"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ]
+          },
+          {
+            "action": "OCCUPY",
+            "status": "available",
+            "targets": [
+              "far_bed"
+            ]
+          },
+          {
+            "action": "LEAVE",
+            "status": "available"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.6"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "0.8"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "unavailable",
+            "values": [
+              "1"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.2"
+            ]
+          },
+          {
+            "action": "RESIZE_BODY",
+            "status": "available",
+            "values": [
+              "1.4"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "unavailable",
+            "values": [
+              "compact"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "extended"
+            ]
+          },
+          {
+            "action": "RECONFIGURE_BODY",
+            "status": "available",
+            "values": [
+              "porous"
+            ]
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "own_emitter"
+            ]
+          },
+          {
+            "action": "PLAY_SOUND",
+            "status": "available",
+            "targets": [
+              "RESIDENT//01"
+            ],
+            "values": [
+              "pulse",
+              "hum",
+              "rustle"
+            ]
+          },
+          {
+            "action": "STOP_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//01"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "MODULATE_SOUND",
+            "status": "unavailable",
+            "targets": [
+              "RESIDENT//01"
+            ],
+            "reason": "NO_CHANGE"
+          },
+          {
+            "action": "INVITE_VISITOR",
+            "status": "unavailable",
+            "reason": "DOOR_CLOSED"
+          },
+          {
+            "action": "INVITE_INTENT",
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_PREFERENCE",
+            "targets": [
+              "illumination",
+              "acousticActivity",
+              "density",
+              "space",
+              "stability",
+              "contact",
+              "novelty",
+              "form"
+            ],
+            "status": "available"
+          },
+          {
+            "action": "UPDATE_MEMORY",
+            "status": "available"
+          },
+          {
+            "action": "SET_RULES",
+            "status": "available"
+          },
+          {
+            "action": "SET_COMPOSITION",
+            "status": "available"
+          },
+          {
+            "action": "SET_LIGHT",
+            "status": "unavailable",
+            "targets": [
+              "ceiling_light"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LOCAL_LIGHT",
+            "status": "available",
+            "targets": [
+              "laptop_screen"
+            ]
+          },
+          {
+            "action": "SET_CURTAIN",
+            "status": "unavailable",
+            "targets": [
+              "curtain"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_WINDOW",
+            "status": "unavailable",
+            "targets": [
+              "window"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_DOOR",
+            "status": "unavailable",
+            "targets": [
+              "door"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "SET_LAPTOP",
+            "status": "available",
+            "targets": [
+              "laptop"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "entrance_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "cabinet_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_01"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "floor_zone_02"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "floor_zone_03"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "window_zone"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "lower_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "available",
+            "targets": [
+              "upper_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ]
+          },
+          {
+            "action": "PLACE_OBJECT",
+            "status": "unavailable",
+            "targets": [
+              "far_bed"
+            ],
+            "values": [
+              "token",
+              "cloth",
+              "container"
+            ],
+            "reason": "OUT_OF_REACH"
+          }
+        ],
+        "recentOutcomes": [
+          {
+            "action": "WAIT",
+            "status": "accepted",
+            "layer": "cognitive",
+            "agoSec": 60.994800000190736
+          }
+        ],
+        "physical": {
+          "status": "disabled",
+          "reason": "Physical features are excluded from event records."
+        }
+      },
+      "waitSec": 60,
+      "nextDueMs": 138023.59999990463
+    }
+  ],
+  "checkpoints": []
+}

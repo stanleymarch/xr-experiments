@@ -1,0 +1,49 @@
+import { zoneById } from '../environment/room-layout.js';
+import { listAffordances } from '../simulation/apply-action.js';
+import { sampleActorPosition } from '../simulation/advance.js';
+import { HUMAN_ACTOR_ID, LIMITS } from '../simulation/types.js';
+import type { ActorId, AgentObservation, ExperienceMode, FreqBand, ObservationChange, ObservationOther, PhysicalFeatures, WorldEvent, WorldState } from '../simulation/types.js';
+
+export interface ObservationOptions {
+  physical: PhysicalFeatures;
+  mode?: ExperienceMode;
+  events?: readonly WorldEvent[];
+  sinceSeq?: number;
+}
+
+export function buildObservation(state: WorldState, actorId: ActorId, options: ObservationOptions): AgentObservation {
+  const agent = state.agents[actorId];
+  if (!agent?.present) throw new Error(`Cannot observe absent actor: ${actorId}`);
+  const now = state.simulationTimeMs, position = sampleActorPosition(state, actorId, now), spatial = agent.perception === 'spatial-fine', spectral = agent.perception === 'spectral-fine';
+  const band = (frequency: number): FreqBand => frequency < 250 ? 'low' : frequency < 700 ? 'mid' : 'high';
+  const zone = (id: string, distance: number): string => spectral ? id === agent.zoneId && zoneById(id)?.kind === 'surface' ? 'same-surface' : distance <= 0.8 ? 'near' : 'far' : id;
+  const others: ObservationOther[] = Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId).map((other) => {
+    const point = sampleActorPosition(state, other.actorId, now), distance = Math.hypot(point.x - position.x, point.z - position.z);
+    const sound = other.sound && other.sound.endsAtMs > now ? other.sound : null;
+    return { actorId: other.actorId, kind: other.kind, zone: zone(other.zoneId, distance), ...(spatial ? { distanceM: distance } : {}), bodyScale: other.body.scale, bodyForm: other.body.form, sound: sound?.preset ?? null, soundBand: !spatial && sound ? band(sound.frequencyHz) : null, emitter: spatial ? other.emitter > 0 : other.emitter, moving: other.motion !== null };
+  });
+  const distance = Math.hypot(state.human.position.x - position.x, state.human.position.z - position.z);
+  others.push({ actorId: HUMAN_ACTOR_ID, kind: 'human', zone: state.human.zoneId === null ? 'unknown' : zone(state.human.zoneId, distance), ...(spatial ? { distanceM: distance } : {}), bodyScale: 1, bodyForm: 'compact', sound: null, soundBand: null, emitter: spatial ? false : 0, moving: options.physical.status === 'enabled' && options.physical.movementBand !== 'still' });
+  const changes: ObservationChange[] = [];
+  for (const event of options.events ?? []) {
+    if (event.status !== 'accepted' || event.actorId === actorId || event.seq <= (options.sinceSeq ?? -1) || event.simulationTimeMs > now) continue;
+    for (const change of event.changes) if (change.kind === 'control') changes.push({ seq: event.seq, by: event.actorId, target: change.target, before: change.before, after: change.after, agoSec: (now - event.simulationTimeMs) / 1000 });
+  }
+  return {
+    actorId, revision: state.revision, simTimeSec: now / 1000, mode: options.mode ?? 'C',
+    self: { zone: agent.zoneId, scale: agent.body.scale, form: agent.body.form, emitter: agent.emitter, sound: agent.sound ? { preset: agent.sound.preset, gain: agent.sound.gain, frequencyHz: agent.sound.frequencyHz } : null, moving: agent.motion !== null, reservedZone: agent.reservation },
+    profile: { preferences: { ...agent.profile.preferences }, rules: structuredClone(agent.profile.rules), composition: structuredClone(agent.profile.composition), memory: agent.profile.memory.map((note) => note.text) },
+    world: { ceilingLight: spatial ? Math.round(state.controls.ceiling_light * 4) / 4 : state.controls.ceiling_light, curtain: state.controls.curtain, window: state.controls.window, door: state.controls.door, laptop: { lid: state.controls.laptop_lid, screen: state.controls.laptop_screen }, localEmitters: Object.values(state.agents).filter((other) => other.present && other.emitter > 0).length, looseProps: Object.keys(state.props).length },
+    others, visitorsPresent: others.filter((other) => other.kind === 'visitor').length, changes: changes.slice(-12),
+    dedications: Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId && other.profile.composition?.audience === actorId).map((other) => {
+      const composition = other.profile.composition!, at = options.events?.find((event) => event.seq === composition.seq)?.simulationTimeMs ?? 0;
+      return { from: other.actorId, summary: [composition.spatial?.principle, composition.light?.principle, composition.acoustic?.principle].filter(Boolean).join(', '), agoSec: Math.max(0, now - at) / 1000 };
+    }),
+    leaveRequestedBy: agent.leaveRequestedBy, affordances: listAffordances(state, actorId),
+    recentOutcomes: agent.recentOutcomes.slice(-LIMITS.recentOutcomes).map((outcome) => ({ action: outcome.action, status: outcome.status, ...(outcome.reasonCode ? { reason: outcome.reasonCode } : {}), layer: outcome.layer, agoSec: Math.max(0, now - outcome.simulationTimeMs) / 1000 })), physical: structuredClone(options.physical),
+  };
+}
+
+export function stripPhysical(observation: AgentObservation): AgentObservation {
+  return { ...observation, physical: { status: 'disabled', reason: 'Physical aggregates are excluded from cognitive event records.' } };
+}

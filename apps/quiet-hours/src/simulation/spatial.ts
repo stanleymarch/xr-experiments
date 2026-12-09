@@ -1,0 +1,308 @@
+import {
+  ANCHORS, COLLIDERS, NAV_EDGES, PROP_SURFACES, ROOM, VISITOR_OUTSIDE_POSITION,
+  ZONES, ceilingY, dist, rectContains, zoneById,
+} from '../environment/room-layout.js';
+import type { Rect } from '../environment/room-layout.js';
+import type { AABB, ActorId, AgentState, MotionState, ReasonCode, Vec3, WorldState, ZoneId } from './types.js';
+import { LIMITS, OUTSIDE_ZONE_ID } from './types.js';
+import { CEILING_MARGIN, LOWER_BERTH_CLEARANCE, MIN_MOTION_MS, MOVE_SPEED } from './state.js';
+
+const EPS = 1e-8;
+export interface ZoneOccupancy {
+  occupants: ActorId[];
+  reservations: ActorId[];
+  human: boolean;
+  used: number;
+  capacity: number;
+}
+export type PathPlan = { ok: true; path: Vec3[]; durationMs: number; cumulative: number[] }
+  | { ok: false; reason: ReasonCode };
+export interface BodySweep { radius: number; height: number }
+
+export function bodyBox(p: Vec3, e: Vec3): AABB {
+  return { min: { x: p.x - e.x / 2, y: p.y, z: p.z - e.z / 2 }, max: { x: p.x + e.x / 2, y: p.y + e.y, z: p.z + e.z / 2 } };
+}
+export function boxesOverlap(a: AABB, b: AABB): boolean {
+  return (['x', 'y', 'z'] as const).every((axis) => Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]) > EPS);
+}
+export function pointBoxDistance(p: Vec3, b: AABB): number {
+  return Math.hypot(...(['x', 'y', 'z'] as const).map((axis) => Math.max(b.min[axis] - p[axis], p[axis] - b.max[axis], 0)));
+}
+export function footprintRadius(extents: Vec3): number {
+  return Math.max(extents.x, extents.z) / 2;
+}
+export function finiteVec(value: unknown): value is Vec3 {
+  return typeof value === 'object' && value !== null && ['x', 'y', 'z'].every((key) => typeof (value as Record<string, unknown>)[key] === 'number' && Number.isFinite((value as Record<string, unknown>)[key]));
+}
+export function pointSegmentDistanceXZ(p: Vec3, a: Vec3, b: Vec3): number {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const length = dx * dx + dz * dz;
+  const t = length <= EPS ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / length));
+  return Math.hypot(p.x - a.x - t * dx, p.z - a.z - t * dz);
+}
+function segmentIntersectsBox(a: Vec3, b: Vec3, box: AABB): boolean {
+  let lo = 0, hi = 1;
+  for (const axis of ['x', 'y', 'z'] as const) {
+    const delta = b[axis] - a[axis];
+    if (Math.abs(delta) < EPS) {
+      if (a[axis] <= box.min[axis] || a[axis] >= box.max[axis]) return false;
+    } else {
+      const x = (box.min[axis] - a[axis]) / delta, y = (box.max[axis] - a[axis]) / delta;
+      lo = Math.max(lo, Math.min(x, y)); hi = Math.min(hi, Math.max(x, y));
+      if (hi - lo <= EPS) return false;
+    }
+  }
+  return hi - lo > EPS;
+}
+function rectDistance(p: Vec3, rect: Rect): number {
+  return Math.hypot(Math.max(rect.x[0] - p.x, p.x - rect.x[1], 0), Math.max(rect.z[0] - p.z, p.z - rect.z[1], 0));
+}
+function segmentRectDistance(a: Vec3, b: Vec3, rect: Rect): number {
+  // Clip against the rectangle; a nonempty interval means intersection.
+  let lo = 0, hi = 1;
+  for (const axis of ['x', 'z'] as const) {
+    const delta = b[axis] - a[axis], range = rect[axis];
+    if (Math.abs(delta) < EPS) {
+      if (a[axis] < range[0] || a[axis] > range[1]) { hi = -1; break; }
+    } else {
+      const x = (range[0] - a[axis]) / delta, y = (range[1] - a[axis]) / delta;
+      lo = Math.max(lo, Math.min(x, y)); hi = Math.min(hi, Math.max(x, y));
+    }
+  }
+  if (lo <= hi) return 0;
+  let distance = Math.min(rectDistance(a, rect), rectDistance(b, rect));
+  for (const x of rect.x) for (const z of rect.z) distance = Math.min(distance, pointSegmentDistanceXZ({ x, y: 0, z }, a, b));
+  return distance;
+}
+export function sweepHitsBox(a: Vec3, b: Vec3, sweep: BodySweep, box: AABB): boolean {
+  const dy = b.y - a.y, low = box.min.y - sweep.height, high = box.max.y;
+  let lo = 0, hi = 1;
+  if (Math.abs(dy) < EPS) {
+    if (a.y <= low + EPS || a.y >= high - EPS) return false;
+  } else {
+    const x = (low - a.y) / dy, y = (high - a.y) / dy;
+    lo = Math.max(0, Math.min(x, y)); hi = Math.min(1, Math.max(x, y));
+    if (hi - lo <= EPS) return false;
+  }
+  const p = { x: a.x + (b.x - a.x) * lo, y: 0, z: a.z + (b.z - a.z) * lo };
+  const q = { x: a.x + (b.x - a.x) * hi, y: 0, z: a.z + (b.z - a.z) * hi };
+  return segmentRectDistance(p, q, { x: [box.min.x, box.max.x], z: [box.min.z, box.max.z] }) < sweep.radius - EPS;
+}
+function segmentClear(state: WorldState, a: Vec3, b: Vec3, sweep: BodySweep, allowed: Set<string>): boolean {
+  if (pointSegmentDistanceXZ(state.human.position, a, b) < LIMITS.headSafetyRadius - EPS) return false;
+  return !COLLIDERS.some((collider) => collider.floor && !allowed.has(collider.id) && sweepHitsBox(a, b, sweep, collider.box));
+}
+export function actorCanReach(state: WorldState, actorId: ActorId, point: Vec3): boolean {
+  const actor = state.agents[actorId];
+  if (!actor?.present || !finiteVec(point)) return false;
+  const anchor = ANCHORS.find((item) => dist(item.position, point) < EPS);
+  if (anchor?.approachZones.includes(actor.zoneId)) return true;
+  return pointBoxDistance(point, bodyBox(actor.position, actor.body.extents)) <= LIMITS.reach + EPS;
+}
+export function humanCanReach(_state: WorldState, origin: Vec3, point: Vec3): boolean {
+  if (!finiteVec(origin) || !finiteVec(point) || dist(origin, point) > LIMITS.reach + EPS) return false;
+  return !COLLIDERS.some((collider) => {
+    if (!collider.occluder) return false;
+    // Coarse furniture boxes contain their own controls; reaching a control
+    // ends on that furniture rather than being occluded by its host.
+    if (pointBoxDistance(point, collider.box) < EPS || pointBoxDistance(origin, collider.box) < EPS) return false;
+    return segmentIntersectsBox(origin, point, collider.box);
+  });
+}
+export function zoneOccupancy(state: WorldState, zoneId: ZoneId): ZoneOccupancy {
+  const actors = Object.values(state.agents).filter((actor) => actor.present);
+  const occupants = actors.filter((actor) => actor.zoneId === zoneId).map((actor) => actor.actorId);
+  const reservations = actors.filter((actor) => actor.reservation === zoneId).map((actor) => actor.actorId);
+  return { occupants, reservations, human: state.human.zoneId === zoneId, used: new Set([...occupants, ...reservations]).size, capacity: zoneById(zoneId)?.capacity ?? 0 };
+}
+export function bodyFits(state: WorldState, actor: { actorId: ActorId; zoneId: ZoneId; position: Vec3 }, extents: Vec3): ReasonCode | null {
+  const box = bodyBox(actor.position, extents), zone = zoneById(actor.zoneId);
+  if (actor.zoneId !== OUTSIDE_ZONE_ID) {
+    if (box.min.x < -EPS || box.max.x > ROOM.interior.width + EPS || box.min.z < -EPS || box.max.z > ROOM.interior.depth + EPS || box.min.y < -EPS) return 'OUT_OF_BOUNDS';
+    if (COLLIDERS.some((collider) => collider.id !== zone?.hostCollider && boxesOverlap(box, collider.box))) return 'OUT_OF_BOUNDS';
+    for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) if (box.max.y + CEILING_MARGIN > ceilingY(x, z) + EPS) return 'OUT_OF_BOUNDS';
+    if (actor.zoneId === 'lower_bed' && box.max.y > LOWER_BERTH_CLEARANCE + EPS) return 'OUT_OF_BOUNDS';
+  }
+  for (const other of Object.values(state.agents)) {
+    if (!other.present || other.actorId === actor.actorId) continue;
+    if (boxesOverlap(box, bodyBox(other.motion ? sampleMotion(other.motion, state.simulationTimeMs) : other.position, other.body.extents))) return 'OCCUPIED';
+  }
+  return null;
+}
+function gridAxis(min: number, max: number, step: number): number[] {
+  if (max < min - EPS) return [];
+  const intervals = Math.max(1, Math.ceil((max - min) / step));
+  return Array.from({ length: intervals + 1 }, (_, index) => min + (max - min) * index / intervals);
+}
+function freeSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): Vec3[] {
+  const zone = zoneById(zoneId);
+  if (!zone) return [];
+  const ix = zone.kind === 'surface' ? extents.x / 2 : 0, iz = zone.kind === 'surface' ? extents.z / 2 : 0;
+  const points: { p: Vec3; score: number; centre: number }[] = [];
+  for (const x of gridAxis(zone.rect.x[0] + ix, zone.rect.x[1] - ix, 0.05)) {
+    for (const z of gridAxis(zone.rect.z[0] + iz, zone.rect.z[1] - iz, 0.05)) {
+      const p = { x, y: zone.y, z };
+      if (bodyFits(state, { actorId, zoneId, position: p }, extents)) continue;
+      if (Object.values(state.agents).some((other) => other.actorId !== actorId && other.motion && boxesOverlap(bodyBox(p, extents), bodyBox(other.motion.to, other.body.extents)))) continue;
+      const distance = Math.hypot(x - state.human.position.x, z - state.human.position.z);
+      if (distance < LIMITS.headSafetyRadius - EPS) continue;
+      points.push({ p, score: Math.min(1, distance), centre: Math.hypot(x - (zone.rect.x[0] + zone.rect.x[1]) / 2, z - (zone.rect.z[0] + zone.rect.z[1]) / 2) });
+    }
+  }
+  points.sort((a, b) => b.score - a.score || a.centre - b.centre);
+  return points.map((item) => item.p);
+}
+export function findFreeSpot(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): Vec3 | null {
+  return freeSpots(state, zoneId, extents, actorId)[0] ?? null;
+}
+export function isValidPropPosition(state: WorldState, position: Vec3, size: number, ignorePropId?: string): boolean {
+  if (!finiteVec(position) || !Number.isFinite(size) || size <= 0 || size > LIMITS.propFootprint) return false;
+  const support = PROP_SURFACES.find((surface) => Math.abs(position.y - surface.y - size / 2) <= 0.03 + EPS && rectContains(surface.rect, position.x - size / 2, position.z - size / 2) && rectContains(surface.rect, position.x + size / 2, position.z + size / 2));
+  if (!support) return false;
+  const box = bodyBox({ ...position, y: position.y - size / 2 }, { x: size, y: size, z: size });
+  if (COLLIDERS.some((collider) => collider.id !== support.hostCollider && boxesOverlap(box, collider.box))) return false;
+  if (Object.values(state.agents).some((actor) => actor.present && boxesOverlap(box, bodyBox(actor.motion?.to ?? actor.position, actor.body.extents)))) return false;
+  if (Object.values(state.props).some((prop) => prop.id !== ignorePropId && boxesOverlap(box, bodyBox({ ...prop.position, y: prop.position.y - prop.size / 2 }, { x: prop.size, y: prop.size, z: prop.size })))) return false;
+  return support.id !== 'floor' || Math.hypot(position.x - state.human.position.x, position.z - state.human.position.z) >= LIMITS.headSafetyRadius - EPS;
+}
+export function listPropSpots(state: WorldState, zoneId: ZoneId, size: number): Vec3[] {
+  const zone = zoneById(zoneId);
+  if (!zone) return [];
+  const spots: Vec3[] = [];
+  for (const x of gridAxis(zone.rect.x[0] + size / 2, zone.rect.x[1] - size / 2, 0.04)) for (const z of gridAxis(zone.rect.z[0] + size / 2, zone.rect.z[1] - size / 2, 0.04)) {
+    const point = { x, y: zone.y + size / 2, z };
+    if (isValidPropPosition(state, point, size)) spots.push(point);
+  }
+  return spots;
+}
+
+function hosts(...zoneIds: string[]): Set<string> {
+  const result = new Set<string>();
+  for (const id of zoneIds) {
+    const host = zoneById(id)?.hostCollider;
+    if (host) result.add(host);
+  }
+  return result;
+}
+export function someoneInTransit(state: WorldState, exceptId?: ActorId): boolean {
+  return Object.values(state.agents).some((actor) => actor.present && actor.actorId !== exceptId && actor.motion !== null);
+}
+interface RouteNode { zone: ZoneId; point: Vec3; parent?: RouteNode; via?: readonly Vec3[] }
+function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodySweep, spots: Vec3[]): Vec3[] | null {
+  const queue: RouteNode[] = [{ zone: actor.zoneId, point: actor.position }];
+  const seen = new Set<string>();
+  for (let cursor = 0; cursor < queue.length; cursor += 1) {
+    const current = queue[cursor];
+    if (current.zone === to) {
+      const target = spots.find((spot) => segmentClear(state, current.point, spot, sweep, hosts(to)));
+      if (target) {
+        const chain: RouteNode[] = [];
+        for (let node = current; node.parent; node = node.parent) chain.push(node);
+        const path: Vec3[] = [{ ...actor.position }];
+        for (const node of chain.reverse()) for (const point of node.via!) {
+          if (dist(path[path.length - 1], point) > EPS) path.push({ ...point });
+        }
+        if (dist(path[path.length - 1], target) > EPS) path.push({ ...target });
+        return path;
+      }
+    }
+    for (const edge of NAV_EDGES) {
+      if (edge.a !== current.zone && edge.b !== current.zone) continue;
+      if (edge.maxBodyHeight !== undefined && sweep.height > edge.maxBodyHeight + EPS) continue;
+      if (edge.maxBodyRadius !== undefined && sweep.radius > edge.maxBodyRadius + EPS) continue;
+      if (edge.kind === 'door' && state.controls.door < LIMITS.doorOpenThreshold) continue;
+      const next = edge.a === current.zone ? edge.b : edge.a;
+      if (next === OUTSIDE_ZONE_ID && to !== OUTSIDE_ZONE_ID) continue;
+      const waypoints = current.zone === edge.a ? edge.waypoints : [...edge.waypoints].reverse();
+      const end = waypoints[waypoints.length - 1], key = `${next}:${end.x}:${end.y}:${end.z}`;
+      if (seen.has(key)) continue;
+      const internal = edge.kind === 'walk' ? new Set<string>() : hosts(edge.a, edge.b);
+      const connector = hosts(current.zone);
+      for (const host of internal) connector.add(host);
+      if (!segmentClear(state, current.point, waypoints[0], sweep, connector)) continue;
+      if (waypoints.some((point, index) => index > 0 && !segmentClear(state, waypoints[index - 1], point, sweep, internal))) continue;
+      // Arrival waypoint belongs to the search state: distinct entries to a
+      // zone can have different clear connectors. A failed shortest connector
+      // must not suppress a valid route through another edge.
+      seen.add(key);
+      queue.push({ zone: next, point: end, parent: current, via: waypoints });
+    }
+  }
+  return null;
+}
+export function planRoute(state: WorldState, actor: AgentState, toZoneId: ZoneId, allowOutside: boolean): PathPlan {
+  const outside = toZoneId === OUTSIDE_ZONE_ID;
+  if (outside ? !allowOutside : !zoneById(toZoneId)) return { ok: false, reason: 'UNKNOWN_TARGET' };
+  if (actor.motion || someoneInTransit(state, actor.actorId)) return { ok: false, reason: 'BUSY' };
+  let spots: Vec3[] = [];
+  if (!outside) {
+    const occupancy = zoneOccupancy(state, toZoneId);
+    const holders = new Set([...occupancy.occupants, ...occupancy.reservations]);
+    holders.delete(actor.actorId);
+    if (holders.size >= occupancy.capacity) return { ok: false, reason: 'CAPACITY' };
+    spots = freeSpots(state, toZoneId, actor.body.extents, actor.actorId);
+    if (!spots.length) return { ok: false, reason: 'OCCUPIED' };
+  }
+  const sweep = { radius: footprintRadius(actor.body.extents), height: actor.body.extents.y };
+  const points = routeFor(state, actor, toZoneId, sweep, outside ? [VISITOR_OUTSIDE_POSITION] : spots);
+  if (points === null) return { ok: false, reason: 'PATH_BLOCKED' };
+  if (points.length < 2) return { ok: false, reason: 'NO_CHANGE' };
+  let secondsPerMetre = 0;
+  const cumulative = [0];
+  for (let index = 1; index < points.length; index += 1) {
+    const a = points[index - 1], b = points[index], length = dist(a, b);
+    cumulative.push(cumulative[index - 1] + length);
+    secondsPerMetre = Math.max(secondsPerMetre, Math.hypot(b.x - a.x, b.z - a.z) / length / MOVE_SPEED.horizontal, Math.abs(b.y - a.y) / length / MOVE_SPEED.vertical);
+  }
+  // Uniform arc-length sampling must honor both component speed limits even
+  // on a mixed walking/climbing route, not speed up its vertical segments.
+  const durationMs = Math.max(MIN_MOTION_MS, cumulative[cumulative.length - 1] * secondsPerMetre * 1000);
+  return { ok: true, path: points, durationMs, cumulative };
+}
+export function planPath(state: WorldState, actorId: ActorId, toZoneId: ZoneId): PathPlan {
+  const actor = state.agents[actorId];
+  return actor?.present ? planRoute(state, actor, toZoneId, false) : { ok: false, reason: 'UNKNOWN_ACTOR' };
+}
+export function createMotion(plan: Extract<PathPlan, { ok: true }>, startTimeMs: number, eventSeq: number, kind: MotionState['kind'], reservedZone: string): MotionState {
+  return { path: plan.path, startTimeMs, durationMs: plan.durationMs, from: { ...plan.path[0] }, to: { ...plan.path[plan.path.length - 1] }, reservedZone, cumulative: plan.cumulative, eventSeq, kind };
+}
+export function sampleMotion(motion: MotionState, time: number): Vec3 {
+  if (time <= motion.startTimeMs) return { ...motion.from };
+  if (time >= motion.startTimeMs + motion.durationMs) return { ...motion.to };
+  const total = motion.cumulative[motion.cumulative.length - 1];
+  const travelled = Math.max(0, Math.min(1, (time - motion.startTimeMs) / motion.durationMs)) * total;
+  for (let index = 1; index < motion.path.length; index += 1) {
+    if (travelled <= motion.cumulative[index] || index === motion.path.length - 1) {
+      const length = motion.cumulative[index] - motion.cumulative[index - 1];
+      const fraction = length > EPS ? (travelled - motion.cumulative[index - 1]) / length : 1;
+      const a = motion.path[index - 1], b = motion.path[index];
+      return { x: a.x + (b.x - a.x) * fraction, y: a.y + (b.y - a.y) * fraction, z: a.z + (b.z - a.z) * fraction };
+    }
+  }
+  return { ...motion.to };
+}
+export function remainingPath(motion: MotionState, time: number): Vec3[] {
+  const travelled = Math.max(0, Math.min(1, (time - motion.startTimeMs) / motion.durationMs)) * motion.cumulative[motion.cumulative.length - 1];
+  const index = motion.cumulative.findIndex((length) => length > travelled + EPS);
+  return [sampleMotion(motion, time), ...(index < 0 ? [] : motion.path.slice(index))];
+}
+export function lastRestingWaypoint(motion: MotionState, time: number, fallbackZone: string): { point: Vec3; zone: string } {
+  const travelled = Math.max(0, Math.min(1, (time - motion.startTimeMs) / motion.durationMs)) * motion.cumulative[motion.cumulative.length - 1];
+  for (let index = motion.path.length - 1; index >= 0; index -= 1) {
+    if (motion.cumulative[index] > travelled + EPS) continue;
+    const point = motion.path[index];
+    const zone = ZONES.find((item) => Math.abs(item.y - point.y) < EPS && rectContains(item.rect, point.x, point.z));
+    if (zone) return { point: { ...point }, zone: zone.id };
+  }
+  return { point: { ...motion.from }, zone: fallbackZone };
+}
+export function pathHitsBox(path: Vec3[], sweep: BodySweep, box: AABB): boolean {
+  return path.some((point, index) => index > 0 && sweepHitsBox(path[index - 1], point, sweep, box));
+}
+export function pathCrossesDoor(path: Vec3[]): boolean {
+  return path.some((point) => point.z <= 0.14) && path.some((point) => point.z > 0.14);
+}
+export function doorCorridorBlocked(state: WorldState, exceptId: ActorId): boolean {
+  const edge = NAV_EDGES.find((item) => item.id === 'outside-entrance')!;
+  return Object.values(state.agents).some((actor) => actor.present && actor.actorId !== exceptId && edge.waypoints.some((point, index) => index > 0 && pointSegmentDistanceXZ(actor.position, edge.waypoints[index - 1], point) - footprintRadius(actor.body.extents) < 0.3));
+}

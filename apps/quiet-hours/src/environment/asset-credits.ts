@@ -1,0 +1,60 @@
+export interface AssetCredit {
+  name: string;
+  source: string;
+  author: string;
+  license: string;
+  licenseUrl: string;
+  files: { path: string; bytes: number; width?: number; height?: number }[];
+  modifications: string;
+}
+
+/** Actual delivered file sizes, not repository/ZIP estimates. All maps are JPEG. */
+export const ASSET_CREDITS: readonly AssetCredit[] = [
+  {
+    name: 'Wood Floor', source: 'https://polyhaven.com/a/wood_floor', author: 'Dimitrios Savva', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
+    files: [
+      { path: 'assets/textures/wood_floor/wood_floor_diff_1k.jpg', bytes: 734493, width: 1024, height: 1024 },
+      { path: 'assets/textures/wood_floor/wood_floor_nor_gl_1k.jpg', bytes: 423303, width: 1024, height: 1024 },
+      { path: 'assets/textures/wood_floor/wood_floor_rough_1k.jpg', bytes: 527754, width: 1024, height: 1024 },
+    ], modifications: 'Unmodified 1K JPEGs, NormalGL; UV tile 1.7 m.',
+  },
+  {
+    name: 'White Plaster 02', source: 'https://polyhaven.com/a/white_plaster_02', author: 'Rob Tuytel', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
+    files: [
+      { path: 'assets/textures/white_plaster_02/white_plaster_02_diff_1k.jpg', bytes: 70664, width: 1024, height: 1024 },
+      { path: 'assets/textures/white_plaster_02/white_plaster_02_nor_gl_1k.jpg', bytes: 652310, width: 1024, height: 1024 },
+      { path: 'assets/textures/white_plaster_02/white_plaster_02_rough_1k.jpg', bytes: 295900, width: 1024, height: 1024 },
+    ], modifications: 'Albedo rebaked to warm-neutral RGB 237/235/230 with bounded fine tonal detail, removing dark stains. NormalGL and roughness unchanged. Source albedo was 527219 bytes; reproducible bake in tools/forma/bake-textures.mjs.',
+  },
+  {
+    name: 'Dark Wood', source: 'https://polyhaven.com/a/dark_wood', author: 'Dario Barresi (baking), Dimitrios Savva (photography), Rico Cilliers (tiling)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
+    files: [
+      { path: 'assets/textures/dark_wood/dark_wood_diff_1k.jpg', bytes: 754754, width: 1024, height: 1024 },
+      { path: 'assets/textures/dark_wood/dark_wood_nor_gl_1k.jpg', bytes: 344338, width: 1024, height: 1024 },
+      { path: 'assets/textures/dark_wood/dark_wood_rough_1k.jpg', bytes: 574415, width: 1024, height: 1024 },
+    ], modifications: 'Unmodified 1K JPEGs, NormalGL; metre-projected UV tile 2 m. A subdued material tint darkens the wood.',
+  },
+  {
+    name: 'Fabric 001', source: 'https://ambientcg.com/a/Fabric001', author: 'ambientCG (individual author not stated on the source page)', license: 'CC0-1.0', licenseUrl: 'https://docs.ambientcg.com/license/',
+    files: [
+      { path: 'assets/textures/fabric/Fabric001_1K-JPG_Color.jpg', bytes: 123955, width: 724, height: 1024 },
+      { path: 'assets/textures/fabric/Fabric001_1K-JPG_NormalGL.jpg', bytes: 1381923, width: 724, height: 1024 },
+      { path: 'assets/textures/fabric/Fabric001_1K-JPG_Roughness.jpg', bytes: 632626, width: 724, height: 1024 },
+    ], modifications: 'Color rebaked to neutral RGB 225/224/220 with bounded weave detail and no dark dirt; source color was 1010706 bytes. NormalGL and roughness unchanged. Selected three files from the 6297718-byte ZIP; actual source maps are 724 by 1024, not square.',
+  },
+  {
+    name: 'QUIET//HOURS authored hard props', source: 'tools/forma/', author: 'QUIET//HOURS project; authored parametrically with Forma 0.4.5', license: 'Project-authored artwork; no third-party model assets', licenseUrl: 'https://github.com/wrong-nebula/forma',
+    files: [
+      { path: 'assets/models/laptop.glb', bytes: 10360 },
+      { path: 'assets/models/bottle.glb', bytes: 11176 },
+      { path: 'assets/models/cup.glb', bytes: 16916 },
+      { path: 'assets/models/lamp-cage.glb', bytes: 36268 },
+      { path: 'assets/models/charger.glb', bytes: 7364 },
+    ], modifications: 'Original Forma-Pipe sources exported with --strict --scene; metres, GLB Y-up. All parts reported WT=ok, NM=0. Forma is a development tool licensed GPL-3.0-or-later, not a runtime dependency. Laptop lid articulation, keyboard, screen and cable are assembled in TypeScript.',
+  },
+  {
+    name: 'Kloppenheim 01 (Pure Sky)', source: 'https://polyhaven.com/a/kloppenheim_01_puresky', author: 'Greg Zaal (original HDRI), Jarod Guest (sky edits)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
+    files: [{ path: 'assets/hdri/kloppenheim_01_puresky_1k.hdr', bytes: 861984 }],
+    modifications: 'Unmodified 1K Radiance HDR (1024x512, 32-bit RLE RGBE; served as application/octet-stream). Applied as the scene DomeTexture background and a weak IBLTexture (intensity 0.06), rotated a quarter turn so the window looks away from the panorama sun break (hotspot near azimuth 212 degrees). RoomView animates scene backgroundIntensity between dusk (0.22) and daylight (1) via setDaylight.',
+  },
+];

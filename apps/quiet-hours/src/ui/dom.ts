@@ -418,7 +418,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     if (view.start && languageLabel.parentElement !== header) header.append(languageLabel);
     enterVr.hidden = snapshot.xrActive;
     volume.value = String(snapshot.volume);
-    if (doc.activeElement !== seek) seek.value = String((snapshot.session?.simulationTimeMs ?? 0) / 1000);
+    // Whole and half seconds print cleanly; a raw division shows 25.268100000038147.
+    if (doc.activeElement !== seek) seek.value = String(Math.round((snapshot.session?.simulationTimeMs ?? 0) / 100) / 10);
     speed.value = String(snapshot.session?.replaySpeed ?? 1);
     writeText(replayPlay, t(snapshot.session?.paused ? 'play' : 'pause'));
     writeText(support, snapshot.device ? translate(snapshot.language, 'support', { desktop: t(snapshot.device.pointerLock || snapshot.device.touch ? 'yes' : 'no'), vr: t(snapshot.device.immersiveVr ? 'yes' : 'no'), gpu: t(snapshot.device.webgpu ? 'yes' : 'no') }) : t('deviceUnknown'));

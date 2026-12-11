@@ -13,7 +13,7 @@ const session: SessionView = {
 };
 function fixture(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
   return { screen: 'start', language: 'en', volume: 0.3, muted: false, device: null, model: null, remote: null,
-    session: null, lastEnded: null, world: null, provider: null, notices: [], sessions: [], labOpen: false, xrActive: false,
+    session: null, lastEnded: null, world: null, provider: null, room: null, notices: [], sessions: [], labOpen: false, xrActive: false,
     veilActive: false, seatedUpper: false, ...overrides };
 }
 const preferences = { illumination: .5, acousticActivity: .5, density: .5, space: .5, stability: .5, contact: .5, novelty: .5, form: .5 };

@@ -26,14 +26,11 @@ function bootLanguage(): Language {
   return /^ru\b/iu.test(navigator.language) ? 'ru' : 'en';
 }
 
-/** The cover from index.html: room progress under the title, or a retry instead of a crash. */
-function bootCover(root: HTMLElement): { progress: (language: Language, done: number) => void; fail: (language: Language) => void; dismiss: () => void } {
+/** The cover from index.html: the title alone, or a retry instead of a crash when the room cannot load. */
+function bootCover(root: HTMLElement): { fail: (language: Language) => void } {
   const status = root.querySelector<HTMLElement>('#qh-boot-status');
   const retry = root.querySelector<HTMLButtonElement>('#qh-boot-retry');
   return {
-    progress: (language, done) => {
-      if (status) status.textContent = translate(language, 'bootLoading', { done, total: ROOM_ASSET_IDS.length });
-    },
     fail: (language) => {
       if (!status || !retry) return;
       status.setAttribute('role', 'alert');
@@ -42,15 +39,10 @@ function bootCover(root: HTMLElement): { progress: (language: Language, done: nu
       retry.hidden = false;
       retry.addEventListener('click', () => location.reload());
     },
-    // The interface owns the root from here on; the cover must not come back with stale text in it.
-    dismiss: () => {
-      status?.remove();
-      retry?.remove();
-    },
   };
 }
 
-async function loadRoom(language: Language, onDone: (done: number) => void): Promise<void> {
+async function loadRoom(onDone: (done: number) => void): Promise<void> {
   AssetManager.setLoadTimeout(ROOM_ASSET_TIMEOUT_MS);
   let done = 0;
   await Promise.all(ROOM_ASSET_IDS.map(async (id) => {
@@ -72,11 +64,7 @@ async function boot(): Promise<void> {
   const uiRoot = document.getElementById('ui-root');
   if (!(container instanceof HTMLDivElement) || !uiRoot) throw new Error('QUIET//HOURS containers are missing.');
   const restoreFonts = installXrFontCharset();
-  const language = bootLanguage();
-  const cover = bootCover(uiRoot);
   const world = await World.create(container, projectOptions);
-  await loadRoom(language, (done) => cover.progress(language, done));
-  const stage = createStage(world);
   const sensors = new SensorAdapter();
   const audio = createAudioEngine();
   const local = new LocalIntelAdapter();
@@ -92,15 +80,28 @@ async function boot(): Promise<void> {
     layoutVersion: LAYOUT_VERSION,
     baseUrl: import.meta.env.BASE_URL,
   });
+  // The start screen is text: it does not wait for the room. Start stays disabled until the room is in.
+  controller.setRoomLoading({ done: 0, total: ROOM_ASSET_IDS.length });
+  const ui = createDomUi(uiRoot, controller, import.meta.env.BASE_URL);
+  void controller.detectDevice();
+  void controller.listSessions();
+  try {
+    await loadRoom((done) => controller.setRoomLoading({ done, total: ROOM_ASSET_IDS.length }));
+  } catch (error) {
+    // Handled: the visitor gets a sentence and a retry, so this is a diagnosis, not a crash.
+    console.warn('[QUIET//HOURS] The room could not be loaded:', error);
+    ui.destroy();
+    bootCover(uiRoot).fail(bootLanguage());
+    return;
+  }
+  const stage = createStage(world);
   lifecycle = installXrLifecycle(world, controller, controller, sensors, stage, frame);
   const stateEntity = world.createTransformEntity();
   stateEntity.object3D!.name = 'quiet-hours-state';
   stateEntity.addComponent(QuietHoursState);
   const systems = registerAppSystems({ world, controller, stage, sensors, audio, frame, stateEntity, interaction: lifecycle.interaction });
-  cover.dismiss();
-  const ui = createDomUi(uiRoot, controller, import.meta.env.BASE_URL);
-  void controller.detectDevice();
-  void controller.listSessions();
+  // Releases Start; a Start pressed meanwhile runs now that the room can take a session.
+  controller.setRoomLoading(null);
   world.addCleanup(() => {
     controller.pause();
     systems.dispose();

@@ -2,7 +2,8 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  ROOM_SKY_HDRI_ID,
+  ROOM_SKY_PATH,
+  ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
   SKY_INTENSITY,
   glareIntensity,
@@ -105,7 +106,7 @@ describe('upper-berth lamp glare', () => {
 
 describe('evening overcast sky', () => {
   it('exposes one manifest id, a quarter-turn rotation and one dusk intensity', () => {
-    expect(ROOM_SKY_HDRI_ID).toBe('room-sky-hdri');
+    expect(ROOM_SKY_ID).toBe('room-sky');
     expect(ROOM_SKY_ROTATION_Y).toBeCloseTo(Math.PI / 2, 12);
     expect(SKY_INTENSITY).toBeGreaterThan(0);
     expect(SKY_INTENSITY).toBeLessThan(0.5);
@@ -128,9 +129,20 @@ describe('evening overcast sky', () => {
     expect(windowLight(Number.NaN)).toEqual({ daylight: 0, fill: 0 });
   });
 
-  it('delivers a Radiance HDR file under the 8 MB budget', () => {
-    const path = resolve('public/assets/hdri/kloppenheim_01_puresky_1k.hdr');
-    expect(statSync(path).size).toBeLessThan(8 * 1024 * 1024);
-    expect(readFileSync(path).subarray(0, 10).toString('latin1')).toBe('#?RADIANCE');
+  it('delivers a small Radiance HDR sky, and not the 0.86 MB source', () => {
+    const path = resolve('public/assets/hdri/kloppenheim_01_puresky_512.hdr');
+    const file = readFileSync(path);
+    expect(file.length).toBeLessThan(400 * 1024);
+    expect(file.subarray(0, 10).toString('latin1')).toBe('#?RADIANCE');
+    expect(file.toString('latin1').match(/-Y (\d+) \+X (\d+)/u)?.slice(1)).toEqual(['256', '512']);
+  });
+
+  it('is named by the scene exactly as by the manifest, so the SDK shares the room\'s load', () => {
+    const scene = JSON.parse(readFileSync(resolve('public/scenes/main.iwsdk.scene.json'), 'utf8')) as {
+      components: Record<string, { src?: string }>;
+    };
+    for (const name of ['com.iwsdk.components.DomeTexture', 'com.iwsdk.components.IBLTexture']) {
+      expect(scene.components[name].src, name).toBe(ROOM_SKY_PATH);
+    }
   });
 });

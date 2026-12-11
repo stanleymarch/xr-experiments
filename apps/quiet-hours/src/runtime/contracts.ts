@@ -219,6 +219,8 @@ export interface AppSnapshot {
   volume: number;
   muted: boolean;
   device: DeviceSupport | null;
+  /** Room files still arriving; Start is refused until this is null. */
+  room: { done: number; total: number } | null;
   model: ModelCacheView | null;
   remote: RemoteView | null;
   session: SessionView | null;
@@ -259,12 +261,15 @@ export type StartFailure =
   | 'model-not-ready'
   | 'remote-unavailable'
   | 'recording-missing'
-  | 'storage-blocked';
+  | 'storage-blocked'
+  | 'room-loading';
 
 export interface StartResult {
   ok: boolean;
   failure?: StartFailure;
   failureDetail?: string;
+  /** The room is still arriving: the session starts by itself once it is in. */
+  queued?: boolean;
 }
 
 export type ImportFailure =
@@ -289,6 +294,9 @@ export interface ImportResult {
 export interface AppBridge {
   getSnapshot(): AppSnapshot;
   subscribe(listener: (snapshot: AppSnapshot) => void): () => void;
+
+  /** Startup reports the room's files; nothing can start until it reports null. */
+  setRoomLoading(progress: { done: number; total: number } | null): void;
 
   detectDevice(): Promise<DeviceSupport>;
   start(options: StartOptions): Promise<StartResult>;

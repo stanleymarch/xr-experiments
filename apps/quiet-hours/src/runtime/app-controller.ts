@@ -163,6 +163,8 @@ export class AppController implements AppBridge {
   private noticeSeq = 0;
   private lastEmitWall = 0;
   private lastStartOptions: StartOptions | null = null;
+  /** A Start pressed while the room was still arriving; run as soon as it is in. */
+  private pendingStart: StartOptions | null = null;
   private lastEnded: AppSnapshot['lastEnded'] = null;
   private readonly consent: Record<ConsentKind, boolean> = {
     microphone: false,
@@ -182,6 +184,7 @@ export class AppController implements AppBridge {
       volume: 0.8,
       muted: false,
       device: null,
+      room: null,
       model: deps.local.view(),
       remote: deps.remote.view(),
       session: null,
@@ -447,6 +450,10 @@ export class AppController implements AppBridge {
 
   async start(options: StartOptions): Promise<StartResult> {
     try {
+      if (this.snapshot.room) {
+        this.pendingStart = options;
+        return { ok: false, failure: 'room-loading', queued: true };
+      }
       if (this.session) await this.exit();
       this.lastStartOptions = options;
       this.setLanguage(options.language);
@@ -906,6 +913,20 @@ export class AppController implements AppBridge {
   }
 
   // --- XR / pose callbacks from the scene layer ---------------------------------
+
+  /**
+   * Startup reports the room's files. Nothing can start until it reports null; a Start pressed
+   * meanwhile is held and run at that moment, so a fast visitor never loses a press.
+   */
+  setRoomLoading(progress: { done: number; total: number } | null): void {
+    this.snapshot = { ...this.snapshot, room: progress };
+    this.emit(true);
+    if (progress === null && this.pendingStart) {
+      const pending = this.pendingStart;
+      this.pendingStart = null;
+      void this.start(pending);
+    }
+  }
 
   setXrActive(active: boolean): void {
     const was = this.snapshot.xrActive;

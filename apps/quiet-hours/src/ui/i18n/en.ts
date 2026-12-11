@@ -1,6 +1,6 @@
 export const en = {
   title: 'QUIET//HOURS', subtitle: 'Тихий час / Quiet hours', language: 'Language',
-  bootLoading: 'Loading the room: {done} of {total}', bootFailed: 'The room could not be loaded. Check the connection and try again.', bootRetry: 'Try again',
+  roomLoading: 'Loading the room: {done} of {total}', 'room-loading': 'The room is still loading. The session will start as soon as it is in.', bootFailed: 'The room could not be loaded. Check the connection and try again.', bootRetry: 'Try again',
   story: 'A narrow three-berth room. Two non-human inhabitants, their guests and you share light, space, objects and sound. No one can hold the room in one state. This is not a game, and the inhabitants do not play human characters.',
   modes: '01 / How to coexist', modeA: 'A · PROCEDURAL//BASELINE', modeB: 'B · AUTONOMOUS//OBSERVATION', modeC: 'C · AUTONOMOUS//INTERVENTION',
   modeADetail: 'Deterministic procedural cognition and embodied behaviour; no language model.', modeBDetail: 'Observe autonomous cohabitation; world interventions are disabled, safety remains available.', modeCDetail: 'Share the room and change its resources alongside the inhabitants.',

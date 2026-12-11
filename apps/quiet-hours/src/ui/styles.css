@@ -230,6 +230,7 @@
   background: var(--qh-panel-solid); border-top: 1px solid var(--qh-line); box-shadow: 0 -10px 32px rgba(0, 0, 0, .2);
 }
 #ui-root .qh-launch button { flex: 0 1 auto; min-height: 52px; padding: 14px 28px; font-size: 16px; }
+#ui-root .qh-launch > .qh-room-status { flex: 1 0 100%; margin: 0 0 var(--qh-s-2); font: 400 14px/20px var(--qh-text-font); color: var(--qh-lede); }
 #ui-root .qh-sessions { list-style: none; margin: 0; padding: 0; }
 #ui-root .qh-sessions li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--qh-s-2) var(--qh-s-4); padding: var(--qh-s-4) 0; border-top: 1px solid var(--qh-line); }
 #ui-root .qh-sessions li:first-child { border-top: 0; padding-top: 0; }

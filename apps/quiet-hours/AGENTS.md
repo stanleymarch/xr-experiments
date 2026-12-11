@@ -310,3 +310,45 @@ harnesses receive nested instruction files; Cursor and Copilot receive their
 native rule formats. Skill procedures live in the selected harness's project
 skill directory and state when they apply.
 <!-- END iwsdk-agent-guidance -->
+
+<!-- Project guidance for QUIET//HOURS, maintained by hand: `iwsdk agents sync` leaves it alone. -->
+
+# QUIET//HOURS: Meta's docs and tools are the canon
+
+This experience is built on Meta's IWSDK for Horizon OS. For **every** task in
+this folder — code, UI, typography, lighting, comfort, interaction, XR,
+verification, review — consult Meta's own material first and name the source
+of each decision in your reply. Do not answer from memory about IWSDK,
+Horizon OS or Quest: the framework is Meta's, and its tools exist for agent
+development. The repository-wide rules are in the root `AGENTS.md`.
+
+## The tools, and when to call them
+
+| Tool | Call it for |
+|---|---|
+| `iwsdk-reference` MCP (8 tools; CLI: `npx @iwsdk/cli reference <op>`) | Any IWSDK API: `get_api_reference`, `find_usage_examples`, `find_by_relationship`, `find_dependents`, `search_code`, `list_ecs_components`, `list_ecs_systems`, `get_file_content`. Offline, matches the installed version. |
+| `iwsdk-runtime` MCP (63 tools; CLI: `npx @iwsdk/cli …`) | The live managed runtime: scene, ECS, browser, IWER, screenshots, profiling. Behaviour is verified here, never by TypeScript or build success alone. |
+| `metavr` MCP (38 tools) and the `metavr` CLI | Horizon OS and Quest documentation and device tools. `hz-quest-verify-first` runs before any Quest-specific claim. Recurring searches here: lighting and exposure, comfort, hand tracking and grabbing, locomotion, Horizon OS UI (MetaVrx UI Set). |
+| Meta skills | Read `skill://<name>` first when one applies: `hz-quest-verify-first`, `hz-iwsdk-webxr`, `hz-immersive-designer`, `hz-store-pwa`, `hz-vr-debug`, `hz-perfetto-debug`, `hz-simpleperf-debug`, `metavr-cli`, plus the project skills in `.agents/skills/iwsdk-*`. |
+| <https://iwsdk.dev/ai/> | The entry point for agent development; re-read it when the CLI changes. |
+
+## Rules for this folder
+
+- A UI, lighting, comfort or interaction decision names the Meta source it
+  follows (doc page, skill, reference symbol). Where the canon is silent, say
+  so and state the convention chosen instead.
+- Visual acceptance is part of every change: capture the frame (desktop flat
+  and the XR panel in IWER) and look at it. Numbers alone are not acceptance.
+- `CONCEPT.md` is the measure of the art. Every review checks the experience
+  against its philosophical claims — shared resources, non-human bodies,
+  composition and dedication, discomfort that is not programmed — not only
+  against tests.
+- Browser automation stays a last resort, as the IWSDK guidance above says,
+  and says why when used. Driving a room control through the interaction layer
+  with a real pointer click is such a case: it is not an ECS state.
+- If an MCP server is down (`Some servers failed to connect`), reconnect it
+  (`o2ctl mcp status`, `o2ctl mcp reconnect <name>`) before going on. Memory is
+  not a substitute.
+- A physical Quest 3 is the only proof of device behaviour. IWER, unit and e2e
+  results are reported as what they are; `docs/verification.md` keeps the
+  NOT VERIFIED list honest.

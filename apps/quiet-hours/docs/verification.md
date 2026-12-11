@@ -16,7 +16,7 @@
 | `QUIET_HOURS_LIVE_KEY=… npx playwright test test/e2e/live-remote.spec.ts` | **PASS** — живая сессия на роутере `openrouter/free` в production-сборке (§5) |
 | `QUIET_HOURS_LIVE_KEY=… node test/xr/live.mjs` | **LIVE XR PASS (14/14)** — сессия на роутере внутри XR, вмешательство человека лучом, ревизия в ответ (§5) |
 | `QUIET_HOURS_LIVE_KEY=… node test/bench/remote-probe.mjs --models openrouter/free --cases all --fallbacks true --reasoning-effort none` | **12/12 применимых ревизий** (11 с первой попытки) |
-| `node test/production-smoke.mjs https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/` | **PRODUCTION PASS (5/5)** на опубликованном сайте (2026-12-09, после merge PR #9 и #10) |
+| `node test/production-smoke.mjs https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/` | **PRODUCTION PASS (5/5)** на опубликованном сайте (2026-12-11, после merge PR #12; впервые 2026-12-09) |
 | `npm run bench:model -- --model lfm --cases 12 --max-new-tokens 192` | **NOT VERIFIED** — на хосте нет WebGPU-адаптера (см. §7) |
 
 Приёмка e2e выполнялась на одном свежем `npm run build`. Три пропущенных теста — живой OpenRouter без ключа в окружении (проверен с ключом 2026-12-08, §5) и Enter-VR в мобильном проекте (по дизайну там проверяется только стартовый экран).
@@ -234,9 +234,11 @@
 7. **Отказ вне досягаемости в XR** — нажатие в headless-стенде не дошло (§4); правило проверено unit-тестами, на гарнитуре — по чек-листу §9.
 8. **Нажатие по цели сразу после телепорта в XR** — в стенде не наблюдалось (§4); на гарнитуре — по чек-листу §9.
 
-## 8. Опубликованный адрес (2026-12-09)
+## 8. Опубликованный адрес (2026-12-09, 2026-12-11)
 
 PR #9 (ветка `feat/quiet-hours`) и PR #10 (печать позиции воспроизведения) слиты в `main`; workflow «Deploy to GitHub Pages» завершился успехом (build 1m58s / deploy 18s, повторно build 2m01s / deploy 16s). `test/production-smoke.mjs` на опубликованном URL настоящим браузером: документ 200; стартовый экран монтируется; каталог из пяти записей доходит до списка «Запись»; демо-сессия идёт под provenance SCRIPTED//DEMO; 34 запроса, все успешны и со своим типом (ни HTML вместо ресурса, ни 4xx/5xx, ни ошибок консоли). Это проверка статических путей и базы ассетов опубликованной сборки, не устройств и не модели.
+
+**2026-12-11.** PR #12 (ветка `feat/quiet-hours-evening`) слит в `main`; workflow «Deploy to GitHub Pages» завершился успехом. `test/production-smoke.mjs` на опубликованном URL настоящим браузером — **PRODUCTION PASS (5/5)**: документ 200; стартовый экран монтируется; каталог из пяти записей доходит до списка «Запись»; демо-сессия идёт под provenance SCRIPTED//DEMO; 38 запросов, все успешны и со своим типом. Новая сборка действительно на адресе: перепечённая текстура дерева отдаётся с новым размером (277 705 байт), на скриншоте — новый интерфейс. Это проверка статических путей и базы ассетов, не устройств и не модели.
 
 ## 9. Инструкция для проверки на физическом Quest 3
 

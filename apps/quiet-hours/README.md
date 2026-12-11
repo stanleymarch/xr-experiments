@@ -12,7 +12,7 @@
 
 В комплектном каталоге `public/replays/index.json`: **SCRIPTED//DEMO** (авторская демонстрация) и четыре записи настоящих сессий с удалённой моделью через бесплатный роутер OpenRouter (provenance `recorded-model`, 2026-12-08): композиции для себя и друг для друга, реакция на вмешательство человека, честно записанный отказ. Записи не редактировались: решения, сырые ответы модели и отказы — как они произошли.
 
-Адрес публикации: <https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/> — туда существующий GitHub Pages-пайплайн выкладывает опыт из `main` (`scripts/build-all.js`, без изменений в root); проверка опубликованной сборки — `node test/production-smoke.mjs <адрес>` (5/5, 2026-12-09). Приложение app-local принято, поэтому `listed: false` из `exp.json` снято; отсутствие физической Quest-проверки этим не замалчивается (см. выше).
+Адрес публикации: <https://stanleymarch.github.io/xr-experiments/iwsdk/quiet-hours/> — туда существующий GitHub Pages-пайплайн выкладывает опыт из `main` (`scripts/build-all.js`, без изменений в root); проверка опубликованной сборки — `node test/production-smoke.mjs <адрес>` (5/5, 2026-12-11). Приложение app-local принято, поэтому `listed: false` из `exp.json` снято; отсутствие физической Quest-проверки этим не замалчивается (см. выше).
 
 ## Запуск
 

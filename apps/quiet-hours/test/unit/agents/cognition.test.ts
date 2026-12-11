@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessages, buildObservation, estimateTokens, parseRevision, stripPhysical } from '../../../src/agents/index.js';
+import { buildMessages, buildObservation, EMITTER_REACH_M, estimateTokens, parseRevision, perceivedLight, stripPhysical } from '../../../src/agents/index.js';
 import { effectivePreferences, evaluateRule, RuleActivationEdges } from '../../../src/agents/cognition/rules.js';
 import { proceduralRevision, proceduralStartMs } from '../../../src/agents/cognition/procedural.js';
 import { LIMITS, HUMAN_ACTOR_ID } from '../../../src/simulation/types.js';
@@ -61,6 +61,26 @@ describe('declarative rule evaluation', () => {
     state.simulationTimeMs += 6000;
     expect(evaluateRule({ when: { kind: 'compositionDedicated', from: 'other', withinSec: 5 } }, { state, actorId: A, events: [...events, event] })).toBe(false);
     runtime.dispose();
+  });
+});
+
+describe('light on a surface', () => {
+  it('senses the light another inhabitant sheds, fading with distance under the shared lamp', () => {
+    const { state } = rig();
+    state.controls.ceiling_light = 0;
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0);
+    state.agents[B].emitter = 0.8;
+    // The lower and the far bed lie 1.59 m apart.
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBeCloseTo(0.8 * (1 - Math.hypot(1.85 - 1.78, 2.86 - 1.27) / EMITTER_REACH_M), 12);
+    // Next to the source almost all of it lands on the surface.
+    state.agents[A].position = { x: 1.8, y: 0.45, z: 2.7 };
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBeCloseTo(0.8 * (1 - Math.hypot(0.05, 0.16) / EMITTER_REACH_M), 12);
+    // The shared lamp outranks a faint pool; an own emitter counts like any other.
+    state.controls.ceiling_light = 0.5;
+    state.agents[B].emitter = 0.3;
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0.5);
+    state.agents[A].emitter = 0.6;
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0.6);
   });
 });
 

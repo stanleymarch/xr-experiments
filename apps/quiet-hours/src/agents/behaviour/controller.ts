@@ -5,6 +5,7 @@ import { LIMITS } from '../../simulation/types.js';
 import type { ActionCommand, ActorId, AgentState, Composition, IntentionKind, Vec3, WorldEvent, WorldState } from '../../simulation/types.js';
 import type { AgentHost, BehaviourLogEntry, SalientReason } from '../../runtime/contracts.js';
 import { effectivePreferences, RuleActivationEdges } from '../cognition/rules.js';
+import { perceivedLight } from '../observation.js';
 
 interface Plan { key: string; kind: IntentionKind; command: ActionCommand; channel?: 'light' | 'sound' | 'spatial'; propId?: string }
 interface Active { key: string; kind: IntentionKind; failures: number }
@@ -170,7 +171,7 @@ export class BehaviourController {
       if ((!pulse && !actor.sound) || due) {
         const phase = (now - this.compositionStartMs) / (sound.periodSec * 1000);
         const frequencyHz = Math.max(LIMITS.soundFreqMin, Math.min(LIMITS.soundFreqMax, sound.frequencyHz * (sound.principle === 'rustle-drift' ? 1 + 0.12 * Math.sin(phase) : sound.principle === 'drone-stack' ? 1 + (Math.floor(phase) % 3) * 0.125 : 1)));
-        const command: ActionCommand = actor.sound && !pulse ? { action: 'MODULATE_SOUND', target: this.actorId, value: { gain: sound.gain, frequencyHz } } : { action: 'PLAY_SOUND', target: this.actorId, value: { preset: pulse ? 'pulse' : sound.principle === 'rustle-drift' ? 'rustle' : 'hum', gain: sound.gain, frequencyHz, durationSec: pulse ? Math.min(1, sound.periodSec / 2) : 30 } };
+        const command: ActionCommand = actor.sound && !pulse ? { action: 'MODULATE_SOUND', target: this.actorId, value: { preset: sound.principle === 'rustle-drift' ? 'rustle' : 'hum', gain: sound.gain, frequencyHz } } : { action: 'PLAY_SOUND', target: this.actorId, value: { preset: pulse ? 'pulse' : sound.principle === 'rustle-drift' ? 'rustle' : 'hum', gain: sound.gain, frequencyHz, durationSec: pulse ? Math.min(1, sound.periodSec / 2) : 30 } };
         return { key, kind: 'composition', command, channel: 'sound' };
       }
     }
@@ -201,7 +202,21 @@ export class BehaviourController {
       if (spatial.principle === 'cluster') { x += index % 2 * 0.1; z += Math.floor(index / 2) * 0.1; }
       if (spatial.principle === 'ring') { x += Math.cos(angle) * 0.2; z += Math.sin(angle) * 0.2; }
       if (spatial.principle === 'scatter') { x += Math.sin(index * 2.4 + composition.seq) * 0.25; z += Math.cos(index * 1.7 + composition.seq) * 0.25; }
-      if (spatial.principle === 'edge') { x = zone.rect.x[0] + prop.size / 2 + 0.02; z += (index - 1) * 0.19; }
+      if (spatial.principle === 'edge') {
+        // Along the border of the audience's place nearest the composer, the one
+        // an arm reaches: a fixed side could lie beyond reach and the line would break.
+        const inset = prop.size / 2 + 0.02, reach = (coordinate: number, low: number, high: number) => Math.min(high, Math.max(low, coordinate));
+        const spread = (index - (spatial.count - 1) / 2) * 0.19;
+        const bx = reach(actor.position.x, zone.rect.x[0] + inset, zone.rect.x[1] - inset), bz = reach(actor.position.z, zone.rect.z[0] + inset, zone.rect.z[1] - inset);
+        const sides = [
+          { x: zone.rect.x[0] + inset, z: reach(bz + spread, zone.rect.z[0] + inset, zone.rect.z[1] - inset) },
+          { x: zone.rect.x[1] - inset, z: reach(bz + spread, zone.rect.z[0] + inset, zone.rect.z[1] - inset) },
+          { x: reach(bx + spread, zone.rect.x[0] + inset, zone.rect.x[1] - inset), z: zone.rect.z[0] + inset },
+          { x: reach(bx + spread, zone.rect.x[0] + inset, zone.rect.x[1] - inset), z: zone.rect.z[1] - inset },
+        ];
+        const nearest = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - actor.position.x, a.z - actor.position.z) - Math.hypot(b.x - actor.position.x, b.z - actor.position.z);
+        ({ x, z } = sides.reduce((best, side) => (nearest(side, best) < 0 ? side : best)));
+      }
       const points = listPropSpots(state, target, prop.size).filter((point) => actorCanReach(state, this.actorId, point) && isValidPropPosition(state, point, prop.size, prop.id));
       points.sort((a, b) => Math.hypot(a.x - x, a.z - z) - Math.hypot(b.x - x, b.z - z));
       const position = points[0];
@@ -213,7 +228,7 @@ export class BehaviourController {
 
   private drive(state: WorldState, actor: AgentState, events: readonly WorldEvent[]): Plan | null {
     const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events }), deadband = LIMITS.driveDeadband;
-    const perceived = Math.max(state.controls.ceiling_light, actor.emitter), illumination = prefs.illumination;
+    const perceived = perceivedLight(state, this.actorId, state.simulationTimeMs), illumination = prefs.illumination;
     if (Math.abs(illumination - 0.5) > deadband && Math.abs(illumination - perceived) > deadband) {
       const command = this.control(state, { action: 'SET_LIGHT', target: 'ceiling_light', value: illumination }, 'ceiling_light');
       if (command) return { key: 'illumination', kind: 'drive', command };

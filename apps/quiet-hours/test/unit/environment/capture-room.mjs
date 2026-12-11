@@ -7,7 +7,8 @@ import sharp from 'sharp';
 // A temporary second view replaces (hides) the initial view only during captures.
 export default async function run({ page, frame, workspaceRoot }) {
   await page.setViewportSize({ width: 800, height: 640 });
-  await frame.waitForFunction(() => window.FRAMEWORK_MCP_RUNTIME?.world?.scene?.getObjectByName('room'), undefined, { timeout: 20000 });
+  // Run after `iwsdk browser reload`: a cold page loads every asset from disk.
+  await frame.waitForFunction(() => window.FRAMEWORK_MCP_RUNTIME?.world?.scene?.getObjectByName('room'), undefined, { timeout: 120000 });
   const state = await frame.evaluateHandle(async () => {
     const world = window.FRAMEWORK_MCP_RUNTIME.world;
     const old = world.scene.getObjectByName('room');
@@ -22,30 +23,45 @@ export default async function run({ page, frame, workspaceRoot }) {
     for (const [key, material] of Object.entries(sets)) textures[key] = { color: material.map, normal: material.normalMap, roughness: material.roughnessMap };
     const room = createRoomView({ quality: 'high', textures, sky: world.scene.background ?? undefined, camera: world.camera });
     old.visible = false;
+    // The room the visitor sees is this hard room dressed with bedding, a curtain and day clothes.
+    const soft = await import('/src/environment/soft-goods/index.ts');
+    const foldedPanel = room.root.getObjectByName('room-curtain-folded-panel');
+    if (foldedPanel) foldedPanel.visible = false;
+    let goods = [], goodsQuality = null;
+    const dress = (preset, curtainOpen) => {
+      if (goodsQuality !== preset) {
+        for (const view of goods) view.dispose();
+        goods = [soft.createBedding(preset), soft.createCurtain(preset), soft.createDayClothes(preset)];
+        for (const view of goods) room.root.add(view.root);
+        goodsQuality = preset;
+      }
+      goods[1].setOpen(curtainOpen);
+      goods[1].update(10, 0);
+    };
     const entity = world.createTransformEntity(room.root, world.getSceneEntity('room-root'));
     const cameraPosition = world.camera.position.clone(), cameraQuaternion = world.camera.quaternion.clone();
-    return { world, old, room, entity, cameraPosition, cameraQuaternion };
+    return { world, old, room, entity, cameraPosition, cameraQuaternion, dress, get goods() { return goods; } };
   });
-  // day = setDaylight, ceiling = ceiling_light control. Lamp off at day means
-  // the room is lit only through the window; lamp on at night is the domestic look.
+  // Evening throughout: the lamp is the room's own light, the sky comes in only
+  // through an open sash and an open curtain (aperture 1), and both closed with
+  // the lamp off is the dark room.
   const scenarios = [
-    { name: 'entrance-day-high', quality: 'high', day: 1, ceiling: 0, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
-    { name: 'window-door-high', quality: 'high', day: 1, ceiling: 0, position: [0.2, 1.6, -2.88], target: [0.05, 1.25, 0] },
-    { name: 'upper-berth-high', quality: 'high', day: 1, ceiling: 0, position: [0.73, 2.05, -0.87], target: [-0.75, 1.65, -1.3] },
-    { name: 'lower-berth-high', quality: 'high', day: 1, ceiling: 0, position: [0.77, 0.82, -1.22], target: [-0.7, 0.85, -1.5] },
-    { name: 'upper-berth-lamp-high', quality: 'high', day: 0, ceiling: 1, position: [0.73, 2.05, -0.87], target: [-0.75, 1.65, -1.3] },
-    { name: 'entrance-night-high', quality: 'high', day: 0, ceiling: 1, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
-    { name: 'entrance-night-low', quality: 'low', day: 0, ceiling: 1, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
-    { name: 'entrance-dark-high', quality: 'high', day: 0, ceiling: 0, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
-    { name: 'entrance-day-low', quality: 'low', day: 1, ceiling: 0, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
+    { name: 'entrance-lamp-high', quality: 'high', ceiling: 1, aperture: 1, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
+    { name: 'window-door-lamp-high', quality: 'high', ceiling: 1, aperture: 1, position: [0.2, 1.6, -2.88], target: [0.05, 1.25, 0] },
+    { name: 'upper-berth-lamp-high', quality: 'high', ceiling: 1, aperture: 0, position: [0.73, 2.05, -0.87], target: [-0.75, 1.65, -1.3] },
+    { name: 'lower-berth-lamp-high', quality: 'high', ceiling: 1, aperture: 0, position: [0.77, 0.82, -1.22], target: [-0.7, 0.85, -1.5] },
+    { name: 'entrance-lamp-low', quality: 'low', ceiling: 1, aperture: 0, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
+    { name: 'entrance-sky-high', quality: 'high', ceiling: 0, aperture: 1, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
+    { name: 'entrance-dark-high', quality: 'high', ceiling: 0, aperture: 0, position: [0, 1.6, 0], target: [0.2, 1.25, -2.95] },
   ];
   const results = [];
   try {
     for (const scenario of scenarios) {
       const { imageData, ...measured } = await state.evaluate((s, scenario) => {
-        s.room.setQuality(scenario.quality); s.room.setDaylight(scenario.day);
+        s.room.setQuality(scenario.quality);
+        s.dress(scenario.quality, scenario.aperture);
         s.room.setControl('ceiling_light', scenario.ceiling);
-        s.room.setControl('curtain', 1); s.room.setControl('window', 1);
+        s.room.setControl('curtain', scenario.aperture); s.room.setControl('window', scenario.aperture);
         for (let i = 0; i < 12; i++) s.room.update(0.1, i / 10);
         const camera = s.world.camera, position = camera.position.clone().set(...scenario.position);
         camera.parent.updateWorldMatrix(true, false); camera.parent.worldToLocal(position); camera.position.copy(position);
@@ -61,7 +77,7 @@ export default async function run({ page, frame, workspaceRoot }) {
         return {
           imageData, render,
           shadowLights: s.room.root.children.filter(object => object.isLight && object.castShadow).map(object => object.name),
-          shadowMap: s.room.root.getObjectByName(scenario.day ? 'room-window-daylight' : 'room-ceiling-light').shadow.mapSize.x,
+          shadowMap: s.room.root.children.find(object => object.isLight && object.castShadow)?.shadow.mapSize.x ?? 0,
           glare: { visible: glare.visible, opacity: glare.material.opacity, scale: glare.scale.x },
           sky: { background: !!scene.background?.isTexture, backgroundIntensity: scene.backgroundIntensity },
         };
@@ -81,6 +97,7 @@ export default async function run({ page, frame, workspaceRoot }) {
       const result = [];
       for (const value of [0, 1]) {
         for (const target of ['door', 'window', 'curtain', 'laptop_lid']) s.room.setControl(target, value);
+        s.dress('high', value);
         for (let i = 0; i < 12; i++) s.room.update(0.1, i / 10);
         result.push({ value, door: s.room.root.getObjectByName('room-door-hinge').rotation.y, window: s.room.root.getObjectByName('room-window-sash').rotation.y, curtain: s.room.root.getObjectByName('room-curtain').scale.x, lid: s.room.root.getObjectByName('room-laptop-lid-pivot').rotation.x, daylight: s.room.root.getObjectByName('room-window-daylight').intensity });
       }
@@ -94,35 +111,34 @@ export default async function run({ page, frame, workspaceRoot }) {
       assert.ok(result.render.calls > 0, `${result.name}: no rendered calls`);
       assert.ok(result.render.calls <= (result.quality === 'low' ? 80 : 140), `${result.name}: draw-call budget exceeded`);
       assert.ok(result.render.triangles <= 250000, `${result.name}: triangle budget exceeded`);
-      assert.equal(result.shadowMap, result.quality === 'low' ? 512 : 1024);
-      assert.ok(result.sky.background, `${result.name}: HDR sky background missing`);
-    }
-    assert.equal(byName['entrance-day-high'].shadowLights.length, 1);
-    assert.ok(byName['entrance-day-high'].sky.backgroundIntensity > 0.9, 'day sky intensity');
-    assert.ok(byName['entrance-night-high'].sky.backgroundIntensity < 0.35, 'night sky should sit at dusk intensity');
-    // The lamp alone relights the whole room; daylight alone lights it through the window.
-    for (const name of ['entrance-day-high', 'entrance-day-low']) {
-      assert.ok(byName[name].light.wallPatchMean >= 0.60, `${name}: wall too dim`);
-      assert.ok(byName[name].light.frameMean >= 0.35, `${name}: frame too dim`);
-    }
-    for (const name of ['entrance-night-high', 'entrance-night-low']) {
-      assert.ok(byName[name].light.wallPatchMean >= 0.45, `${name}: wall too dim`);
-      assert.ok(byName[name].light.frameMean >= 0.30, `${name}: frame too dim`);
-    }
-    assert.ok(byName['entrance-dark-high'].light.frameMean < 0.12, 'Night with lamp off is not dark');
-    // Glare: strong for the upper seated eyes with the lamp on, absent at lamp off.
-    const upperLamp = byName['upper-berth-lamp-high'].glare;
-    const upperDay = byName['upper-berth-high'].glare;
-    const entranceNight = byName['entrance-night-high'].glare;
-    assert.ok(upperLamp.visible && upperLamp.opacity > 0.5, 'Upper-berth glare missing');
-    assert.ok(upperLamp.scale > entranceNight.scale, 'Glare should grow toward the bulb');
-    assert.equal(upperDay.visible, false, 'Glare must be invisible with the lamp off');
-    assert.ok(entranceNight.opacity < 0.35, 'Entrance glare should stay subtle');
+      const caster = result.ceiling ? ['room-ceiling-light'] : result.aperture ? ['room-window-daylight'] : [];
+    assert.deepEqual(result.shadowLights, caster, `${result.name}: shadow caster`);
+    assert.equal(result.shadowMap, caster.length ? (result.quality === 'low' ? 512 : 1024) : 0);
+    assert.ok(result.sky.background, `${result.name}: HDR sky background missing`);
+    assert.ok(Math.abs(result.sky.backgroundIntensity - 0.22) < 1e-6, `${result.name}: the sky must keep its evening intensity`);
+  }
+  // The lamp alone relights the whole room; the evening sky alone lights it measurably, and less.
+  for (const result of results.filter((entry) => entry.ceiling === 1)) {
+    // The wall patch is cut for the entrance framing; other viewpoints are judged by the whole frame.
+    if (/^entrance-/u.test(result.name)) assert.ok(result.light.wallPatchMean >= 0.45, `${result.name}: wall too dim`);
+    assert.ok(result.light.frameMean >= 0.30, `${result.name}: frame too dim`);
+  }
+  assert.ok(byName['entrance-sky-high'].light.frameMean >= 0.03, 'The open window does not let the evening sky in');
+  assert.ok(byName['entrance-sky-high'].light.frameMean > byName['entrance-dark-high'].light.frameMean, 'An open window must lighten a dark room');
+  assert.ok(byName['entrance-dark-high'].light.frameMean < 0.12, 'Lamp off and window closed is not dark');
+  // Glare: strong for the upper seated eyes with the lamp on, absent at lamp off.
+  const upperLamp = byName['upper-berth-lamp-high'].glare;
+  const entranceLamp = byName['entrance-lamp-high'].glare;
+  const entranceSky = byName['entrance-sky-high'].glare;
+  assert.ok(upperLamp.visible && upperLamp.opacity > 0.5, 'Upper-berth glare missing');
+  assert.ok(upperLamp.scale > entranceLamp.scale, 'Glare should grow toward the bulb');
+  assert.equal(entranceSky.visible, false, 'Glare must be invisible with the lamp off');
+  assert.ok(entranceLamp.opacity < 0.35, 'Entrance glare should stay subtle');
     const [closed, open] = controls.result;
     for (const key of ['door', 'window', 'lid']) assert.ok(Math.abs(closed[key]) < 1e-6);
     assert.ok(open.door < -1.5 && open.window < -1.4 && open.lid < -1.8);
     assert.equal(closed.curtain, 1); assert.ok(Math.abs(open.curtain - 0.12) < 1e-6);
-    assert.equal(closed.daylight, 0); assert.ok(open.daylight > 1.4);
+    assert.equal(closed.daylight, 0); assert.ok(Math.abs(open.daylight - 1.1) < 1e-6);
     assert.deepEqual(controls.veil, { visible: true, opacity: 1 });
     assert.deepEqual(controls.interactionKeys.sort(), ['curtain_pull', 'door_handle', 'laptop', 'laptop_screen', 'light_switch', 'window_latch']);
     return {
@@ -130,7 +146,7 @@ export default async function run({ page, frame, workspaceRoot }) {
       controls,
     };
   } finally {
-    await state.evaluate(s => { s.room.dispose(); s.entity.dispose(); s.old.visible = true; s.world.camera.position.copy(s.cameraPosition); s.world.camera.quaternion.copy(s.cameraQuaternion); });
+    await state.evaluate(s => { for (const view of s.goods) view.dispose(); s.room.dispose(); s.entity.dispose(); s.old.visible = true; s.world.camera.position.copy(s.cameraPosition); s.world.camera.quaternion.copy(s.cameraQuaternion); });
     await state.dispose();
   }
 }

@@ -12,9 +12,9 @@ export default async function run({ frame }) {
     .some((button) => /^(Start (in desktop|on desktop)|Начать на компьютере)/.test(button.textContent.trim())), { timeout: 30000 });
   const intelligence = frame.locator('select').filter({ has: frame.locator('option[value="remote"]') }).first();
   await intelligence.selectOption('remote');
-  const model = frame.locator('select').filter({ has: frame.locator('option[value="openrouter/free"]') }).first();
-  await model.waitFor({ state: 'attached', timeout: 30000 });
-  const selectedModel = await model.inputValue();
+  // The free router is the only route: no model is offered or chosen.
+  const modelPickers = await frame.locator('#ui-root select').filter({ has: frame.locator('option[value="openrouter/free"]') }).count();
+  if (modelPickers !== 0) return { error: `a model picker is offered (${modelPickers})` };
   await frame.locator('#ui-root input[type="password"]').evaluate((input, value) => { input.value = value; }, key);
   await frame.evaluate(() => {
     [...document.querySelectorAll('button')].find((button) => /^(Connect key|Подключить ключ)$/u.test(button.textContent.trim()))?.click();
@@ -34,5 +34,5 @@ export default async function run({ frame }) {
     const hud = document.querySelector('.qh-status');
     return hud !== null && hud.textContent.trim().length > 4;
   }, { timeout: 45000 });
-  return { started: true, selectedModel, keyFieldCleared: keyFieldAfter === '', status: await frame.locator('.qh-status').textContent() };
+  return { started: true, route: 'openrouter/free', keyFieldCleared: keyFieldAfter === '', status: await frame.locator('.qh-status').textContent() };
 }

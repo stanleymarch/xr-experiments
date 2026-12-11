@@ -45,12 +45,10 @@ test.describe('procedural session', () => {
     // end in a WAIT, and neither counts as a world change, so the world
     // revision need not move at all.
     await expect(ui.labSection(page, 'decisions').locator('pre'), 'a first cognitive revision').not.toHaveText(anyLanguage('empty'), { timeout: 15_000 });
-    const after = await readSnapshot(page);
-    // The LAB state record refreshes once per animation frame; the test fixture
-    // batches frames every 800 ms, so the "before" reading can lag reality by
-    // up to one batch.
-    expect(after.session.simulationTimeMs - before.session.simulationTimeMs).toBeGreaterThan(400);
-    expect(after.session.paused).toBe(false);
+    // The LAB state record refreshes once per animation frame and the test fixture batches frames
+    // every 800 ms: a quick first turn can be logged before the record has moved once.
+    await expect.poll(async () => (await readSnapshot(page)).session.simulationTimeMs - before.session.simulationTimeMs, 'the clock keeps running without any input', { timeout: 10_000 }).toBeGreaterThan(400);
+    expect((await readSnapshot(page)).session.paused).toBe(false);
   });
 
   test('the LAB shows its disclaimer and the operational conflict definition', async ({ page }) => {

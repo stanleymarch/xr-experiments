@@ -128,6 +128,16 @@ export function buildScriptedDemo(seed = 1): SessionEnvelope {
   issue(visitor, { action: 'LEAVE' }, 'scripted/visitor-leaves');
   settle(2000);
   issue(B, { action: 'SET_DOOR', target: 'door', value: 0 }, 'scripted/door-closed');
+  // The gesture of the work: RESIDENT//01 dedicates a composition to RESIDENT//02,
+  // a slow breath of light from its own body. It is offered, not agreed on.
+  issue(A, { action: 'SET_COMPOSITION', value: { audience: B, light: { principle: 'breathing', level: 0.5, periodSec: 10, target: 'own_emitter' } } }, 'scripted/composition-for-02');
+  for (let breath = 0; breath < 2; breath += 1) {
+    // Each breath takes the declared ten-second period: five seconds out, five seconds in.
+    issue(A, { action: 'SET_LOCAL_LIGHT', target: 'own_emitter', value: 0.1 }, 'scripted/breath-out');
+    tick(clock + 5000);
+    issue(A, { action: 'SET_LOCAL_LIGHT', target: 'own_emitter', value: 0.5 }, 'scripted/breath-in');
+    tick(clock + 5000);
+  }
   tick(Math.max(clock + 2000, 96_000));
   issue(A, { action: 'WAIT', waitSec: 20 }, 'scripted/quiet');
   issue(B, { action: 'WAIT', waitSec: 20 }, 'scripted/quiet');

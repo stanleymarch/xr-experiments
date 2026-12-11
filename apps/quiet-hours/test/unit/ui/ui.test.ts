@@ -45,9 +45,9 @@ function labFixture(): LabView {
   };
 }
 
-/** Code points the shipped face can draw, read from its `cmap` (formats 4 and 12). */
-function geologicaCodePoints(): Set<number> {
-  const bytes = readFileSync(new URL('../../../public/assets/fonts/Geologica-Regular.ttf', import.meta.url));
+/** Code points a shipped TrueType face can draw, read from its `cmap` (formats 4 and 12). */
+function codePointsOf(file: string): Set<number> {
+  const bytes = readFileSync(new URL(`../../../public/assets/fonts/${file}`, import.meta.url));
   const u16 = (at: number) => bytes.readUInt16BE(at);
   const u32 = (at: number) => bytes.readUInt32BE(at);
   let cmap = -1;
@@ -163,7 +163,7 @@ describe('world-space panel visibility', () => {
     expect(new Set(XR_FONT_CHARSET).size, 'charset lists each glyph once').toBe(XR_FONT_CHARSET.length);
   });
   it('ships a Geologica face that contains every atlas character', () => {
-    const drawable = geologicaCodePoints();
+    const drawable = codePointsOf('Geologica-Regular.ttf');
     const missing = [...XR_FONT_CHARSET].filter((character) => character.codePointAt(0)! > 0x20 && !drawable.has(character.codePointAt(0)!));
     expect(missing).toEqual([]);
   });
@@ -180,11 +180,25 @@ describe('world-space panel visibility', () => {
     for (const name of ['safety', 'lab']) {
       const source = readFileSync(new URL(`../../../public/ui/${name}.uikitml`, import.meta.url), 'utf8');
       const rules = new Map([...source.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/gu)].map((match) => [match[1], match[2]]));
-      const spans = [...source.matchAll(/<span\b([^>]*)>/gu)];
-      expect(spans.length, name).toBeGreaterThan(0);
-      for (const [, attributes] of spans) {
+      const written = [...source.matchAll(/<(?:span|ButtonLabel)\b([^>]*\bid="[^"]+"[^>]*)>/gu)];
+      expect(written.length, name).toBeGreaterThan(0);
+      for (const [, attributes] of written) {
         const className = /\bclass="([^"]+)"/u.exec(attributes)?.[1] ?? '';
-        expect(rules.get(className), `${name}: <span ${attributes}>`).toContain("font-family: 'Geologica'");
+        expect(rules.get(className), `${name}: <${attributes}>`).toContain("font-family: 'Geologica'");
+      }
+    }
+  });
+  it('draws the static titles with the bundled Latin Unbounded face, which covers every title glyph', () => {
+    const drawable = codePointsOf('unbounded-bold-latin.ttf');
+    for (const name of ['safety', 'lab']) {
+      const source = readFileSync(new URL(`../../../public/ui/${name}.uikitml`, import.meta.url), 'utf8');
+      const rules = new Map([...source.matchAll(/\.([\w-]+)\s*\{([^}]*)\}/gu)].map((match) => [match[1], match[2]]));
+      for (const [, attributes, text] of source.matchAll(/<span\b([^>]*)>([^<]*)<\/span>/gu)) {
+        if (/\bid="/u.test(attributes)) continue;
+        const className = /\bclass="([^"]+)"/u.exec(attributes)?.[1] ?? '';
+        expect(rules.get(className), `${name}: title`).toContain("font-family: 'Unbounded'");
+        const missing = [...text].filter((character) => character.trim() !== '' && !drawable.has(character.codePointAt(0)!));
+        expect(missing, `${name}: title "${text}"`).toEqual([]);
       }
     }
   });

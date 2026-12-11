@@ -2,7 +2,7 @@ import { VIEWPOINTS } from '../environment/room-layout.js';
 import type { ViewpointDef } from '../environment/room-layout.js';
 import type { Vec3 } from '../simulation/types.js';
 
-export type ViewpointId = 'floor_standing' | 'floor_seated' | 'lower_bed' | 'upper_bed';
+export type ViewpointId = 'floor_standing' | 'floor_seated' | 'lower_bed' | 'window_bed' | 'upper_bed';
 export function viewpoint(id: ViewpointId): ViewpointDef {
   return VIEWPOINTS.find((item) => item.id === id)!;
 }

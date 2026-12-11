@@ -18,7 +18,7 @@ import type { RecordingDescriptor } from '../replay/index.js';
 import type { ModelCacheView, RemoteView, StoredSession } from './contracts.js';
 import type { SessionSummary as StoredSessionSummary } from '../simulation/types.js';
 
-export type ViewpointId = 'floor_standing' | 'floor_seated' | 'lower_bed' | 'upper_bed';
+export type ViewpointId = 'floor_standing' | 'floor_seated' | 'lower_bed' | 'window_bed' | 'upper_bed';
 
 export interface SessionStoreSource {
   open(): Promise<SessionStoreHandle>;
@@ -79,9 +79,8 @@ export interface RemoteIntel {
   refreshCatalog(): Promise<void>;
   connect(key: string): Promise<boolean>;
   disconnect(): void;
-  selectModel(id: string): void;
   setCap(cap: number): void;
-  /** null until a key is connected and a free model is selected. */
+  /** null until a key is connected and the free catalog is loaded. */
   createProvider(options: RemoteProviderOptions): DecisionProvider | null;
   subscribe(listener: () => void): () => void;
 }

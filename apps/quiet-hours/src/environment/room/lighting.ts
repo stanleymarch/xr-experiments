@@ -11,9 +11,11 @@ export const ROOM_SKY_HDRI_ID = 'room-sky-hdri';
  * the HDRI's warm sun break: the panorama's hotspot sits near azimuth 212°.
  */
 export const ROOM_SKY_ROTATION_Y = Math.PI / 2;
-/** Scene background intensity at setDaylight(0) (dusk) and at 1 (daylight). */
-export const SKY_INTENSITY_DUSK = 0.22;
-export const SKY_INTENSITY_DAY = 1;
+/**
+ * Scene background intensity: the overcast evening sky outside the window,
+ * the brightest thing in a dark room and never blown out to white.
+ */
+export const SKY_INTENSITY = 0.22;
 
 export const clamp01 = (value: number): number =>
   Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
@@ -34,6 +36,23 @@ export interface LampOutput {
 export function lampOutput(value: number): LampOutput {
   const v = clamp01(value);
   return { light: v * 36, emissive: v * 3.4, ambient: 0.014 + v * 1.4 };
+}
+
+export interface WindowLightOutput {
+  /** Directional light of the sky through the opening (cool, from outside). */
+  daylight: number;
+  /** Hemisphere fill the opening adds to the whole room. */
+  fill: number;
+}
+
+/**
+ * How much of the evening sky an opening lets in. `aperture` is the sash
+ * multiplied by the curtain (1 = both open): a quarter of the lamp's reach
+ * at most, so the lamp stays the room's main source of light.
+ */
+export function windowLight(aperture: number): WindowLightOutput {
+  const a = clamp01(aperture);
+  return { daylight: a * 1.1, fill: a * 0.45 };
 }
 
 export interface GlareOutput {

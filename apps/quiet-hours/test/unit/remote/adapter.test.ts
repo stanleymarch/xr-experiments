@@ -1,8 +1,8 @@
 /**
- * Route selection and request shape of the remote adapter: OpenRouter's free
- * router is the default, no specific model is pinned by the app, a chosen
- * model is kept while it stays free, and every provider leaves the adapter
- * with the request settings that were measured against the live service.
+ * Route and request shape of the remote adapter: OpenRouter's free router is
+ * the only route, no specific model is ever pinned or chosen by the app, and
+ * every provider leaves the adapter with the request settings that were
+ * measured against the live service.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { RemoteIntelAdapter } from '../../../src/app/adapters.js';
@@ -58,27 +58,14 @@ async function create(): Promise<RemoteIntelAdapter> {
 
 const completions = () => fetchMock.mock.calls.filter(([url]) => url.endsWith('/chat/completions'));
 
-test('the free router is the default route and leads the picker', async () => {
+test('the free router is the only route: nothing is fetched before REMOTE and no model is chosen', async () => {
   const remote = await create();
-  expect(remote.view().selectedModelId, 'nothing is selected or fetched before REMOTE').toBeNull();
+  expect(remote.view().catalog, 'nothing is fetched before REMOTE').toEqual([]);
+  expect(fetchMock, 'no request before REMOTE').not.toHaveBeenCalled();
   await remote.refreshCatalog();
   const view = remote.view();
-  expect(view.selectedModelId).toBe(ROUTER);
   expect(view.catalog.map((entry) => entry.id)).toEqual([ROUTER, 'a/first:free', 'b/second:free']);
-});
-
-test('a chosen free model is kept across refreshes; one that left the catalog is not replaced silently', async () => {
-  const remote = await create();
-  await remote.refreshCatalog();
-  remote.selectModel('b/second:free');
-  expect(remote.view().selectedModelId).toBe('b/second:free');
-  await remote.refreshCatalog();
-  expect(remote.view().selectedModelId, 'an explicit choice survives a refresh').toBe('b/second:free');
-  remote.selectModel('paid/model');
-  expect(remote.view().selectedModelId, 'only catalog models can be chosen').toBe('b/second:free');
-  catalog = [model('a/first:free')];
-  await remote.refreshCatalog();
-  expect(remote.view().selectedModelId).toBeNull();
+  expect(view, 'the view exposes no model choice').not.toHaveProperty('selectedModelId');
 });
 
 test('every provider uses the free router and the measured request shape, never a pinned model', async () => {

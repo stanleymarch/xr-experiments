@@ -7,6 +7,7 @@
  * notices. World truth lives in `SessionRuntime`; the controller never keeps
  * a second copy of the room.
  */
+import { FREE_ROUTER_ID } from '../inference/remote/catalog.js';
 import { createInitialState } from '../simulation/state.js';
 import { seekToTime } from '../simulation/replay.js';
 import {
@@ -146,7 +147,7 @@ function compositionSummary(agent: WorldState['agents'][string]): {
   if (composition.acoustic) parts.push(`acoustic:${composition.acoustic.principle}`);
   if (composition.spatial) parts.push(`spatial:${composition.spatial.principle}`);
   return {
-    text: `${parts.join(', ') || 'empty'}${composition.audience === 'self' ? '' : ` → ${composition.audience}`}`,
+    text: `${parts.join(', ') || 'empty'}${composition.audience === 'self' ? '' : ` -> ${composition.audience}`}`,
     audience: composition.audience,
   };
 }
@@ -309,6 +310,7 @@ export class AppController implements AppBridge {
           intention: agent.intention?.motive ?? null,
         })),
         humanStance: state.human.stance,
+        human: { position: { ...state.human.position }, zoneId: state.human.zoneId },
         looseProps: Object.keys(state.props).length,
         visitors: agents.filter((agent) => agent.kind === 'visitor').length,
       },
@@ -491,7 +493,7 @@ export class AppController implements AppBridge {
       }
       const view = this.deps.remote.view();
       const remoteAttempts = { used: 0, cap: clampCap(options.remoteSessionCap ?? view.attemptsCap) };
-      const metadata = this.makeMetadata(mode, 'live-remote', view.selectedModelId ?? undefined);
+      const metadata = this.makeMetadata(mode, 'live-remote', FREE_ROUTER_ID);
       const provider = this.deps.remote.createProvider({
         sessionId: metadata.id,
         getAttemptsUsed: () => remoteAttempts.used,
@@ -1071,10 +1073,6 @@ export class AppController implements AppBridge {
   disconnectRemote(): void {
     this.deps.remote.disconnect();
     this.notice('notice.remoteDisconnected', 'info', undefined, 4000);
-  }
-
-  selectRemoteModel(id: string): void {
-    this.deps.remote.selectModel(id);
   }
 
   setRemoteCap(cap: number): void {

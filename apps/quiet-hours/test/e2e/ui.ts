@@ -44,7 +44,6 @@ export const ui = {
   remote: (page: Page) => ui.intelligenceSection(page).locator(':scope > section.qh-section', heading(page, 'remoteLabel')),
   remoteKey: (page: Page) => ui.remote(page).locator('input[type="password"]'),
   remoteConnect: (page: Page) => ui.remote(page).getByRole('button', { name: anyLanguage('connect') }),
-  remoteModel: (page: Page) => ui.remote(page).locator('select'),
   refreshCatalog: (page: Page) => ui.remote(page).getByRole('button', { name: anyLanguage('refreshCatalog') }),
   model: (page: Page) => ui.intelligenceSection(page).locator(':scope > section.qh-section', heading(page, 'model')),
   downloadButton: (page: Page) => ui.model(page).getByRole('button', { name: anyLanguage('download') }),
@@ -208,6 +207,8 @@ export function horizontalOverflow(page: Page): Promise<string[]> {
     }
     for (const element of document.querySelectorAll('#ui-root, #ui-root *')) {
       if (!element.checkVisibility()) continue;
+      // Visually hidden text (`.qh-sr`) is clipped to a one-pixel box on purpose; it lays nothing out.
+      if (element.closest('.qh-sr')) continue;
       if (element.scrollWidth > element.clientWidth + 1) offenders.push(`${describe(element)} scrollWidth ${element.scrollWidth} > ${element.clientWidth}`);
     }
     return offenders;

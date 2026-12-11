@@ -1,7 +1,7 @@
 import {
   BoxGeometry, CircleGeometry, Color, DistanceGrabbable, Euler, Grabbed, GrabSystem, Hovered,
-  LocomotionSystem, Mesh, MeshBasicMaterial, MovementMode, Pressed,
-  Quaternion, RayInteractable, SlideSystem, TeleportSystem, TurnSystem, TurningMethod,
+  LocomotionSystem, Mesh, MeshBasicMaterial, MovementMode,
+  Quaternion, RayInteractable, SlideSystem, TeleportSystem, TurnSystem, TurningMethod, TwoHandsGrabbable,
   Vector3, VisibilityState, createSystem,
 } from '@iwsdk/core';
 import type { Entity, Material, Object3D, World } from '@iwsdk/core';
@@ -15,13 +15,19 @@ import { VeilFade, isInsideUpperEnvelope } from './envelope.js';
 import { restingPreview } from './prop-preview.js';
 import { canReachAnchor } from './reach.js';
 import { TELEPORT_TARGETS, teleportTarget } from './teleport-targets.js';
+import { DESKTOP_WALK_SPEED, walkStep } from './walk.js';
+import { CLIMB, CLIMB_HANDS, ClimbHold, climbDriver, climbLimits, climbPull, climbStep, descentStep, reachesBerth, releaseTarget } from './climb.js';
 import { eyeTranslation, viewpoint } from './viewpoints.js';
+import type { ClimbHand } from './climb.js';
 import type { ViewpointId } from './viewpoints.js';
 import type { InteractionController, InteractionHost } from './types.js';
 
 type Target = { kind: 'control' | 'teleport'; id: string; source: Object3D; entity: Entity; origin: Vec3 | null; tint: Tint | null };
 type PropBinding = { id: string; entity: Entity; preview: Entity; material: MeshBasicMaterial; held: boolean; cancelled: boolean; origin: Vec3 | null; position: Vec3 | null; down: () => void };
 type Tint = { originals: Map<Mesh, Material | Material[]>; materials: Material[] };
+/** A ladder rail or rung: one grab entity; its visible mesh and its invisible grab volume both lead back to it. */
+type Climbable = { entity: Entity; meshes: Mesh[] };
+type Grip = { part: Climbable; hold: ClimbHold };
 
 /** Clone only materials: restore them before the caller disposes its mesh. */
 function installTint(root: Object3D): Tint {
@@ -53,7 +59,6 @@ function restoreTint(tint: Tint): void {
 export function createInteractionController(world: World, host: InteractionHost): InteractionController {
   class HumanInteractionSystem extends createSystem({
     rays: { required: [RayInteractable] },
-    pressed: { required: [RayInteractable, Pressed] },
     hovered: { required: [RayInteractable, Hovered] },
     held: { required: [DistanceGrabbable, Grabbed] },
   }) implements InteractionController {
@@ -65,11 +70,23 @@ export function createInteractionController(world: World, host: InteractionHost)
     private rightDrag = false;
     private readonly targets = new Map<Entity, Target>();
     private readonly props = new Map<Entity, PropBinding>();
+    private readonly climbables: Climbable[] = [];
+    private readonly climbableOf = new Map<Object3D, Climbable>();
+    /** Per hand, in `CLIMB_HANDS` order: the ladder part it holds and where that hand last pulled from. */
+    private readonly grips: (Grip | null)[] = [null, null];
+    private readonly lengths = [0, 0];
+    private driver: ClimbHand | null = null;
+    /** Set while a released visitor is eased back to the ladder foot; `veiled` once the drop was long enough to fade. */
+    private descent: { veiled: boolean } | null = null;
+    private readonly grabMaterial = new MeshBasicMaterial({ colorWrite: false, depthWrite: false });
     private readonly veil = new VeilFade();
     private readonly eye = new Vector3();
     private readonly temporary = new Vector3();
     private readonly rotation = new Quaternion();
     private readonly angles = new Euler(0, 0, 0, 'YXZ');
+    private readonly playerRotation = new Quaternion();
+    private readonly residuals = [new Vector3(), new Vector3()];
+    private readonly pull = new Vector3();
     private xrBefore = false;
     private desktopHold: PropBinding | null = null;
 
@@ -79,10 +96,6 @@ export function createInteractionController(world: World, host: InteractionHost)
       // project config or a former head pose would be added to every viewpoint.
       this.camera.position.set(0, viewpoint('floor_standing').eyes.y, 0);
       this.cleanupFuncs.push(
-        this.queries.pressed.subscribe('qualify', (entity) => {
-          const target = this.targets.get(entity);
-          if (target) this.activate(target);
-        }),
         this.queries.held.subscribe('qualify', (entity) => this.startGrab(entity)),
         this.queries.held.subscribe('disqualify', (entity) => this.finishGrab(entity)),
       );
@@ -184,15 +197,163 @@ export function createInteractionController(world: World, host: InteractionHost)
     private applyMotionPolicy(): void {
       const floor = this.stance === 'floor';
       const running = this.active && !host.isPaused();
+      // A climb owns the origin: the locomotion engine would ground it again, and
+      // a snap turn would swing a hanging body about its feet.
+      const free = floor && running && !this.climbing;
       const locomotion = this.world.getSystem(LocomotionSystem);
       const slide = this.world.getSystem(SlideSystem);
       const teleport = this.world.getSystem(TeleportSystem);
       const turn = this.world.getSystem(TurnSystem);
       teleport?.stop();
-      if (floor && running) locomotion?.play(); else locomotion?.stop();
-      if (floor && running && this.isDesktop()) slide?.play(); else slide?.stop();
-      if (running) turn?.play(); else turn?.stop();
+      if (free) locomotion?.play(); else locomotion?.stop();
+      // The slide engine never moves the visitor on desktop: walk() does, against
+      // the room's own geometry (see walkStep for why the engine is not used).
+      slide?.stop();
+      if (free) turn?.play(); else turn?.stop();
       if (turn && turn.config.turningMethod.peek() !== TurningMethod.SnapTurn) turn.config.turningMethod.value = TurningMethod.SnapTurn;
+    }
+    /**
+     * Desktop walking (WASD and arrow keys, by physical key code so the layout
+     * does not matter) against the room's own geometry. The origin stays on the
+     * floor and inside the room.
+     */
+    private walk(delta: number): void {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement || (focused instanceof HTMLElement && focused.isContentEditable)) return;
+      const pressed = (code: string): number => (this.input.keyboard.getKeyPressed(code) ? 1 : 0);
+      const forward = pressed('KeyW') + pressed('ArrowUp') - pressed('KeyS') - pressed('ArrowDown');
+      const side = pressed('KeyD') + pressed('ArrowRight') - pressed('KeyA') - pressed('ArrowLeft');
+      if (forward === 0 && side === 0) return;
+      // A frame that arrived late (a hidden tab, a slow machine) is not a leap.
+      const distance = (Math.min(delta, 0.25) * DESKTOP_WALK_SPEED) / Math.hypot(forward, side);
+      const sin = Math.sin(this.angles.y), cos = Math.cos(this.angles.y);
+      // The camera looks down its -Z; layout Z runs opposite to scene Z.
+      const here = worldToLayout(this.player.position);
+      const next = walkStep(here, (-sin * forward + cos * side) * distance, (cos * forward + sin * side) * distance);
+      if (next.x === here.x && next.z === here.z) return;
+      this.temporary.copy(layoutToWorld({ ...next, y: 0 }));
+      this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
+    }
+    /** A climb owns the origin: a hand holds the ladder, or a release is still easing back to the floor. */
+    private get climbing(): boolean {
+      return this.grips[0] !== null || this.grips[1] !== null || this.descent !== null;
+    }
+    /**
+     * Makes one ladder part holdable. `mesh` is a parentless mesh in `parent`'s
+     * local space; it becomes the root of a grab entity under `parent`, carrying
+     * an invisible box `CLIMB.grabPlay` larger as its grab volume. The part takes
+     * one or two hands and never moves (ISDK's Climbable): every transform is
+     * refused, so the inverted grab delta is this system's to route to the origin.
+     */
+    registerClimbable(mesh: Mesh, parent: Entity): void {
+      mesh.geometry.computeBoundingBox();
+      const box = mesh.geometry.boundingBox!;
+      const centre = box.getCenter(new Vector3());
+      const size = box.getSize(new Vector3()).addScalar(2 * CLIMB.grabPlay);
+      const volume = new Mesh(new BoxGeometry(size.x, size.y, size.z).translate(centre.x, centre.y, centre.z), this.grabMaterial);
+      volume.name = `${mesh.name}:grab`;
+      mesh.add(volume);
+      const entity = this.world.createTransformEntity(mesh, parent);
+      entity.addComponent(TwoHandsGrabbable, { rotate: false, translate: false, scale: false });
+      const part = { entity, meshes: [mesh, volume] };
+      this.climbables.push(part);
+      for (const object of part.meshes) this.climbableOf.set(object, part);
+    }
+    private removeClimbable(part: Climbable): void {
+      this.world.getSystem(GrabSystem)?.forceRelease(part.entity);
+      // The wood material is the room's; only the part's own geometries go.
+      for (const object of part.meshes) object.geometry.dispose();
+      part.entity.dispose({ disposeResources: false });
+    }
+    /**
+     * Hand climbing, immersive XR only. Each frame the hands on the ladder are
+     * read from their grab captures; the pulling hand moves the origin the other
+     * way; the eyes are checked for the berth. A pause lets go, and with no hand
+     * left an origin off the floor is eased back to the ladder foot.
+     */
+    private updateClimb(delta: number): void {
+      if (this.climbables.length === 0 && this.descent === null) return;
+      const paused = host.isPaused();
+      if (!this.isDesktop() && !paused) this.syncGrips();
+      if (paused) for (let index = 0; index < CLIMB_HANDS.length; index += 1) this.letGo(index);
+      if (this.grips[0] === null && this.grips[1] === null) {
+        if (this.descent !== null) this.stepDescent(delta);
+        return;
+      }
+      this.pullClimb(delta);
+    }
+    /** Matches each hand's grab capture to a ladder part: a new capture takes a hold, a lost one lets go. */
+    private syncGrips(): void {
+      for (let index = 0; index < CLIMB_HANDS.length; index += 1) {
+        const captured = this.input.xr.multiPointers[CLIMB_HANDS[index]].getPointer('grab').getPointerCapture()?.object;
+        const part = captured === undefined ? undefined : this.climbableOf.get(captured);
+        const grip = this.grips[index];
+        if (!part) { if (grip) this.letGo(index); continue; }
+        // Only from the floor: seated, the ladder is something to hold, not to climb.
+        if (grip || this.stance !== 'floor' || !this.ready()) continue;
+        this.grips[index] = { part, hold: new ClimbHold(this.player.gripSpaces[CLIMB_HANDS[index]].position) };
+        // A hand caught the ladder again: whatever descent was under way is off.
+        this.descent = null;
+        this.applyMotionPolicy();
+      }
+    }
+    /** One hand leaves the ladder. With no hand left, an origin off the floor starts back down. */
+    private letGo(index: number): void {
+      const grip = this.grips[index];
+      if (!grip) return;
+      this.grips[index] = null;
+      if (this.driver === CLIMB_HANDS[index]) this.driver = null;
+      this.world.getSystem(GrabSystem)?.forceRelease(grip.part.entity);
+      if (this.grips[0] === null && this.grips[1] === null) {
+        const height = this.player.position.y;
+        this.descent = height > CLIMB.offFloor ? { veiled: height > CLIMB.veilDescent } : null;
+      }
+      this.applyMotionPolicy();
+    }
+    /** Ends a climb where it stands (a stance change, the end of a session): hands let go and nothing eases back. The caller places the visitor. */
+    private endClimb(): void {
+      for (let index = 0; index < CLIMB_HANDS.length; index += 1) this.letGo(index);
+      this.descent = null;
+    }
+    private stepDescent(delta: number): void {
+      const target = releaseTarget();
+      const next = descentStep(worldToLayout(this.player.position), target, delta);
+      this.temporary.copy(layoutToWorld(next));
+      this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
+      if (next.x === target.x && next.y === target.y && next.z === target.z) { this.descent = null; this.applyMotionPolicy(); }
+    }
+    /**
+     * One frame of climbing. The pulling hand's residual (player-local) becomes
+     * an origin step through `climbStep` in layout metres, held to the ladder
+     * footprint, the floor and the berth height. The pull is consumed even where
+     * a limit refused it, and a hand the pull carried along starts afresh: no
+     * motion is replayed when a limit opens or the other hand moves next.
+     */
+    private pullClimb(delta: number): void {
+      const player = this.player;
+      for (let index = 0; index < CLIMB_HANDS.length; index += 1) {
+        const grip = this.grips[index];
+        this.lengths[index] = grip ? grip.hold.residual(player.gripSpaces[CLIMB_HANDS[index]].position, this.residuals[index]) : 0;
+      }
+      const driver = climbDriver(this.driver, this.lengths[0], this.lengths[1]);
+      this.driver = driver;
+      // A lean of the head over the berth can finish a climb no hand is pulling this frame.
+      if (reachesBerth(this.readEyes())) { this.enterUpperBerth(); return; }
+      if (driver === null) return;
+      const index = driver === 'left' ? 0 : 1, other = 1 - index;
+      const here = worldToLayout(player.position);
+      const limits = climbLimits(this.readEyes(), here.y, delta);
+      const pull = climbPull(this.residuals[index], limits.maxStep, this.pull);
+      player.getWorldQuaternion(this.playerRotation);
+      this.temporary.copy(pull).applyQuaternion(this.playerRotation);
+      // Layout Z runs opposite to scene Z.
+      const next = climbStep(here, { x: -this.temporary.x, y: -this.temporary.y, z: this.temporary.z }, limits);
+      this.temporary.copy(layoutToWorld(next));
+      this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
+      this.grips[index]!.hold.moved(pull);
+      const carried = this.grips[other];
+      if (carried) carried.hold.reset(player.gripSpaces[CLIMB_HANDS[other]].position);
+      if (reachesBerth(this.readEyes())) this.enterUpperBerth();
     }
     private translateEyes(id: ViewpointId): void {
       const destination = layoutToWorld(viewpoint(id).eyes);
@@ -206,7 +367,8 @@ export function createInteractionController(world: World, host: InteractionHost)
     setViewpoint(id: ViewpointId): void {
       if (id === 'upper_bed') { this.enterUpperBerth(); return; }
       if (!this.active || !this.requireReady()) return;
-      if (!this.isDesktop() && id !== 'lower_bed') { this.returnToFloor(); return; }
+      if (!this.isDesktop() && id !== 'lower_bed' && id !== 'window_bed') { this.returnToFloor(); return; }
+      this.endClimb();
       this.stance = viewpoint(id).stance;
       this.desktopView = id;
       this.applyMotionPolicy();
@@ -221,6 +383,7 @@ export function createInteractionController(world: World, host: InteractionHost)
     }
     enterUpperBerth(): void {
       if (!this.active || !this.requireReady()) return;
+      this.endClimb();
       this.stance = 'upper_bed';
       this.desktopView = 'upper_bed';
       this.applyMotionPolicy();
@@ -230,6 +393,7 @@ export function createInteractionController(world: World, host: InteractionHost)
     }
     returnToFloor(): void {
       if (!this.active || !this.requireReady()) return;
+      this.endClimb();
       this.stance = 'floor';
       this.desktopView = 'floor_standing';
       const entrance = TELEPORT_TARGETS.find((item) => item.zoneId === 'entrance_zone')!;
@@ -283,8 +447,13 @@ export function createInteractionController(world: World, host: InteractionHost)
       const entity = this.world.createTransformEntity(proxy, { parent: this.world.sceneEntity, persistent: true });
       const target: Target = { kind, id, source, entity, origin: null, tint: kind === 'teleport' ? installTint(source) : null };
       this.targets.set(entity, target);
-      entity.object3D!.addEventListener('pointerdown', (event) => {
-        target.origin = this.isDesktop() ? this.readEyes() : worldToLayout(event.pointerPosition);
+      // Reach is measured from where the visitor is, the eyes, on every platform: the rule of
+      // the desktop page and of every body in the room. A pointer pose says where the pointing
+      // hand was at its last XR frame, not where the visitor stands. The press acts on the
+      // event itself: a tag polled once a frame would miss a press shorter than a frame.
+      entity.object3D!.addEventListener('pointerdown', () => {
+        target.origin = this.readEyes();
+        this.activate(target);
       });
       entity.addComponent(RayInteractable);
       this.syncProxy(target);
@@ -346,8 +515,8 @@ export function createInteractionController(world: World, host: InteractionHost)
       mesh.name = `resting-preview:${propId}`;
       mesh.visible = false;
       const preview = this.world.createTransformEntity(mesh, { parent: this.world.sceneEntity, persistent: true });
-      const down = (event: { pointerPosition: Vec3 }): void => {
-        binding.origin = this.isDesktop() ? this.readEyes() : worldToLayout(event.pointerPosition);
+      const down = (): void => {
+        binding.origin = this.readEyes();
       };
       const binding: PropBinding = { id: propId, entity, preview, material, held: false, cancelled: false, origin: null, position: null,
         down: () => entity.object3D?.removeEventListener('pointerdown', down) };
@@ -434,6 +603,9 @@ export function createInteractionController(world: World, host: InteractionHost)
           this.restoreProp(binding);
           if (binding.entity.hasComponent(DistanceGrabbable)) binding.entity.removeComponent(DistanceGrabbable);
         }
+        // A climb cannot outlive its session: the hands let go, and an origin still in the air stands at the ladder foot.
+        if (this.climbing && this.player.position.y > CLIMB.offFloor) this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary.copy(layoutToWorld(releaseTarget())));
+        this.endClimb();
         if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock();
         this.rightDrag = false;
         this.clearVeil();
@@ -445,9 +617,11 @@ export function createInteractionController(world: World, host: InteractionHost)
       const xr = !this.isDesktop();
       if (xr !== this.xrBefore) {
         this.xrBefore = xr;
+        // XR ended mid-climb: its hands are gone with it, and the origin eases down on the flat page.
+        if (!xr) for (let index = 0; index < CLIMB_HANDS.length; index += 1) this.letGo(index);
         if (this.active && this.ready()) {
           if (this.stance === 'upper_bed') this.translateEyes('upper_bed');
-          else if (this.stance === 'lower_bed') this.translateEyes('lower_bed');
+          else if (this.stance === 'lower_bed') this.translateEyes(this.desktopView);
           else if (!xr) this.camera.position.set(0, viewpoint(this.desktopView).eyes.y, 0);
         }
       }
@@ -462,12 +636,18 @@ export function createInteractionController(world: World, host: InteractionHost)
         }
       }
       if (!this.active) return;
-      const position = this.readEyes();
       (this.isDesktop() ? this.camera : this.player.head).getWorldQuaternion(this.rotation);
       this.angles.setFromQuaternion(this.rotation, 'YXZ');
+      // Walking moves the origin first; the pose reports where the eyes ended up.
+      if (this.isDesktop() && this.stance === 'floor' && !host.isPaused() && !this.climbing) this.walk(delta);
+      this.updateClimb(delta);
+      const position = this.readEyes();
+      // Seated on a bed the eyes sit below standing height; only eyes under
+      // the floor mean the visitor has left the room's solid ground.
+      if (position.y < 0.2) { this.returnToFloor(); return; }
       const zone = ZONES.find((item) => (this.stance === 'floor' ? item.kind === 'floor' : item.id === this.stance) && rectContains(item.rect, position.x, position.z));
       host.onHumanPose({ position, zoneId: zone?.id ?? null, stance: this.stance, eyesY: position.y, yaw: yawToLayout(this.angles.y) });
-      const outside = this.stance === 'upper_bed' && !isInsideUpperEnvelope(position);
+      const outside = (this.stance === 'upper_bed' && !isInsideUpperEnvelope(position)) || this.descent?.veiled === true;
       const wasActive = this.veil.active;
       this.veil.update(outside, delta);
       if (outside !== wasActive) host.onVeil(outside);
@@ -536,6 +716,8 @@ export function createInteractionController(world: World, host: InteractionHost)
       this.disposed = true;
       for (const target of this.targets.values()) this.removeTarget(target);
       for (const binding of this.props.values()) this.unregisterProp(binding.id);
+      for (const part of this.climbables) this.removeClimbable(part);
+      this.grabMaterial.dispose();
       this.world.unregisterSystem(HumanInteractionSystem);
     }
   }

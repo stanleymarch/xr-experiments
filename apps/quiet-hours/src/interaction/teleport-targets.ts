@@ -4,7 +4,7 @@ import { HUMAN_ACTOR_ID } from '../simulation/types.js';
 import type { Vec3, WorldState } from '../simulation/types.js';
 
 export const TELEPORT_TARGETS = ZONES.filter((zone) => zone.kind === 'floor').map((zone) => ({
-  zoneId: zone.id, position: rectCenter(zone.rect, 0),
+  zoneId: zone.id, position: zone.stand ?? rectCenter(zone.rect, 0),
 }));
 export function teleportTarget(state: WorldState, zoneId: string, eyesY = 1.6): { position: Vec3; blocked: boolean } | null {
   const target = TELEPORT_TARGETS.find((item) => item.zoneId === zoneId);

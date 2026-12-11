@@ -146,7 +146,6 @@ export class RemoteIntelAdapter implements RemoteIntel {
   private readonly listeners = new Set<() => void>();
   private readonly live = new Set<OpenRouterProvider>();
   #key = '';
-  #selectedModelId: string | null = null;
   #status: ProviderStatus = { state: 'idle' };
   #catalogError: string | undefined;
   #attemptsUsed = 0;
@@ -163,7 +162,6 @@ export class RemoteIntelAdapter implements RemoteIntel {
           id: model.id, name: model.name, structuredOutputs: model.structuredOutputs,
         })),
         ...(this.#catalogError === undefined ? {} : { catalogError: this.#catalogError }),
-        selectedModelId: this.#selectedModelId,
         attemptsUsed: this.#attemptsUsed,
         attemptsCap: this.#attemptsCap,
         keyConnected: this.#key !== '',
@@ -178,17 +176,9 @@ export class RemoteIntelAdapter implements RemoteIntel {
     try {
       await this.catalog.refresh();
       this.#catalogError = undefined;
-      // The router is the default: OpenRouter picks an available free model with
-      // the structured output the revision needs, and the model that answered is
-      // shown. No specific model is pinned here; the picker offers the catalog.
-      // A chosen model that left the free catalog is not replaced.
-      if (this.#selectedModelId === null) {
-        const models = this.catalog.getModels();
-        this.#selectedModelId = (models.find((model) => model.id === FREE_ROUTER_ID)
-          ?? models.find((model) => model.structuredOutputs) ?? models[0])?.id ?? null;
-      } else if (!this.catalog.getModels().some((model) => model.id === this.#selectedModelId)) {
-        this.#selectedModelId = null;
-      }
+      // The free router is the only route: OpenRouter picks an available free
+      // model with the structured output the revision needs, and the model that
+      // answered is shown. No specific model is ever pinned or chosen here.
     } catch (error) {
       this.#catalogError = error instanceof RemoteProviderError ? error.message : 'OpenRouter catalog could not be fetched.';
     }
@@ -216,12 +206,6 @@ export class RemoteIntelAdapter implements RemoteIntel {
     this.changed();
   }
 
-  selectModel(id: string): void {
-    if (id === this.#selectedModelId || !this.catalog.getModels().some((model) => model.id === id)) return;
-    this.#selectedModelId = id;
-    this.changed();
-  }
-
   setCap(cap: number): void {
     const next = Math.min(LIMITS.remoteSessionCapMax, Math.max(1, Math.round(cap) || LIMITS.remoteSessionCapDefault));
     if (next === this.#attemptsCap) return;
@@ -230,10 +214,9 @@ export class RemoteIntelAdapter implements RemoteIntel {
   }
 
   createProvider(options: RemoteProviderOptions): DecisionProvider | null {
-    const modelId = this.#selectedModelId;
-    if (this.#key === '' || modelId === null) return null;
+    if (this.#key === '') return null;
     const provider = new OpenRouterProvider({
-      modelId,
+      modelId: FREE_ROUTER_ID,
       sessionId: options.sessionId,
       apiKey: this.#key,
       catalog: this.catalog,

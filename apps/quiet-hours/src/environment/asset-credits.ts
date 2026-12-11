@@ -29,10 +29,10 @@ export const ASSET_CREDITS: readonly AssetCredit[] = [
   {
     name: 'Dark Wood', source: 'https://polyhaven.com/a/dark_wood', author: 'Dario Barresi (baking), Dimitrios Savva (photography), Rico Cilliers (tiling)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
     files: [
-      { path: 'assets/textures/dark_wood/dark_wood_diff_1k.jpg', bytes: 754754, width: 1024, height: 1024 },
+      { path: 'assets/textures/dark_wood/dark_wood_diff_1k.jpg', bytes: 277705, width: 1024, height: 1024 },
       { path: 'assets/textures/dark_wood/dark_wood_nor_gl_1k.jpg', bytes: 344338, width: 1024, height: 1024 },
       { path: 'assets/textures/dark_wood/dark_wood_rough_1k.jpg', bytes: 574415, width: 1024, height: 1024 },
-    ], modifications: 'Unmodified 1K JPEGs, NormalGL; metre-projected UV tile 2 m. A subdued material tint darkens the wood.',
+    ], modifications: 'Albedo rebaked from the source red mahogany to a muted wood: saturation x0.38, lightness lifted by a 0.72 gamma, hue and grain unchanged; source albedo was 754754 bytes; reproducible bake in tools/forma/bake-textures.mjs. NormalGL and roughness unchanged. Metre-projected UV tile 2 m.',
   },
   {
     name: 'Fabric 001', source: 'https://ambientcg.com/a/Fabric001', author: 'ambientCG (individual author not stated on the source page)', license: 'CC0-1.0', licenseUrl: 'https://docs.ambientcg.com/license/',
@@ -55,6 +55,6 @@ export const ASSET_CREDITS: readonly AssetCredit[] = [
   {
     name: 'Kloppenheim 01 (Pure Sky)', source: 'https://polyhaven.com/a/kloppenheim_01_puresky', author: 'Greg Zaal (original HDRI), Jarod Guest (sky edits)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
     files: [{ path: 'assets/hdri/kloppenheim_01_puresky_1k.hdr', bytes: 861984 }],
-    modifications: 'Unmodified 1K Radiance HDR (1024x512, 32-bit RLE RGBE; served as application/octet-stream). Applied as the scene DomeTexture background and a weak IBLTexture (intensity 0.06), rotated a quarter turn so the window looks away from the panorama sun break (hotspot near azimuth 212 degrees). RoomView animates scene backgroundIntensity between dusk (0.22) and daylight (1) via setDaylight.',
+    modifications: 'Unmodified 1K Radiance HDR (1024x512, 32-bit RLE RGBE; served as application/octet-stream). Applied as the scene background at intensity 0.22 (an evening overcast sky), rotated a quarter turn so the window looks away from the panorama sun break (hotspot near azimuth 212 degrees).',
   },
 ];

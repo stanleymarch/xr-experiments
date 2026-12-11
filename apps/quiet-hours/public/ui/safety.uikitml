@@ -1,39 +1,41 @@
+<meta preferred-color-scheme="dark" />
 <!--
-  World-space safety panel. Sizes are centimetres; the panel faces +Z.
-  Literal text is ASCII only: the production preflight checks literal glyphs
-  against the bundled atlas and cannot inspect a custom TTF. RU/EN labels,
-  status, veil and LAB text are written at runtime into these Geologica
-  elements by src/ui/xr-panel.ts.
+  World-space safety panel on the Horizon kit (Panel, Button variants).
+  Sizes are centimetres; the panel faces +Z. Literal text is ASCII only: the
+  production preflight checks literal glyphs against the bundled atlas and
+  cannot inspect a custom TTF. RU/EN labels, status, veil and LAB text are
+  written at runtime into these Geologica elements by src/ui/xr-panel.ts.
 -->
 <style>
   @font-face { font-family: 'Geologica'; src: url('../assets/fonts/Geologica-Regular.ttf'); font-weight: 400; }
-  .qh-safety-panel { width: 64; flex-direction: column; gap: 2; padding-top: 3; padding-right: 3; padding-bottom: 3; padding-left: 3; background-color: #171b1e; color: #f0eee6; font-family: 'Geologica'; font-weight: 400; border-color: #81919b; border-width: 0.15; }
-  .qh-safety-title { font-family: 'Geologica'; font-weight: 400; font-size: 3; line-height: 1.2; }
-  .qh-safety-status { font-family: 'Geologica'; font-weight: 400; font-size: 1.8; line-height: 1.3; color: #b6c1c5; white-space: pre-line; }
-  .qh-safety-row { flex-direction: row; gap: 2; }
-  .qh-safety-action { width: 28; height: 7; justify-content: center; align-items: center; background-color: #29373d; border-width: 0.12; border-color: #91aaa9; cursor: pointer; }
-  .qh-safety-action:hover { background-color: #3e5359; }
-  .qh-safety-wide { width: 58; }
-  .qh-safety-label { font-family: 'Geologica'; font-weight: 400; font-size: 2.4; line-height: 1.2; color: #f0eee6; }
-  .qh-safety-note { font-family: 'Geologica'; font-weight: 400; font-size: 2; line-height: 1.35; color: #d3ddd9; white-space: pre-line; }
+  @font-face { font-family: 'Unbounded'; src: url('../assets/fonts/unbounded-bold-latin.ttf'); font-weight: 700; }
+  .qh-safety-panel { width: 64; flex-direction: column; gap: 1.4; padding-top: 2.6; padding-right: 2.6; padding-bottom: 2.6; padding-left: 2.6; background-color: #1c1f24; color: #f2f3f5; border-color: #434a54; border-width: 0.08; border-radius: 4; }
+  .qh-safety-title { font-family: 'Unbounded'; font-weight: 700; font-size: 2; line-height: 1.2; color: #f2f3f5; }
+  .qh-safety-status { font-family: 'Geologica'; font-weight: 400; font-size: 1.5; line-height: 1.4; color: #b9bec6; white-space: pre-line; }
+  .qh-safety-row { flex-direction: row; gap: 1.2; }
+  .qh-safety-action { width: 28.8; height: 5.2; justify-content: center; align-items: center; }
+  .qh-safety-wide { width: 58.8; }
+  .qh-safety-label { font-family: 'Geologica'; font-weight: 400; font-size: 1.9; line-height: 1.2; width: 100%; text-align: center; }
+  .qh-safety-note { font-family: 'Geologica'; font-weight: 400; font-size: 1.6; line-height: 1.4; color: #d3d7dd; white-space: pre-line; }
 </style>
-<div class="qh-safety-panel">
+<Panel id="qh-safety" class="qh-safety-panel">
   <span class="qh-safety-title">QUIET//HOURS</span>
   <span id="safety-status" class="qh-safety-status">Quiet hours</span>
   <span id="safety-notice" class="qh-safety-note" style="display: none"></span>
   <div class="qh-safety-row">
-    <button id="pause-button" class="qh-safety-action"><span id="pause-label" class="qh-safety-label">Pause</span></button>
-    <button id="mute-button" class="qh-safety-action"><span id="mute-label" class="qh-safety-label">Mute</span></button>
+    <Button id="pause-button" class="qh-safety-action" variant="secondary"><ButtonLabel id="pause-label" class="qh-safety-label">Pause</ButtonLabel></Button>
+    <Button id="mute-button" class="qh-safety-action" variant="secondary"><ButtonLabel id="mute-label" class="qh-safety-label">Mute</ButtonLabel></Button>
   </div>
   <div class="qh-safety-row">
-    <button id="exit-button" class="qh-safety-action"><span id="exit-label" class="qh-safety-label">Exit</span></button>
-    <button id="lab-button" class="qh-safety-action"><span id="lab-label" class="qh-safety-label">LAB</span></button>
+    <Button id="exit-button" class="qh-safety-action" variant="tertiary"><ButtonLabel id="exit-label" class="qh-safety-label">Exit</ButtonLabel></Button>
+    <Button id="lab-button" class="qh-safety-action" variant="tertiary"><ButtonLabel id="lab-label" class="qh-safety-label">LAB</ButtonLabel></Button>
   </div>
-  <button id="cohabitation-button" class="qh-safety-action qh-safety-wide" style="display: none"><span id="cohabitation-label" class="qh-safety-label">Begin cohabitation</span></button>
+  <Button id="cohabitation-button" class="qh-safety-action qh-safety-wide" variant="primary" style="display: none"><ButtonLabel id="cohabitation-label" class="qh-safety-label">Begin cohabitation</ButtonLabel></Button>
   <div class="qh-safety-row">
-    <button id="upper-button" class="qh-safety-action" style="display: none"><span id="upper-label" class="qh-safety-label">Upper berth</span></button>
-    <button id="floor-return-button" class="qh-safety-action"><span id="floor-return-label" class="qh-safety-label">Floor return</span></button>
+    <Button id="upper-button" class="qh-safety-action" variant="secondary" style="display: none"><ButtonLabel id="upper-label" class="qh-safety-label">Upper berth</ButtonLabel></Button>
+    <Button id="window-bed-button" class="qh-safety-action" variant="secondary"><ButtonLabel id="window-bed-label" class="qh-safety-label">Window bed</ButtonLabel></Button>
   </div>
-  <button id="reseat-button" class="qh-safety-action qh-safety-wide" style="display: none"><span id="reseat-label" class="qh-safety-label">Reseat deliberately</span></button>
+  <Button id="floor-return-button" class="qh-safety-action qh-safety-wide" variant="secondary"><ButtonLabel id="floor-return-label" class="qh-safety-label">Floor return</ButtonLabel></Button>
+  <Button id="reseat-button" class="qh-safety-action qh-safety-wide" variant="secondary" style="display: none"><ButtonLabel id="reseat-label" class="qh-safety-label">Reseat deliberately</ButtonLabel></Button>
   <span id="veil-text" class="qh-safety-note" style="display: none"></span>
-</div>
+</Panel>

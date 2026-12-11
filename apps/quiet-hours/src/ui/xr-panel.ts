@@ -29,6 +29,7 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
   const cohabitation = bind(safety, 'cohabitation-button', () => bridge.beginCohabitation());
   // Deliberate upper-berth entry: an aimed press on a labelled control, never a default.
   const upper = bind(safety, 'upper-button', () => bridge.enterUpperBerth());
+  bind(safety, 'window-bed-button', () => bridge.setViewpoint('window_bed'));
   bind(safety, 'floor-return-button', () => bridge.returnToFloor());
   const reseat = bind(safety, 'reseat-button', () => bridge.enterUpperBerth());
   bind(lab, 'lab-close-button', () => bridge.setLabOpen(false));
@@ -45,6 +46,7 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
     [safety.requireElementById<UIKit.Text>('lab-label'), 'lab'],
     [safety.requireElementById<UIKit.Text>('floor-return-label'), 'floorReturn'],
     [safety.requireElementById<UIKit.Text>('upper-label'), 'upper'],
+    [safety.requireElementById<UIKit.Text>('window-bed-label'), 'windowBed'],
     [safety.requireElementById<UIKit.Text>('reseat-label'), 'reseat'],
     [safety.requireElementById<UIKit.Text>('cohabitation-label'), 'cohabitation'],
     [lab.requireElementById<UIKit.Text>('lab-close-label'), 'close'],

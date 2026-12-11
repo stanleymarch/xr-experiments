@@ -27,6 +27,8 @@ export interface ZoneDef {
   capacity: number;
   /** Collider whose footprint this surface lies on (null for floor zones). */
   hostCollider: string | null;
+  /** Where the visitor stands when they come to this floor zone: its centre, unless a control needs them closer. */
+  stand?: Vec3;
 }
 
 export interface SurfaceDef {
@@ -130,7 +132,13 @@ export const ROOM = {
     mattressThickness: 0.14,
     postSize: 0.07,
     frameThickness: 0.06,
-    ladder: { x: [1.2, 1.42] as [number, number], z: 0.36, rungs: 4 },
+    /**
+     * Two rails at `x`, rungs between them, on the bunk's door-end foot. The
+     * authored `z` is shifted by `mountOffsetZ` so the rails clear the foot of
+     * the mattresses (see buildFurniture); the climb volume uses the mounted
+     * plane, not the authored one.
+     */
+    ladder: { x: [1.2, 1.42] as [number, number], z: 0.36, mountOffsetZ: -0.04, rungs: 4 },
   },
   farBed: {
     x: [0.15, 2.15] as [number, number],
@@ -190,7 +198,8 @@ const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const AISLE_X: [number, number] = [0.6, 1.26];
 
 export const ZONES: readonly ZoneDef[] = [
-  { id: 'entrance_zone', kind: 'floor', rect: { x: AISLE_X, z: [0.06, 0.58] }, y: 0, capacity: 2, hostCollider: null },
+  // A step aside toward the switch by the door, so the first control is within reach from the first moment.
+  { id: 'entrance_zone', kind: 'floor', rect: { x: AISLE_X, z: [0.06, 0.58] }, y: 0, capacity: 2, hostCollider: null, stand: v(1.08, 0, 0.32) },
   { id: 'cabinet_zone', kind: 'floor', rect: { x: AISLE_X, z: [0.64, 1.14] }, y: 0, capacity: 1, hostCollider: null },
   { id: 'floor_zone_01', kind: 'floor', rect: { x: AISLE_X, z: [1.2, 1.72] }, y: 0, capacity: 1, hostCollider: null },
   { id: 'floor_zone_02', kind: 'floor', rect: { x: AISLE_X, z: [1.8, 2.12] }, y: 0, capacity: 1, hostCollider: null },
@@ -303,6 +312,9 @@ export const VIEWPOINTS: readonly ViewpointDef[] = [
   { id: 'floor_standing', stance: 'floor', eyes: v(0.95, 1.6, 0.18), yaw: 0, seated: false },
   { id: 'floor_seated', stance: 'floor', eyes: v(0.95, 1.1, 0.55), yaw: 0, seated: true },
   { id: 'lower_bed', stance: 'lower_bed', eyes: v(1.72, 0.82, 1.4), yaw: -Math.PI / 2, seated: true },
+  // The only stance from which the curtain pull and the window latch are within
+  // the visitor's reach: both hang over the far bed, a metre past the aisle's end.
+  { id: 'window_bed', stance: 'lower_bed', eyes: v(0.95, 1.08, 2.78), yaw: Math.PI, seated: true },
   { id: 'upper_bed', stance: 'upper_bed', eyes: v(1.68, 2.05, 1.05), yaw: -Math.PI / 2, seated: true },
 ];
 

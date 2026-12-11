@@ -28,11 +28,11 @@ import { buildArchitecture } from './architecture.js';
 import { buildFurniture } from './furniture.js';
 import { buildFixtures } from './fixtures.js';
 import {
-  SKY_INTENSITY_DAY,
-  SKY_INTENSITY_DUSK,
+  SKY_INTENSITY,
   glareIntensity,
   glareTextureData,
   lampOutput,
+  windowLight,
 } from './lighting.js';
 import { createMaterials } from './materials.js';
 import type { QualityPreset, RoomTextures } from './materials.js';
@@ -43,8 +43,7 @@ export { ROOM_MODEL_IDS } from './fixtures.js';
 export {
   ROOM_SKY_HDRI_ID,
   ROOM_SKY_ROTATION_Y,
-  SKY_INTENSITY_DAY,
-  SKY_INTENSITY_DUSK,
+  SKY_INTENSITY,
 } from './lighting.js';
 /** Pooled native scene-space lights, parented to root. Position via toScene(). */
 export type LocalLight = PointLight;
@@ -52,12 +51,13 @@ export interface RoomView {
   root: Group;
   setQuality(preset: QualityPreset): void;
   setControl(target: SharedControl, value: number): void;
-  setDaylight(value: number): void;
   setCamera(camera: PerspectiveCamera): void;
   localLights: LocalLight[];
   setVeil(active: boolean): void;
   update(dt: number, time: number): void;
   interactionMeshes: Record<string, Object3D>;
+  /** The ladder's rails and rungs as parentless meshes in root-local coordinates: the interaction layer gives each its own grab hold. */
+  climbMeshes: Mesh[];
   dispose(): void;
 }
 
@@ -78,11 +78,11 @@ export function createRoomView(options: {
 }): RoomView {
   const root = new Group(); root.name = 'room'; root.position.set(ROOM_ORIGIN_SCENE.x, ROOM_ORIGIN_SCENE.y, ROOM_ORIGIN_SCENE.z);
   const materials = createMaterials(options.textures);
-  const architecture = buildArchitecture(materials), fixtures = buildFixtures(materials);
-  root.add(architecture.root, buildFurniture(materials), fixtures.root);
+  const architecture = buildArchitecture(materials), fixtures = buildFixtures(materials), furniture = buildFurniture(materials);
+  root.add(architecture.root, furniture.root, fixtures.root);
   architecture.curtain.add(fixtures.detail);
   // Approximately 3200 K source chromaticity; intensities come from lampOutput.
-  const ceiling = new SpotLight(0xffb87c, 0, 6, 1.5, 1, 2);
+  const ceiling = new SpotLight(0xffc58f, 0, 6, 1.5, 1, 2);
   ceiling.name = 'room-ceiling-light';
   const p = toScene({ x: ROOM.ceilingLamp.x, y: ROOM.ceilingLamp.y - 0.13, z: ROOM.ceilingLamp.z });
   ceiling.position.set(p.x, p.y, p.z);
@@ -107,7 +107,8 @@ export function createRoomView(options: {
   const fill = new HemisphereLight(0xf0eeea, 0xd8c9b4, 1); fill.name = 'room-diffuse-bounce'; root.add(fill);
   const corridorLight = new PointLight(0xe4d6ba, 0.25, 2.8, 2);
   corridorLight.name = 'room-corridor-light'; corridorLight.position.set(1.04, 1.8, 0.7); root.add(corridorLight);
-  const localLights = [new PointLight(0xc5ddda, 0, 1.5, 2), new PointLight(0xc6cadf, 0, 1.5, 2)];
+  // Inhabitants' emitters, pooled: a body's light reaches across a bed, not just its own surface.
+  const localLights = [new PointLight(0xc5ddda, 0, 3.2, 2), new PointLight(0xc6cadf, 0, 3.2, 2)];
   for (let i = 0; i < localLights.length; i++) { localLights[i].name = `room-local-light-${i}`; root.add(localLights[i]); }
   // Additive camera-facing glare at the bulb; opacity/scale come from glareIntensity.
   const glareData = glareTextureData();
@@ -126,7 +127,7 @@ export function createRoomView(options: {
   const values = { ...targets }, starts = { ...targets };
   const elapsed: Record<SharedControl, number> = { ceiling_light: 1, curtain: 1, window: 1, door: 1, laptop_lid: 1, laptop_screen: 1 };
   let camera = options.camera ?? null;
-  let day = 1, dayTarget = 1, dayStart = 1, dayElapsed = 1, veilTarget = 0, disposed = false;
+  let veilTarget = 0, disposed = false;
   // Object3D has no scene accessor: find the owning scene by walking up once parented.
   let scene: Scene | null = null;
   const findScene = (): Scene | null => {
@@ -145,8 +146,6 @@ export function createRoomView(options: {
   function update(dt: number, _time: number): void {
     if (disposed) return;
     const step = Math.max(0, Math.min(dt, 1));
-    dayElapsed = Math.min(1, dayElapsed + step);
-    day = dayStart + (dayTarget - dayStart) * dayElapsed * dayElapsed * (3 - 2 * dayElapsed);
     for (const target of CONTROL_KEYS) {
       elapsed[target] = Math.min(1, elapsed[target] + step);
       const progress = elapsed[target] * elapsed[target] * (3 - 2 * elapsed[target]);
@@ -160,15 +159,14 @@ export function createRoomView(options: {
     const lamp = lampOutput(values.ceiling_light);
     materials.bulb.emissiveIntensity = lamp.emissive;
     ceiling.intensity = lamp.light;
-    const aperture = values.window * values.curtain;
-    const dayThroughWindow = day * aperture;
-    daylight.intensity = dayThroughWindow * 5 + (1 - day) * aperture * 0.03;
-    // Exactly one shadow map is active: daylight owns it whenever the window
-    // is the stronger source, otherwise the lamp does.
-    const daylightShadows = dayThroughWindow > values.ceiling_light && dayThroughWindow > 0;
+    const throughWindow = windowLight(values.window * values.curtain);
+    daylight.intensity = throughWindow.daylight;
+    // Exactly one shadow map is active: the lamp owns it whenever it is on,
+    // the sky through the window only in a room without the lamp.
+    const daylightShadows = values.ceiling_light <= 0 && throughWindow.daylight > 0;
     daylight.castShadow = daylightShadows;
     ceiling.castShadow = !daylightShadows && values.ceiling_light > 0;
-    fill.intensity = lamp.ambient + dayThroughWindow * 1.9;
+    fill.intensity = lamp.ambient + throughWindow.fill;
     if (options.sky) {
       if (!scene) scene = findScene();
       if (scene && scene.background !== options.sky) {
@@ -176,7 +174,7 @@ export function createRoomView(options: {
         scene.background = options.sky;
       }
       if (scene?.background instanceof Texture) {
-        scene.backgroundIntensity = SKY_INTENSITY_DUSK + (SKY_INTENSITY_DAY - SKY_INTENSITY_DUSK) * day;
+        scene.backgroundIntensity = SKY_INTENSITY;
       }
     }
     if (camera) {
@@ -193,15 +191,11 @@ export function createRoomView(options: {
   return {
     root, localLights, setQuality, update,
     interactionMeshes: { ...architecture.interactions, ...fixtures.interactions },
+    climbMeshes: furniture.ladder,
     setControl(target, value) {
       const next = Math.max(0, Math.min(1, value));
       if (next === targets[target]) return;
       starts[target] = values[target]; elapsed[target] = 0; targets[target] = next;
-    },
-    setDaylight(value) {
-      const next = Math.max(0, Math.min(1, value));
-      if (next === dayTarget) return;
-      dayStart = day; dayElapsed = 0; dayTarget = next;
     },
     setCamera(next) { camera = next; },
     setVeil(active) { veilTarget = active ? 1 : 0; },

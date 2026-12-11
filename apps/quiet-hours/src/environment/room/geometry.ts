@@ -17,6 +17,19 @@ export function metreUV(geometry: BufferGeometry, tileM: number): void {
   geometry.setAttribute('uv', new BufferAttribute(uv, 2));
 }
 
+/** One manufactured box in root-local native coordinates, shared by the batch and by named single-part meshes. */
+export function partBoxGeometry(position: Vec3, size: Vec3, tileM = 2): BufferGeometry {
+  const g = new BoxGeometry(size.x, size.y, size.z);
+  metreUV(g, tileM);
+  if (size.y > Math.max(size.x, size.z)) {
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), u); }
+  }
+  const p = toScene(position);
+  g.translate(p.x, p.y, p.z);
+  return g;
+}
+
 /** Static parts merge by material and shadow policy, rather than one draw per rail. */
 export class GeometryBatch {
   private entries = new Map<string, { material: Material; cast: boolean; geometries: BufferGeometry[] }>();
@@ -27,32 +40,27 @@ export class GeometryBatch {
     entry.geometries.push(geometry);
   }
   box(position: Vec3, size: Vec3, material: Material, cast = false, tileM = 2): void {
-    const g = new BoxGeometry(size.x, size.y, size.z);
-    metreUV(g, tileM);
-    if (size.y > Math.max(size.x, size.z)) {
-      const uv = g.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) { const u = uv.getX(i); uv.setXY(i, uv.getY(i), u); }
-    }
-    const p = toScene(position);
-    g.translate(p.x, p.y, p.z);
-    this.add(g, material, cast);
+    this.add(partBoxGeometry(position, size, tileM), material, cast);
   }
   finish(name: string): Group {
     const root = new Group(); root.name = name;
     for (const entry of this.entries.values()) {
-      let vertices = 0, indices = 0;
-      for (const g of entry.geometries) { vertices += g.getAttribute('position').count; indices += g.index?.count ?? g.getAttribute('position').count; }
+      let vertices = 0, indices = 0, coloured = false;
+      for (const g of entry.geometries) { vertices += g.getAttribute('position').count; indices += g.index?.count ?? g.getAttribute('position').count; coloured ||= g.getAttribute('color') !== undefined; }
       const p = new Float32Array(vertices * 3), n = new Float32Array(vertices * 3), uv = new Float32Array(vertices * 2), ix = new Uint32Array(indices);
+      // A vertex-coloured material reads black from a mesh that lost its colours; parts without colours merge as white.
+      const c = coloured ? new Float32Array(vertices * 3).fill(1) : null;
       let v = 0, j = 0;
       for (const g of entry.geometries) {
-        const gp = g.getAttribute('position'), gn = g.getAttribute('normal'), gu = g.getAttribute('uv');
-        p.set(gp.array, v * 3); n.set(gn.array, v * 3); if (gu) uv.set(gu.array, v * 2);
+        const gp = g.getAttribute('position'), gn = g.getAttribute('normal'), gu = g.getAttribute('uv'), gc = g.getAttribute('color');
+        p.set(gp.array, v * 3); n.set(gn.array, v * 3); if (gu) uv.set(gu.array, v * 2); if (c && gc) c.set(gc.array, v * 3);
         const count = g.index?.count ?? gp.count;
         for (let k = 0; k < count; k++) ix[j++] = v + (g.index ? g.index.getX(k) : k);
         v += gp.count; g.dispose();
       }
       const merged = new BufferGeometry();
       merged.setAttribute('position', new BufferAttribute(p, 3)); merged.setAttribute('normal', new BufferAttribute(n, 3)); merged.setAttribute('uv', new BufferAttribute(uv, 2)); merged.setIndex(new BufferAttribute(ix, 1));
+      if (c) merged.setAttribute('color', new BufferAttribute(c, 3));
       merged.computeBoundingSphere();
       const mesh = new Mesh(merged, entry.material); mesh.name = `${name}-${entry.material.type}-${root.children.length}`;
       mesh.castShadow = entry.cast; mesh.receiveShadow = true; root.add(mesh);

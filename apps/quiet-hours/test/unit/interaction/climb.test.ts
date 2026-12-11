@@ -1,0 +1,312 @@
+/**
+ * Hand climbing of the bunk ladder: the pure half. IWSDK has no Climbable, so
+ * the inversion ISDK routes to the player locomotor lives here and the
+ * controller only converts bases.
+ */
+import { describe, expect, it } from 'vitest';
+import { ROOM, VIEWPOINTS } from '../../../src/environment/room-layout.js';
+import { LADDER_Z, ladderParts } from '../../../src/environment/room/ladder.js';
+import { humanFits } from '../../../src/interaction/walk.js';
+import {
+  CLIMB, ClimbHold, climbDriver, climbLimits, climbPull, climbStep, descentStep, reachesBerth, releaseTarget,
+} from '../../../src/interaction/climb.js';
+import type { Vec3 } from '../../../src/simulation/types.js';
+
+/** A 1.60 m visitor standing at the ladder foot, eyes above the origin. */
+const FOOT = CLIMB.foot;
+const EYES = { x: FOOT.x, y: 1.6, z: FOOT.z };
+const limits = (eyes: Partial<Vec3> = {}, originY = 0, deltaSec?: number) => climbLimits({ ...EYES, ...eyes }, originY, deltaSec);
+const rectContains = (rect: { x: [number, number]; z: [number, number] }, x: number, z: number) =>
+  x >= rect.x[0] && x <= rect.x[1] && z >= rect.z[0] && z <= rect.z[1];
+
+/** Pulls `pull` (layout hand displacement per frame) `frames` times from `from`. */
+function climb(from: Vec3, pull: Vec3, frames: number, at = limits()): Vec3 {
+  let point = from;
+  for (let index = 0; index < frames; index += 1) point = climbStep(point, pull, at);
+  return point;
+}
+
+function expectPoint(actual: Vec3, x: number, y: number, z: number): void {
+  expect(actual.x).toBeCloseTo(x);
+  expect(actual.y).toBeCloseTo(y);
+  expect(actual.z).toBeCloseTo(z);
+}
+
+describe('climb limits', () => {
+  it('confines the body to the ladder footprint and opens the berth side only above the guard rail', () => {
+    const l = limits();
+    expect(CLIMB.footprint.x).toEqual([ROOM.bunk.ladder.x[0] - 0.45, ROOM.bunk.ladder.x[1] + 0.02]);
+    expect(CLIMB.footprint.z).toEqual([0, ROOM.bunk.z[0] + 0.35]);
+    expect(l.ledge.clearY).toBeCloseTo(ROOM.bunk.railY + 0.035 + 0.12 - 1.6);
+    expect(l.ledge.rect.x[0]).toBe(ROOM.bunk.x[0]);
+  });
+
+  it('stops each visitor with the eyes at the authored upper-berth height, whatever their posture', () => {
+    const top = VIEWPOINTS.find((view) => view.id === 'upper_bed')!.eyes.y;
+    for (const eyeHeight of [1.1, 1.6, 1.9]) {
+      const l = limits({ y: eyeHeight });
+      expect(l.y[1]).toBeCloseTo(top - eyeHeight);
+      expect(l.y[0]).toBe(0);
+    }
+  });
+
+  it('budgets travel as a speed, whatever the frame rate, with a hard cap on a long frame', () => {
+    expect(CLIMB.maxSpeed).toBeLessThanOrEqual(1.4);
+    expect(limits({}, 0, 1 / 90).maxStep).toBeCloseTo(CLIMB.maxSpeed / 90, 10);
+    expect(limits({}, 0, 1 / 36).maxStep).toBeCloseTo(CLIMB.maxSpeed / 36, 10);
+    expect(limits({}, 0, 0.5).maxStep).toBe(CLIMB.maxStep);
+    expect(limits({}, 0, -1).maxStep).toBe(0);
+    expect(limits().maxStep).toBe(CLIMB.maxStep);
+  });
+
+  it('gives the ladder foot a standing spot the body fits in, inside the footprint', () => {
+    const target = releaseTarget();
+    expect(humanFits(target)).toBe(true);
+    expect(rectContains(CLIMB.footprint, target.x, target.z)).toBe(true);
+    expect(target.y).toBe(0);
+    expect(target.z).toBeCloseTo(LADDER_Z - 0.1);
+    // Each release gets its own copy: nothing can edit the one authored spot through it.
+    expect(releaseTarget()).not.toBe(releaseTarget());
+  });
+});
+
+describe('one frame of climbing', () => {
+  it('raises the origin by an upward pull: the hand goes down, the body goes up', () => {
+    expectPoint(climbStep(FOOT, { x: 0, y: -0.03, z: 0 }, limits()), FOOT.x, 0.03, FOOT.z);
+  });
+
+  it('moves the body toward the ladder when the hand pulls back toward the chest', () => {
+    expectPoint(climbStep(FOOT, { x: 0, y: 0, z: -0.03 }, limits()), FOOT.x, 0, FOOT.z + 0.03);
+  });
+
+  it('follows a pull through several frames and never travels more than the frame budget', () => {
+    const yank = climbStep(FOOT, { x: 0, y: -0.2, z: 0 }, limits({}, 0, 1 / 90));
+    expect(yank.y).toBeCloseTo(CLIMB.maxSpeed / 90, 10);
+    expectPoint(climb(FOOT, { x: 0, y: -0.03, z: 0 }, 4), FOOT.x, 0.12, FOOT.z);
+  });
+
+  it('keeps a sideways pull inside the ladder footprint', () => {
+    const [minX, maxX] = CLIMB.footprint.x;
+    const [minZ, maxZ] = CLIMB.footprint.z;
+    expect(climb(FOOT, { x: -0.03, y: 0, z: 0 }, 40).x).toBeCloseTo(maxX);
+    expect(climb(FOOT, { x: 0.03, y: 0, z: 0 }, 40).x).toBeCloseTo(minX);
+    expect(climb(FOOT, { x: 0, y: 0, z: 0.03 }, 40).z).toBeCloseTo(minZ);
+    expect(climb(FOOT, { x: 0, y: 0, z: -0.03 }, 40).z).toBeCloseTo(maxZ);
+  });
+
+  it('clamps at the floor: pushing the hand up cannot lower the body', () => {
+    expect(climbStep(FOOT, { x: 0, y: 0.03, z: 0 }, limits()).y).toBe(0);
+  });
+
+  it('clamps at the top: the eyes never rise past the berth height', () => {
+    const l = limits();
+    const top = climb(FOOT, { x: 0, y: -0.03, z: 0 }, 40, l);
+    expect(top.y).toBeCloseTo(l.y[1]);
+    expect(top.y + 1.6).toBeCloseTo(CLIMB.topEyesY);
+  });
+
+  it('never snaps an origin that took hold from outside a bound: it may come back in, not go further out', () => {
+    // Standing in the aisle beside the bunk, an arm's length from the rungs.
+    const aisle = { x: 0.93, y: 0, z: 0.9 };
+    const l = limits({ x: aisle.x, z: aisle.z });
+    expectPoint(climbStep(aisle, { x: 0, y: -0.02, z: 0 }, l), aisle.x, 0.02, aisle.z);
+    expect(climbStep(aisle, { x: 0, y: 0, z: -0.02 }, l).z).toBe(aisle.z);
+    expectPoint(climbStep(aisle, { x: 0, y: 0, z: 0.02 }, l), aisle.x, 0, aisle.z - 0.02);
+    // Beside the footprint's low x edge as well.
+    const aside = { x: 0.7, y: 0, z: 0.2 };
+    const beside = limits({ x: aside.x });
+    expect(climbStep(aside, { x: 0.02, y: 0, z: 0 }, beside).x).toBe(aside.x);
+    expectPoint(climbStep(aside, { x: -0.02, y: 0, z: 0 }, beside), aside.x + 0.02, 0, aside.z);
+  });
+});
+
+describe('the ledge below the guard rail', () => {
+  const berth = limits().ledge.rect;
+  const outside = { x: berth.x[0] - 0.1, y: 0.1, z: berth.z[0] - 0.05 };
+  const intoBerth = { x: -0.02, y: 0, z: -0.02 };
+
+  it('does not let the body enter the berth below the rail, and keeps it out on later steps', () => {
+    const l = limits();
+    const first = climbStep(outside, intoBerth, l);
+    expect(rectContains(berth, first.x, first.z)).toBe(false);
+    expect(first.x).toBeLessThan(berth.x[0]);
+    expect(first.z).toBeLessThanOrEqual(berth.z[0]);
+    // The regression this guards: a clamp landing on the line itself read as
+    // "already inside", and the very next step walked onto the berth.
+    const later = climb(outside, intoBerth, 20, l);
+    expect(rectContains(berth, later.x, later.z)).toBe(false);
+    expect(later.x).toBeLessThan(berth.x[0]);
+  });
+
+  it('clamps only the axis that crossed the berth line and leaves the other axis moving', () => {
+    const l = limits();
+    const near = { x: berth.x[0] - 0.02, y: 0.1, z: berth.z[0] + 0.1 };
+    const along = climbStep(near, { x: -0.04, y: 0, z: -0.02 }, l);
+    expect(along.x).toBeLessThan(berth.x[0]);
+    expect(along.x).toBeGreaterThan(berth.x[0] - 0.001);
+    expectPoint(along, along.x, 0.1, berth.z[0] + 0.12);
+  });
+
+  it('opens once the eyes clear the rail', () => {
+    const l = limits();
+    const open = climb({ ...outside, y: l.ledge.clearY }, intoBerth, 8, l);
+    expect(rectContains(berth, open.x, open.z)).toBe(true);
+  });
+
+  it('always lets a body that came down from above move on the berth', () => {
+    const low = { x: berth.x[0] + 0.05, y: 0.1, z: berth.z[0] + 0.05 };
+    expectPoint(climbStep(low, { x: -0.02, y: 0, z: -0.02 }, limits()), low.x + 0.02, low.y, low.z + 0.02);
+  });
+});
+
+describe('the top of the climb', () => {
+  it('is reached only with the eyes at the berth height and over the berth', () => {
+    const top = CLIMB.topEyesY;
+    expect(reachesBerth({ x: 1.4, y: top, z: 0.5 })).toBe(true);
+    expect(reachesBerth({ x: 1.4, y: top - CLIMB.topSlack, z: 0.5 })).toBe(true);
+    expect(reachesBerth({ x: 1.4, y: top - 0.01, z: 0.5 })).toBe(false);
+    // At the height but still beside the berth.
+    expect(reachesBerth({ x: ROOM.bunk.x[0] - 0.01, y: top, z: 0.5 })).toBe(false);
+    expect(reachesBerth({ x: 1.4, y: top, z: ROOM.bunk.z[0] - 0.01 })).toBe(false);
+    expect(reachesBerth({ x: 1.4, y: NaN, z: 0.5 })).toBe(false);
+  });
+
+  it('fires at the height the climb clamps the eyes to, float rounding included', () => {
+    const l = limits();
+    const clamped = climb(FOOT, { x: 0, y: -0.03, z: 0 }, 40, l);
+    expect(reachesBerth({ x: 1.4, y: clamped.y + (EYES.y - FOOT.y), z: 0.5 })).toBe(true);
+  });
+});
+
+describe('release', () => {
+  it('eases back to the ladder foot from mid-ladder and converges on the target', () => {
+    const target = releaseTarget();
+    let point = { x: 1.3, y: 0.9, z: 0.4 };
+    let previous = point.y;
+    let frames = 0;
+    while (point.y > target.y && frames < 600) {
+      point = descentStep(point, target, 1 / 72);
+      frames += 1;
+      // A lowering, never a fall: each frame goes down, by no more than the speed allows.
+      expect(point.y).toBeLessThan(previous);
+      expect(previous - point.y).toBeLessThanOrEqual(CLIMB.descentSpeed / 72 + 1e-9);
+      previous = point.y;
+    }
+    expect(point).toEqual(target);
+    // About a metre at 0.6 m/s, eased over the end.
+    expect(frames).toBeGreaterThan(90);
+    expect(frames).toBeLessThan(220);
+  });
+
+  it('caps a long frame so a hidden tab cannot drop the visitor in one step', () => {
+    const from = { x: 1.3, y: 0.9, z: 0.4 };
+    expect(from.y - descentStep(from, releaseTarget(), 5).y).toBeLessThanOrEqual(CLIMB.descentSpeed * 0.1 + 1e-9);
+    expect(descentStep(from, releaseTarget(), 0)).toEqual(from);
+  });
+});
+
+describe('which hand drives', () => {
+  it('follows the hand that moves and none when both are still', () => {
+    expect(climbDriver(null, 0, 0)).toBeNull();
+    expect(climbDriver(null, 0.02, 0)).toBe('left');
+    expect(climbDriver(null, 0, 0.02)).toBe('right');
+  });
+
+  it('keeps the current driver through a near tie and hands over past 1.2x', () => {
+    expect(climbDriver('left', 0.02, 0.023)).toBe('left');
+    expect(climbDriver('left', 0.02, 0.025)).toBe('right');
+    expect(climbDriver('right', 0.023, 0.02)).toBe('right');
+    expect(climbDriver('right', 0.025, 0.02)).toBe('left');
+  });
+
+  it('hands over as soon as the driver stops pulling', () => {
+    expect(climbDriver('left', 0, 0.004)).toBe('right');
+    expect(climbDriver('right', 0.004, 0)).toBe('left');
+  });
+});
+
+describe('the origin travel a hand asks for', () => {
+  it('inverts the residual and shortens it to the frame budget', () => {
+    const out = { x: 0, y: 0, z: 0 };
+    expect(climbPull({ x: 0.01, y: -0.04, z: 0.02 }, 0.05, out)).toBe(out);
+    expectPoint(out, -0.01, 0.04, -0.02);
+    const long = climbPull({ x: 0, y: -3, z: 4 }, 0.5, out);
+    expect(Math.hypot(long.x, long.y, long.z)).toBeCloseTo(0.5);
+    expectPoint(long, 0, 0.3, -0.4);
+    expectPoint(climbPull({ x: 0, y: 0, z: 0 }, 0.5, out), 0, 0, 0);
+  });
+});
+
+describe('one hand on a rung', () => {
+  const hand = { x: 0.3, y: 1.1, z: -0.4 };
+  const moved = (by: Vec3): Vec3 => ({ x: hand.x + by.x, y: hand.y + by.y, z: hand.z + by.z });
+  const residual = { x: 0, y: 0, z: 0 };
+  const pull = { x: 0, y: 0, z: 0 };
+
+  it('reports nothing inside the tracking play and only the play beyond it', () => {
+    const hold = new ClimbHold(hand);
+    expect(hold.residual(moved({ x: 0.006, y: -0.006, z: 0 }), residual)).toBe(0);
+    expectPoint(residual, 0, 0, 0);
+    expect(hold.residual(moved({ x: 0, y: -0.05, z: 0 }), residual)).toBeCloseTo(0.04);
+    expectPoint(residual, 0, -0.04, 0);
+  });
+
+  it('shifts its anchor by the pull the body answered, so that pull is not asked for again', () => {
+    const hold = new ClimbHold(hand);
+    const pulled = moved({ x: 0, y: -0.06, z: 0 });
+    hold.residual(pulled, residual);
+    hold.moved(climbPull(residual, CLIMB.maxStep, pull));
+    expectPoint(pull, 0, 0.05, 0);
+    expect(hold.residual(pulled, residual)).toBe(0);
+    expect(hold.residual(moved({ x: 0, y: -0.09, z: 0 }), residual)).toBeCloseTo(0.03);
+  });
+
+  it('keeps what the frame budget postponed owed to the hand', () => {
+    const hold = new ClimbHold(hand);
+    const yanked = moved({ x: 0, y: -0.2, z: 0 });
+    hold.residual(yanked, residual);
+    hold.moved(climbPull(residual, 0.02, pull));
+    expectPoint(pull, 0, 0.02, 0);
+    expect(hold.residual(yanked, residual)).toBeCloseTo(0.17);
+  });
+
+  it('consumes a pull a limit refused, so it is not replayed once the limit opens', () => {
+    const hold = new ClimbHold(hand);
+    // The hand pushed up 6 cm while the floor refused to lower the body.
+    const raised = moved({ x: 0, y: 0.06, z: 0 });
+    hold.residual(raised, residual);
+    hold.moved(climbPull(residual, CLIMB.maxStep, pull));
+    expectPoint(pull, 0, -0.05, 0);
+    expect(hold.residual(raised, residual)).toBe(0);
+  });
+
+  it('starts afresh where a carried hand is, so it does not pull the body back', () => {
+    const hold = new ClimbHold(hand);
+    const carried = moved({ x: 0.2, y: 0.3, z: 0 });
+    hold.reset(carried);
+    expect(hold.residual(carried, residual)).toBe(0);
+    expect(hold.residual(moved({ x: 0.2, y: 0.27, z: 0 }), residual)).toBeCloseTo(0.02);
+  });
+});
+
+describe('the ladder parts a hand holds', () => {
+  it('are two rails and the authored rungs on the mounted plane, inside the climb footprint', () => {
+    const parts = ladderParts();
+    expect(parts.map((part) => part.name)).toEqual([
+      'ladder:rail:0', 'ladder:rail:1',
+      ...Array.from({ length: ROOM.bunk.ladder.rungs }, (_, index) => `ladder:rung:${index}`),
+    ]);
+    for (const part of parts) {
+      expect(part.position.z).toBe(LADDER_Z);
+      expect(part.position.x).toBeGreaterThanOrEqual(CLIMB.footprint.x[0]);
+      expect(part.position.x).toBeLessThanOrEqual(CLIMB.footprint.x[1]);
+      expect(part.position.z - part.size.z / 2).toBeGreaterThanOrEqual(CLIMB.footprint.z[0]);
+      expect(part.position.z + part.size.z / 2).toBeLessThanOrEqual(CLIMB.footprint.z[1]);
+    }
+    const rungs = parts.filter((part) => part.name.startsWith('ladder:rung'));
+    expect(rungs.map((rung) => rung.position.y.toFixed(3))).toEqual(['0.280', '0.590', '0.900', '1.210']);
+    // The top rung is taken from the floor: chest height, within an arm's reach.
+    expect(rungs.at(-1)!.position.y).toBeGreaterThan(1);
+    expect(rungs.at(-1)!.position.y).toBeLessThan(1.4);
+  });
+});

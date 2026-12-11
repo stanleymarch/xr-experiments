@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { mkdir, copyFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -38,13 +38,15 @@ if (process.argv.includes('--download')) {
   await promisify(execFile)('unzip', ['-o', '-q', '.tmp/fabric/Fabric001_1K-JPG.zip', 'Fabric001_1K-JPG_Color.jpg', 'Fabric001_1K-JPG_NormalGL.jpg', 'Fabric001_1K-JPG_Roughness.jpg', '-d', '.tmp/fabric']);
 }
 
-// Keep bounded fine surface detail while removing stains and albedo chroma.
+// WebP instead of the sources' JPEG: the same pixels at roughly a fifth of the bytes, which is what
+// lets the room arrive on a slow link. Normals get the highest quality; they band first.
+const quality = { diff: 82, nor_gl: 90, rough: 80 };
 for (const name of sets) {
   const dir = `public/assets/textures/${name}`;
   await mkdir(dir, { recursive: true });
   for (const map of ['diff', 'nor_gl', 'rough']) {
     const source = `.tmp/textures/${name}-${map}_1k.bin`;
-    const target = `${dir}/${name}_${map}_1k.jpg`;
+    const target = `${dir}/${name}_${map}_1k.webp`;
     if (name === 'white_plaster_02' && map === 'diff') {
       const { data, info } = await sharp(source).removeAlpha().raw().toBuffer({ resolveWithObject: true });
       for (let i = 0; i < data.length; i += info.channels) {
@@ -54,7 +56,7 @@ for (const name of sets) {
         data[i + 1] = 235 + detail;
         data[i + 2] = 230 + detail;
       }
-      await sharp(data, { raw: info }).jpeg({ quality: 94 }).toFile(target);
+      await sharp(data, { raw: info }).webp({ quality: quality[map] }).toFile(target);
     } else if (name === 'dark_wood' && map === 'diff') {
       // A muted domestic wood instead of the source's red mahogany: saturation × 0.38, lightness
       // lifted by a 0.72 gamma. Normal and roughness maps stay as delivered.
@@ -63,16 +65,17 @@ for (const name of sets) {
         const [r, g, b] = muteWood(data[i], data[i + 1], data[i + 2]);
         data[i] = r; data[i + 1] = g; data[i + 2] = b;
       }
-      await sharp(data, { raw: info }).jpeg({ quality: 92 }).toFile(target);
-    } else await copyFile(source, target);
+      await sharp(data, { raw: info }).webp({ quality: quality[map] }).toFile(target);
+    } else await sharp(source).webp({ quality: quality[map] }).toFile(target);
     console.log(target, (await stat(target)).size);
   }
 }
 const dir = 'public/assets/textures/fabric';
 await mkdir(dir, { recursive: true });
+const fabricQuality = { Color: 82, NormalGL: 90, Roughness: 80 };
 for (const map of ['Color', 'NormalGL', 'Roughness']) {
   const source = `.tmp/fabric/Fabric001_1K-JPG_${map}.jpg`;
-  const target = `${dir}/Fabric001_1K-JPG_${map}.jpg`;
+  const target = `${dir}/Fabric001_1K_${map}.webp`;
   if (map === 'Color') {
     const { data, info } = await sharp(source).removeAlpha().raw().toBuffer({ resolveWithObject: true });
     for (let i = 0; i < data.length; i += info.channels) {
@@ -81,7 +84,7 @@ for (const map of ['Color', 'NormalGL', 'Roughness']) {
       data[i + 1] = 224 + detail;
       data[i + 2] = 220 + detail;
     }
-    await sharp(data, { raw: info }).jpeg({ quality: 94 }).toFile(target);
-  } else await copyFile(source, target);
+    await sharp(data, { raw: info }).webp({ quality: fabricQuality[map] }).toFile(target);
+  } else await sharp(source).webp({ quality: fabricQuality[map] }).toFile(target);
   console.log(target, (await stat(target)).size);
 }

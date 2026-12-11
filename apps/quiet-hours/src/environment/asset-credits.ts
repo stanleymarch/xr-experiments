@@ -8,39 +8,39 @@ export interface AssetCredit {
   modifications: string;
 }
 
-/** Actual delivered file sizes, not repository/ZIP estimates. All maps are JPEG. */
+/** Actual delivered file sizes, not repository/ZIP estimates. All maps are WebP re-encoded from the sources' JPEG. */
 export const ASSET_CREDITS: readonly AssetCredit[] = [
   {
     name: 'Wood Floor', source: 'https://polyhaven.com/a/wood_floor', author: 'Dimitrios Savva', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
     files: [
-      { path: 'assets/textures/wood_floor/wood_floor_diff_1k.jpg', bytes: 734493, width: 1024, height: 1024 },
-      { path: 'assets/textures/wood_floor/wood_floor_nor_gl_1k.jpg', bytes: 423303, width: 1024, height: 1024 },
-      { path: 'assets/textures/wood_floor/wood_floor_rough_1k.jpg', bytes: 527754, width: 1024, height: 1024 },
-    ], modifications: 'Unmodified 1K JPEGs, NormalGL; UV tile 1.7 m.',
+      { path: 'assets/textures/wood_floor/wood_floor_diff_1k.webp', bytes: 129764, width: 1024, height: 1024 },
+      { path: 'assets/textures/wood_floor/wood_floor_nor_gl_1k.webp', bytes: 28414, width: 1024, height: 1024 },
+      { path: 'assets/textures/wood_floor/wood_floor_rough_1k.webp', bytes: 70126, width: 1024, height: 1024 },
+    ], modifications: 'Unmodified 1K maps, NormalGL; UV tile 1.7 m. Re-encoded from JPEG to WebP (albedo 82, normal 90, roughness 80) to cut the download.',
   },
   {
     name: 'White Plaster 02', source: 'https://polyhaven.com/a/white_plaster_02', author: 'Rob Tuytel', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
     files: [
-      { path: 'assets/textures/white_plaster_02/white_plaster_02_diff_1k.jpg', bytes: 70664, width: 1024, height: 1024 },
-      { path: 'assets/textures/white_plaster_02/white_plaster_02_nor_gl_1k.jpg', bytes: 652310, width: 1024, height: 1024 },
-      { path: 'assets/textures/white_plaster_02/white_plaster_02_rough_1k.jpg', bytes: 295900, width: 1024, height: 1024 },
-    ], modifications: 'Albedo rebaked to warm-neutral RGB 237/235/230 with bounded fine tonal detail, removing dark stains. NormalGL and roughness unchanged. Source albedo was 527219 bytes; reproducible bake in tools/forma/bake-textures.mjs.',
+      { path: 'assets/textures/white_plaster_02/white_plaster_02_diff_1k.webp', bytes: 2604, width: 1024, height: 1024 },
+      { path: 'assets/textures/white_plaster_02/white_plaster_02_nor_gl_1k.webp', bytes: 258624, width: 1024, height: 1024 },
+      { path: 'assets/textures/white_plaster_02/white_plaster_02_rough_1k.webp', bytes: 63734, width: 1024, height: 1024 },
+    ], modifications: 'Albedo rebaked to warm-neutral RGB 237/235/230 with bounded fine tonal detail, removing dark stains. NormalGL and roughness unchanged. Source albedo was 527219 bytes; reproducible bake in tools/forma/bake-textures.mjs. All maps encoded as WebP (albedo 82, normal 90, roughness 80) to cut the download.',
   },
   {
     name: 'Dark Wood', source: 'https://polyhaven.com/a/dark_wood', author: 'Dario Barresi (baking), Dimitrios Savva (photography), Rico Cilliers (tiling)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
     files: [
-      { path: 'assets/textures/dark_wood/dark_wood_diff_1k.jpg', bytes: 277705, width: 1024, height: 1024 },
-      { path: 'assets/textures/dark_wood/dark_wood_nor_gl_1k.jpg', bytes: 344338, width: 1024, height: 1024 },
-      { path: 'assets/textures/dark_wood/dark_wood_rough_1k.jpg', bytes: 574415, width: 1024, height: 1024 },
-    ], modifications: 'Albedo rebaked from the source red mahogany to a muted wood: saturation x0.38, lightness lifted by a 0.72 gamma, hue and grain unchanged; source albedo was 754754 bytes; reproducible bake in tools/forma/bake-textures.mjs. NormalGL and roughness unchanged. Metre-projected UV tile 2 m.',
+      { path: 'assets/textures/dark_wood/dark_wood_diff_1k.webp', bytes: 129982, width: 1024, height: 1024 },
+      { path: 'assets/textures/dark_wood/dark_wood_nor_gl_1k.webp', bytes: 25582, width: 1024, height: 1024 },
+      { path: 'assets/textures/dark_wood/dark_wood_rough_1k.webp', bytes: 94094, width: 1024, height: 1024 },
+    ], modifications: 'Albedo rebaked from the source red mahogany to a muted wood: saturation x0.38, lightness lifted by a 0.72 gamma, hue and grain unchanged; source albedo was 754754 bytes; reproducible bake in tools/forma/bake-textures.mjs. NormalGL and roughness unchanged. Metre-projected UV tile 2 m. Encoded as WebP (albedo 82, normal 90, roughness 80) to cut the download.',
   },
   {
     name: 'Fabric 001', source: 'https://ambientcg.com/a/Fabric001', author: 'ambientCG (individual author not stated on the source page)', license: 'CC0-1.0', licenseUrl: 'https://docs.ambientcg.com/license/',
     files: [
-      { path: 'assets/textures/fabric/Fabric001_1K-JPG_Color.jpg', bytes: 123955, width: 724, height: 1024 },
-      { path: 'assets/textures/fabric/Fabric001_1K-JPG_NormalGL.jpg', bytes: 1381923, width: 724, height: 1024 },
-      { path: 'assets/textures/fabric/Fabric001_1K-JPG_Roughness.jpg', bytes: 632626, width: 724, height: 1024 },
-    ], modifications: 'Color rebaked to neutral RGB 225/224/220 with bounded weave detail and no dark dirt; source color was 1010706 bytes. NormalGL and roughness unchanged. Selected three files from the 6297718-byte ZIP; actual source maps are 724 by 1024, not square.',
+      { path: 'assets/textures/fabric/Fabric001_1K_Color.webp', bytes: 9070, width: 724, height: 1024 },
+      { path: 'assets/textures/fabric/Fabric001_1K_NormalGL.webp', bytes: 269816, width: 724, height: 1024 },
+      { path: 'assets/textures/fabric/Fabric001_1K_Roughness.webp', bytes: 16440, width: 724, height: 1024 },
+    ], modifications: 'Color rebaked to neutral RGB 225/224/220 with bounded weave detail and no dark dirt; source color was 1010706 bytes. NormalGL and roughness unchanged. Selected three files from the 6297718-byte ZIP; actual source maps are 724 by 1024, not square. Encoded as WebP (color 82, normal 90, roughness 80) to cut the download.',
   },
   {
     name: 'QUIET//HOURS authored hard props', source: 'tools/forma/', author: 'QUIET//HOURS project; authored parametrically with Forma 0.4.5', license: 'Project-authored artwork; no third-party model assets', licenseUrl: 'https://github.com/wrong-nebula/forma',

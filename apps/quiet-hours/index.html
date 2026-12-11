@@ -34,16 +34,46 @@
         z-index: 20;
         display: grid;
         place-items: center;
+        align-content: center;
         background: #15171b;
       }
-      #ui-root.qh-boot::after {
+      #ui-root.qh-boot::before {
         content: "QUIET//HOURS";
         color: #b9bec6;
         font: 500 14px/20px system-ui, sans-serif;
         letter-spacing: 0.3em;
       }
-      #ui-root.qh-boot > button {
+      #ui-root.qh-boot > #enter-vr,
+      #ui-root.qh-boot > #exit-vr {
         display: none;
+      }
+      /* Room progress while the assets arrive, or a retry instead of a crash on a slow link. */
+      #ui-root.qh-boot > p {
+        margin: 12px 0 0;
+        max-width: 34ch;
+        color: #8a9099;
+        font: 400 13px/18px system-ui, sans-serif;
+        letter-spacing: 0.04em;
+        text-align: center;
+      }
+      #ui-root.qh-boot > p:empty {
+        display: none;
+      }
+      #ui-root.qh-boot > #qh-boot-retry {
+        display: none;
+        margin-top: 4px;
+        padding: 10px 20px;
+        border: 1px solid #4b4f58;
+        border-radius: 999px;
+        background: none;
+        color: #b9bec6;
+        font: 500 13px/18px system-ui, sans-serif;
+        letter-spacing: 0.06em;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+      #ui-root.qh-boot > #qh-boot-retry:not([hidden]) {
+        display: inline-block;
       }
       @media (prefers-color-scheme: light) {
         html,
@@ -51,7 +81,14 @@
         #ui-root.qh-boot {
           background: #e9ebee;
         }
-        #ui-root.qh-boot::after {
+        #ui-root.qh-boot::before {
+          color: #4b4f58;
+        }
+        #ui-root.qh-boot > p {
+          color: #5c6068;
+        }
+        #ui-root.qh-boot > #qh-boot-retry {
+          border-color: #a9adb5;
           color: #4b4f58;
         }
       }
@@ -62,6 +99,8 @@
     <div id="ui-root" class="qh-boot">
       <button id="enter-vr" type="button">Enter VR</button>
       <button id="exit-vr" type="button">Exit</button>
+      <p id="qh-boot-status"></p>
+      <button id="qh-boot-retry" type="button" hidden>Try again</button>
     </div>
     <script type="module" src="/src/index.ts"></script>
   </body>

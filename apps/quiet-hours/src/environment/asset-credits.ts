@@ -54,7 +54,7 @@ export const ASSET_CREDITS: readonly AssetCredit[] = [
   },
   {
     name: 'Kloppenheim 01 (Pure Sky)', source: 'https://polyhaven.com/a/kloppenheim_01_puresky', author: 'Greg Zaal (original HDRI), Jarod Guest (sky edits)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
-    files: [{ path: 'assets/hdri/kloppenheim_01_puresky_1k.hdr', bytes: 861984 }],
-    modifications: 'Unmodified 1K Radiance HDR (1024x512, 32-bit RLE RGBE; served as application/octet-stream). Applied as the scene background at intensity 0.22 (an evening overcast sky), rotated a quarter turn so the window looks away from the panorama sun break (hotspot near azimuth 212 degrees).',
+    files: [{ path: 'assets/hdri/kloppenheim_01_puresky_512.hdr', bytes: 266718, width: 512, height: 256 }],
+    modifications: 'Resampled from the 1K Radiance HDR (1024x512, 861984 bytes) to 512x256 with a 2x2 box filter in linear light and re-encoded as 32-bit RLE RGBE; values above 1 are kept, decoded error against the source is 0.3 % RMS. The sky is smooth, so the window keeps its picture. Applied as the scene background at intensity 0.22 and as the scene IBL source at intensity 0.06 (main.iwsdk.scene.json), rotated a quarter turn so the window looks away from the panorama sun break (hotspot near azimuth 212 degrees). Reproducible in tools/forma/bake-textures.mjs.',
   },
 ];

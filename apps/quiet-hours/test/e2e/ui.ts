@@ -51,6 +51,8 @@ export const ui = {
   recording: (page: Page) => ui.replay(page).locator('select'),
   checkDevice: (page: Page) => page.getByRole('button', { name: anyLanguage('checkDevice') }),
   startButton: (page: Page) => page.getByRole('button', { name: anyLanguage('start') }),
+  /** Startup progress in the launch bar; hidden once the room is in. */
+  roomStatus: (page: Page) => page.locator('#ui-root .qh-launch > .qh-room-status'),
   enterVr: (page: Page) => page.locator('#enter-vr'),
   exit: (page: Page) => page.locator('#exit-vr'),
   safety: (page: Page) => page.locator('#ui-root .qh-safety'),

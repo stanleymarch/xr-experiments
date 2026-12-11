@@ -3,7 +3,7 @@ import type { Entity, Object3D, World } from '@iwsdk/core';
 import { createBedding, createCurtain, createDayClothes } from '../environment/soft-goods/index.js';
 import type { BeddingView, CurtainView } from '../environment/soft-goods/index.js';
 import {
-  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_HDRI_ID, ROOM_TEXTURE_IDS,
+  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_TEXTURE_IDS,
 } from '../environment/room/room-view.js';
 import type { QualityPreset, RoomTextures, RoomView } from '../environment/room/room-view.js';
 import { createInitialState } from '../simulation/state.js';
@@ -42,8 +42,8 @@ export function createStage(world: World): Stage {
   for (const id of ROOM_MODEL_IDS) {
     if (!AssetManager.getAsset(id)) throw new Error(`Room model not preloaded: ${id}`);
   }
-  const sky = AssetManager.getAsset(ROOM_SKY_HDRI_ID);
-  if (!(sky instanceof Texture)) throw new Error(`Room sky not preloaded: ${ROOM_SKY_HDRI_ID}`);
+  const sky = AssetManager.getAsset(ROOM_SKY_ID);
+  if (!(sky instanceof Texture)) throw new Error(`Room sky not preloaded: ${ROOM_SKY_ID}`);
   let quality: StageQuality = 'high';
   const room = createRoomView({ quality, textures, sky, camera: world.camera });
   const entity = world.createTransformEntity(room.root, world.requireSceneEntity('room-root'));

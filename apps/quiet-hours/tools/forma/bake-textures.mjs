@@ -1,5 +1,5 @@
 import sharp from 'sharp';
-import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -21,6 +21,17 @@ function muteWood(red, green, blue) {
 // Explicit development-only download: node tools/forma/bake-textures.mjs --download
 // Without that flag, rebake already staged sources without touching the network.
 const sets = ['wood_floor', 'white_plaster_02', 'dark_wood'];
+/**
+ * The sky stays a Radiance HDR: the scene reads it as its background and as its IBL source, and
+ * the SDK only reads HDR as light. A 1K panorama of a smooth overcast sky is 0.86 MB of film
+ * grain, so each side is halved: the sky stays, most of the bytes go.
+ */
+const SKY = {
+  source: '.tmp/sky/kloppenheim_01_puresky_1k.hdr',
+  url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_01_puresky_1k.hdr',
+  factor: 2,
+  target: 'public/assets/hdri/kloppenheim_01_puresky_512.hdr',
+};
 if (process.argv.includes('--download')) {
   await mkdir('.tmp/textures', { recursive: true }); await mkdir('.tmp/fabric', { recursive: true });
   for (const name of sets) for (const map of ['diff', 'nor_gl', 'rough']) {
@@ -36,6 +47,10 @@ if (process.argv.includes('--download')) {
   if (!zip.ok) throw new Error(`Fabric ZIP HTTP ${zip.status}`);
   await writeFile('.tmp/fabric/Fabric001_1K-JPG.zip', Buffer.from(await zip.arrayBuffer()));
   await promisify(execFile)('unzip', ['-o', '-q', '.tmp/fabric/Fabric001_1K-JPG.zip', 'Fabric001_1K-JPG_Color.jpg', 'Fabric001_1K-JPG_NormalGL.jpg', 'Fabric001_1K-JPG_Roughness.jpg', '-d', '.tmp/fabric']);
+  await mkdir('.tmp/sky', { recursive: true });
+  const sky = await fetch(SKY.url);
+  if (!sky.ok) throw new Error(`Sky download HTTP ${sky.status}: ${SKY.url}`);
+  await writeFile(SKY.source, Buffer.from(await sky.arrayBuffer()));
 }
 
 // WebP instead of the sources' JPEG: the same pixels at roughly a fifth of the bytes, which is what
@@ -88,3 +103,109 @@ for (const map of ['Color', 'NormalGL', 'Roughness']) {
   } else await sharp(source).webp({ quality: fabricQuality[map] }).toFile(target);
   console.log(target, (await stat(target)).size);
 }
+
+/** Radiance RGBE (new RLE, `-Y h +X w`) as linear RGB; scanline order is kept, bottom row first. */
+function readSky(buffer) {
+  let offset = 0;
+  const line = () => {
+    const end = buffer.indexOf(10, offset);
+    const text = buffer.subarray(offset, end).toString('latin1');
+    offset = end + 1;
+    return text;
+  };
+  let format = '';
+  for (let header = line(); header !== ''; header = line()) if (header.startsWith('FORMAT=')) format = header;
+  if (format !== 'FORMAT=32-bit_rle_rgbe') throw new Error(`Expected a new-RLE Radiance sky, received "${format}"`);
+  const layout = /^([+-])[XY] (\d+) ([+-])[XY] (\d+)$/.exec(line());
+  if (!layout || layout[1] !== '-' || layout[3] !== '+') throw new Error(`Unsupported sky orientation: ${layout?.[0]}`);
+  const height = Number(layout[2]), width = Number(layout[4]);
+  const flat = buffer.subarray(offset);
+  if (width < 8 || width > 32767 || flat[0] !== 2 || flat[1] !== 2 || flat[2] & 128) throw new Error('Expected a new-RLE Radiance sky');
+  const linear = new Float32Array(width * height * 3);
+  let cursor = 0;
+  for (let scanline = 0; scanline < height; scanline++) {
+    if (flat[cursor] !== 2 || flat[cursor + 1] !== 2 || ((flat[cursor + 2] << 8) | flat[cursor + 3]) !== width) throw new Error(`Sky scanline ${scanline} is not RLE`);
+    const row = new Uint8Array(width * 4);
+    let p = cursor + 4;
+    for (let channel = 0; channel < 4; channel++) {
+      let i = channel;
+      while (i < row.length) {
+        const count = flat[p++];
+        if (count > 128) {
+          const value = flat[p++];
+          for (let k = 0; k < count - 128; k++, i += 4) row[i] = value;
+        } else {
+          for (let k = 0; k < count; k++, i += 4) row[i] = flat[p++];
+        }
+      }
+    }
+    cursor = p;
+    for (let x = 0; x < width; x++) {
+      const exponent = row[x * 4 + 3];
+      const scale = exponent === 0 ? 0 : 2 ** (exponent - 128) / 255;
+      for (let channel = 0; channel < 3; channel++) linear[(scanline * width + x) * 3 + channel] = row[x * 4 + channel] * scale;
+    }
+  }
+  return { width, height, linear };
+}
+
+/** Box filter by a whole factor, in linear light. */
+function resampleSky({ width, height, linear }, factor) {
+  const outWidth = width / factor, outHeight = height / factor;
+  const out = new Float32Array(outWidth * outHeight * 3);
+  for (let y = 0; y < outHeight; y++) for (let x = 0; x < outWidth; x++) {
+    for (let dy = 0; dy < factor; dy++) for (let dx = 0; dx < factor; dx++) {
+      const source = ((y * factor + dy) * width + x * factor + dx) * 3;
+      for (let channel = 0; channel < 3; channel++) out[(y * outWidth + x) * 3 + channel] += linear[source + channel] / (factor * factor);
+    }
+  }
+  return { width: outWidth, height: outHeight, linear: out };
+}
+
+/** One channel of one scanline in Radiance new-RLE: runs of four or more equal bytes compress. */
+function encodeChannel(bytes) {
+  const out = [];
+  let i = 0;
+  const runStarts = (at) => at + 3 < bytes.length && bytes[at] === bytes[at + 1] && bytes[at] === bytes[at + 2] && bytes[at] === bytes[at + 3];
+  while (i < bytes.length) {
+    if (runStarts(i)) {
+      let run = 4;
+      while (i + run < bytes.length && bytes[i + run] === bytes[i] && run < 127) run++;
+      out.push(run + 128, bytes[i]);
+      i += run;
+    } else {
+      let literal = 1;
+      while (i + literal < bytes.length && literal < 128 && !runStarts(i + literal)) literal++;
+      out.push(literal, ...bytes.subarray(i, i + literal));
+      i += literal;
+    }
+  }
+  return out;
+}
+
+/** Linear RGB back to Radiance new-RLE RGBE: mantissa * 2^(exponent - 128) / 255, as three reads it. */
+function encodeSky({ width, height, linear }) {
+  const out = [Buffer.from(`#?RADIANCE\nFORMAT=32-bit_rle_rgbe\n\n-Y ${height} +X ${width}\n`, 'latin1')];
+  const channels = [new Uint8Array(width), new Uint8Array(width), new Uint8Array(width), new Uint8Array(width)];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const base = (y * width + x) * 3;
+      const brightest = Math.max(linear[base], linear[base + 1], linear[base + 2]) * 255;
+      // A zero exponent means black, so a power of zero is written as exponent 128 like any other.
+      const alive = brightest > 1e-32;
+      const power = alive ? Math.max(-127, Math.floor(Math.log2(brightest)) - 7) : 0;
+      for (let channel = 0; channel < 3; channel++) {
+        channels[channel][x] = alive ? Math.min(255, Math.max(1, Math.round(linear[base + channel] * 255 / 2 ** power))) : 0;
+      }
+      channels[3][x] = alive ? power + 128 : 0;
+    }
+    out.push(Buffer.from([2, 2, width >> 8, width & 255]));
+    for (const channel of channels) out.push(Buffer.from(encodeChannel(channel)));
+  }
+  return Buffer.concat(out);
+}
+
+await mkdir('public/assets/hdri', { recursive: true });
+const sky = resampleSky(readSky(await readFile(SKY.source)), SKY.factor);
+await writeFile(SKY.target, encodeSky(sky));
+console.log(SKY.target, (await stat(SKY.target)).size, `${sky.width}x${sky.height}`);

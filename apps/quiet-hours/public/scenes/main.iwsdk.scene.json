@@ -3,14 +3,14 @@
   "units": "meters",
   "components": {
     "com.iwsdk.components.DomeTexture": {
-      "src": "./assets/hdri/kloppenheim_01_puresky_1k.hdr",
+      "src": "./assets/hdri/kloppenheim_01_puresky_512.hdr",
       "blurriness": 0,
       "intensity": 1,
       "rotation": [0, 1.5707963267948966, 0],
       "_needsUpdate": true
     },
     "com.iwsdk.components.IBLTexture": {
-      "src": "./assets/hdri/kloppenheim_01_puresky_1k.hdr",
+      "src": "./assets/hdri/kloppenheim_01_puresky_512.hdr",
       "intensity": 0.06,
       "rotation": [0, 1.5707963267948966, 0],
       "_needsUpdate": true

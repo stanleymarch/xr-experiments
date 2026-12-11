@@ -291,6 +291,11 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     if (!result.ok) feedback(result.failure ?? 'notice.operation-failed', { detail: '' });
   }), 'qh-primary');
   startButton.setAttribute('aria-describedby', warning.id);
+  // Read by Start rather than announced: a counter that speaks eighteen times is noise.
+  const roomStatus = element('p', launch, 'qh-room-status');
+  roomStatus.id = 'qh-room-status';
+  launch.prepend(roomStatus);
+  startButton.setAttribute('aria-describedby', `${warning.id} ${roomStatus.id}`);
   const enterVr = existingEnter ?? element('button');
   enterVr.id = 'enter-vr'; enterVr.type = 'button'; enterVr.className = '';
   enterVr.replaceChildren();
@@ -502,6 +507,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     cohabitation.hidden = snapshot.session?.phase !== 'alone' || view.replay;
     unsaved.hidden = snapshot.session?.persistent !== false;
     exportButton.disabled = !view.canExport;
+    roomStatus.hidden = snapshot.room === null;
+    writeText(roomStatus, snapshot.room ? translate(snapshot.language, 'roomLoading', snapshot.room) : '');
     enterVr.disabled = snapshot.screen === 'start' || snapshot.device?.immersiveVr !== true;
     // XR entry is app-owned. Keep this stable node available during a session too.
     if (view.session && enterVr.parentElement !== safetyButtons) safetyButtons.append(enterVr);

@@ -4,11 +4,17 @@
  * tests verify the curves. Every value stays finite for any numeric input.
  */
 
-/** Manifest id of the evening-overcast equirectangular sky (HDRTexture). */
-export const ROOM_SKY_HDRI_ID = 'room-sky-hdri';
+/** Manifest id of the evening-overcast equirectangular sky (HDRTexture, 512x256). */
+export const ROOM_SKY_ID = 'room-sky';
+/**
+ * The sky's path, spelled exactly as the scene's DomeTexture and IBLTexture name it
+ * (main.iwsdk.scene.json). The SDK's asset cache is keyed by this string, so its environment
+ * shares the room's load, with the room's timeout, instead of its own single 30-second attempt.
+ */
+export const ROOM_SKY_PATH = './assets/hdri/kloppenheim_01_puresky_512.hdr';
 /**
  * Y rotation applied to the sky so the window (native -Z) looks away from
- * the HDRI's warm sun break: the panorama's hotspot sits near azimuth 212°.
+ * the panorama's warm sun break: the hotspot sits near azimuth 212°.
  */
 export const ROOM_SKY_ROTATION_Y = Math.PI / 2;
 /**

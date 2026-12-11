@@ -41,7 +41,7 @@ export type { RoomTextures, QualityPreset } from './materials.js';
 export { ROOM_TEXTURE_IDS } from './materials.js';
 export { ROOM_MODEL_IDS } from './fixtures.js';
 export {
-  ROOM_SKY_HDRI_ID,
+  ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
   SKY_INTENSITY,
 } from './lighting.js';
@@ -64,8 +64,8 @@ export interface RoomView {
 const CONTROL_KEYS: SharedControl[] = ['ceiling_light', 'curtain', 'window', 'door', 'laptop_lid', 'laptop_screen'];
 
 /**
- * Requires the twelve ROOM_TEXTURE_IDS, five critical ROOM_MODEL_IDS and the
- * `ROOM_SKY_HDRI_ID` HDR texture. The root carries ROOM_ORIGIN_SCENE; all
+ * Requires the twelve ROOM_TEXTURE_IDS, five ROOM_MODEL_IDS and the
+ * `ROOM_SKY_ID` sRGB panorama. The root carries ROOM_ORIGIN_SCENE; all
  * children use local toScene coordinates. `sky` becomes the scene background
  * (visible only through the openings); `camera` drives the lamp glare
  * billboard and can be attached later via `setCamera`.

@@ -37,7 +37,7 @@ export function createMaterials(textures: RoomTextures): RoomMaterials {
     navy: new MeshStandardMaterial({ map: textures.fabric.color, normalMap: textures.fabric.normal, roughnessMap: textures.fabric.roughness, color: 0x253b52, roughness: 1, normalScale: new Vector2(0.28, 0.28) }),
     black: new MeshStandardMaterial({ color: 0x191b1d, roughness: 0.7 }),
     glass: new MeshStandardMaterial({ color: 0xa2bdc5, transparent: true, opacity: 0.13, roughness: 0.22, metalness: 0.08, depthWrite: false }),
-    bulb: new MeshStandardMaterial({ color: 0xf2eee3, emissive: 0xffb87c, emissiveIntensity: 0.8, roughness: 0.6 }),
+    bulb: new MeshStandardMaterial({ color: 0xf2eee3, emissive: 0xffc58f, emissiveIntensity: 0.8, roughness: 0.6 }),
     screen: new MeshStandardMaterial({ color: 0x22292c, emissive: 0xb3c6c4, emissiveIntensity: 0.3, roughness: 0.6 }),
     corridor: new MeshStandardMaterial({ color: 0x73746e, roughness: 1 }),
   };

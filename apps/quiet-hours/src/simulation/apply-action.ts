@@ -180,7 +180,10 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       const gain = numeric(value?.gain, 0, LIMITS.soundGainMax), frequencyHz = numeric(value?.frequencyHz, LIMITS.soundFreqMin, LIMITS.soundFreqMax);
       if (command.action === 'MODULATE_SOUND') {
         if (!agent.sound) reject('NO_CHANGE');
-        return [{ kind: 'actorSound', actorId, sound: { ...agent.sound, gain, frequencyHz, endsAtMs: now + agent.sound.durationSec * 1000 } }];
+        // A composition may also change the timbre of a sound that is already running.
+        const preset = command.value?.preset ?? agent.sound.preset;
+        if (!['pulse', 'hum', 'rustle'].includes(preset)) reject('MALFORMED_VALUE');
+        return [{ kind: 'actorSound', actorId, sound: { ...agent.sound, preset, gain, frequencyHz, endsAtMs: now + agent.sound.durationSec * 1000 } }];
       }
       if (!['pulse', 'hum', 'rustle'].includes(command.value?.preset)) reject('MALFORMED_VALUE');
       const durationSec = numeric(command.value?.durationSec, LIMITS.soundDurationSecMin, LIMITS.soundDurationSecMax);

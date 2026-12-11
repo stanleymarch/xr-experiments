@@ -310,7 +310,7 @@ export type ActionCommand =
   | { action: 'SET_LAPTOP'; target: 'laptop'; value: number }
   | { action: 'PLAY_SOUND'; target: ActorId; value: SoundCommandValue }
   | { action: 'STOP_SOUND'; target: ActorId }
-  | { action: 'MODULATE_SOUND'; target: ActorId; value: { gain: number; frequencyHz: number } }
+  | { action: 'MODULATE_SOUND'; target: ActorId; value: { preset?: SoundPreset; gain: number; frequencyHz: number } }
   | { action: 'PLACE_OBJECT'; target: ZoneId; value: { kind: PropKind } }
   | { action: 'MOVE_OBJECT'; target: PropId; value: { position: Vec3 } }
   | { action: 'REMOVE_OWN_OBJECT'; target: PropId }

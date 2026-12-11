@@ -238,6 +238,7 @@ export const ActionCommandSchema = z.discriminatedUnion('action', [
     action: z.literal('MODULATE_SOUND'),
     target: ActorIdSchema,
     value: z.strictObject({
+      preset: SoundPresetSchema.optional(),
       gain: z.number().min(0).max(LIMITS.soundGainMax),
       frequencyHz: z.number().min(LIMITS.soundFreqMin).max(LIMITS.soundFreqMax),
     }),

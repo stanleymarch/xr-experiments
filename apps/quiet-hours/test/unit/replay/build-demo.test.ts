@@ -25,14 +25,14 @@ describe('authored offline demonstration', () => {
     expect(demo.events.filter((event) => !event.derived).every((event) => event.layer === 'scripted' && event.provenance?.provider === 'scripted-demo')).toBe(true);
     expect(demo.events.some((event) => event.raw !== undefined)).toBe(false);
     expect(descriptor.durationSec).toBeGreaterThanOrEqual(90);
-    expect(descriptor.durationSec).toBeLessThanOrEqual(120);
+    expect(descriptor.durationSec).toBeLessThanOrEqual(130);
     expect(replayEvents(demo.initialState, demo.events)).toEqual(demo.checkpoints.at(-1)!.state);
   });
 
   it('realizes every household beat, two rejections and a complete visitor exit', () => {
     const commands = demo.events.filter((event) => !event.derived);
     const accepted = commands.filter((event) => event.status === 'accepted');
-    for (const action of ['BEGIN_COHABITATION', 'SET_LIGHT', 'PLAY_SOUND', 'STOP_SOUND', 'RESIZE_BODY', 'SET_DOOR', 'INVITE_VISITOR', 'WAIT', 'LEAVE', 'SET_CURTAIN', 'SET_WINDOW', 'SET_LAPTOP', 'MOVE_OBJECT']) {
+    for (const action of ['BEGIN_COHABITATION', 'SET_LIGHT', 'PLAY_SOUND', 'STOP_SOUND', 'RESIZE_BODY', 'SET_DOOR', 'INVITE_VISITOR', 'WAIT', 'LEAVE', 'SET_CURTAIN', 'SET_WINDOW', 'SET_LAPTOP', 'MOVE_OBJECT', 'SET_COMPOSITION', 'SET_LOCAL_LIGHT']) {
       expect(accepted.some((event) => event.action === action), action).toBe(true);
     }
     expect(commands.filter((event) => event.status === 'rejected').map((event) => event.reasonCode).sort()).toEqual(['OCCUPIED', 'RATE_LIMITED']);
@@ -50,6 +50,14 @@ describe('authored offline demonstration', () => {
     const visitorWait = accepted.find((event) => event.actorId === 'VISITOR//01' && event.action === 'WAIT')!;
     const visitorLeave = accepted.find((event) => event.actorId === 'VISITOR//01' && event.action === 'LEAVE')!;
     expect(visitorLeave.simulationTimeMs).toBeGreaterThanOrEqual(visitorWait.nextDueMs!);
+    // The composition gesture: dedicated to the other inhabitant, realized as two full breaths of the declared period.
+    const composition = accepted.find((event) => event.action === 'SET_COMPOSITION')!;
+    expect(composition.actorId).toBe('RESIDENT//01');
+    expect(composition.value).toMatchObject({ audience: 'RESIDENT//02', light: { principle: 'breathing', target: 'own_emitter', level: 0.5, periodSec: 10 } });
+    const breath = accepted.filter((event) => event.actorId === 'RESIDENT//01' && event.action === 'SET_LOCAL_LIGHT' && event.target === 'own_emitter');
+    expect(breath.map((event) => event.value)).toEqual([0.1, 0.5, 0.1, 0.5]);
+    for (let index = 1; index < breath.length; index += 1) expect(breath[index].simulationTimeMs - breath[index - 1].simulationTimeMs).toBe(5000);
+    for (const event of breath) expect(event.value as number).toBeLessThanOrEqual((composition.value as { light: { level: number } }).light.level);
     const final = demo.checkpoints.at(-1)!.state;
     expect(final.agents['VISITOR//01']).toBeUndefined();
     expect(final.counters.visitor).toBe(1);

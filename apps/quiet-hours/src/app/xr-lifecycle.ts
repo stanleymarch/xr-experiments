@@ -82,6 +82,7 @@ export function installXrLifecycle(
   };
   const interaction = createInteractionController(world, host);
   for (const id in stage.room.interactionMeshes) interaction.registerControl(id, stage.room.interactionMeshes[id]);
+  for (const mesh of stage.room.climbMeshes) interaction.registerClimbable(mesh, stage.entity);
   const markerEntities: Entity[] = [];
   const markerGeometry = new RingGeometry(0.075, 0.1, 24);
   const markerMaterial = new MeshBasicMaterial({ color: 0x719b92, transparent: true, opacity: 0.4, side: DoubleSide, depthWrite: false });

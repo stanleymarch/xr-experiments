@@ -11,8 +11,14 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './support.js';
 import { anyLanguage, closeLab, openApp, readSnapshot, readStatus, startSession, ui } from './ui.js';
 
-/** The bundled recording ends at 109.004 s of simulation time. */
-const RECORDING_END = 109;
+/** The bundled recording's last whole second of simulation time, read from the recording itself. */
+function recordingEndSeconds(path: URL): number {
+  const recording: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  const last = recording !== null && typeof recording === 'object' && 'events' in recording && Array.isArray(recording.events) ? recording.events.at(-1) : undefined;
+  if (last === null || typeof last !== 'object' || !('simulationTimeMs' in last) || typeof last.simulationTimeMs !== 'number') throw new Error(`The recording has no last event: ${path}`);
+  return Math.floor(last.simulationTimeMs / 1000);
+}
+const RECORDING_END = recordingEndSeconds(new URL('../../public/replays/scripted-demo.json', import.meta.url));
 
 async function openDemo(page: Page): Promise<void> {
   await openApp(page);

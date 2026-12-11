@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import {
   ROOM_SKY_HDRI_ID,
   ROOM_SKY_ROTATION_Y,
-  SKY_INTENSITY_DAY,
-  SKY_INTENSITY_DUSK,
+  SKY_INTENSITY,
   glareIntensity,
   glareTextureData,
   lampOutput,
+  windowLight,
 } from '../../../src/environment/room/lighting.js';
 import { ROOM, VIEWPOINTS, dist } from '../../../src/environment/room-layout.js';
 
@@ -39,6 +39,27 @@ describe('ceiling lamp output', () => {
       expect(next.ambient).toBeGreaterThan(previous.ambient);
       previous = next;
     }
+  });
+});
+
+describe('the lamp as one physical source', () => {
+  // The spotlight's candela fall with the square of its distance (decay 2);
+  // the bulb hangs 13 cm below the lamp anchor.
+  const bulbY = LAMP.y - 0.13;
+  const luxAt = (height: number): number => lampOutput(1).light / (bulbY - height) ** 2;
+
+  it('lights the upper berth far more than the floor, and a table more than the floor', () => {
+    const floor = luxAt(0), table = luxAt(0.75), upperEyes = luxAt(UPPER_EYES.y);
+    expect(floor).toBeGreaterThan(5);
+    expect(table / floor).toBeGreaterThan(2);
+    expect(upperEyes / floor).toBeGreaterThan(8);
+  });
+
+  it('is a dim domestic lamp, about 25 W, not a panel light', () => {
+    const solidAngle = 2 * Math.PI * (1 - Math.cos(1.5));
+    const lumens = lampOutput(1).light * solidAngle;
+    expect(lumens).toBeGreaterThan(150);
+    expect(lumens).toBeLessThan(400);
   });
 });
 
@@ -83,12 +104,28 @@ describe('upper-berth lamp glare', () => {
 });
 
 describe('evening overcast sky', () => {
-  it('exposes one manifest id, a quarter-turn rotation and dusk/day intensities', () => {
+  it('exposes one manifest id, a quarter-turn rotation and one dusk intensity', () => {
     expect(ROOM_SKY_HDRI_ID).toBe('room-sky-hdri');
     expect(ROOM_SKY_ROTATION_Y).toBeCloseTo(Math.PI / 2, 12);
-    expect(SKY_INTENSITY_DUSK).toBeGreaterThan(0);
-    expect(SKY_INTENSITY_DAY).toBe(1);
-    expect(SKY_INTENSITY_DAY).toBeGreaterThan(SKY_INTENSITY_DUSK);
+    expect(SKY_INTENSITY).toBeGreaterThan(0);
+    expect(SKY_INTENSITY).toBeLessThan(0.5);
+  });
+
+  it('lets the sky in only through an open sash and an open curtain', () => {
+    expect(windowLight(0)).toEqual({ daylight: 0, fill: 0 });
+    expect(windowLight(0.5 * 0.5).daylight).toBeCloseTo(0.275, 12);
+    const open = windowLight(1);
+    expect(open.daylight).toBeGreaterThan(open.fill);
+    // The lamp stays the main source: an open window never outshines a lit lamp.
+    expect(open.daylight).toBeLessThan(lampOutput(0.1).light);
+  });
+
+  it('stays finite for any numeric input', () => {
+    for (const value of [-4, 7, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const light = windowLight(value);
+      expect(Number.isFinite(light.daylight) && Number.isFinite(light.fill)).toBe(true);
+    }
+    expect(windowLight(Number.NaN)).toEqual({ daylight: 0, fill: 0 });
   });
 
   it('delivers a Radiance HDR file under the 8 MB budget', () => {

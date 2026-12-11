@@ -20,6 +20,8 @@ export const COMPLETIONS_URL = `${OPENROUTER}/chat/completions`;
 /** Free text models the fixture catalog offers. */
 export const FREE_STRUCTURED = 'fixture/structured:free';
 export const FREE_PLAIN = 'fixture/plain:free';
+/** OpenRouter's own free router, listed by the live catalog with structured outputs (measured 2026-12-08). */
+export const FREE_ROUTER = 'openrouter/free';
 /** The model the fixture service reports as the one that actually answered. */
 export const ROUTED_MODEL = 'fixture/routed-model';
 /** A fake key: never a credential, and easy to spot if the application leaks it. */
@@ -37,7 +39,7 @@ const model = (id: string, pricing: Record<string, unknown>, parameters: string[
 export function catalogPayload(): unknown {
   return {
     data: [
-      model(FREE_STRUCTURED, { prompt: '0', completion: '0', request: '0', image: '0', input_cache_read: '0' }, ['structured_outputs']),
+      model(FREE_ROUTER, { prompt: '0', completion: '0', request: '0', image: '0', input_cache_read: '0' }, ['structured_outputs']),
       model(FREE_PLAIN, { prompt: 0, completion: '0.0' }, ['response_format']),
       model('fixture/paid:free', { prompt: '0', completion: '0.001' }, []),
       model('fixture/unknown-price:free', { prompt: 0 }, []),
@@ -106,13 +108,12 @@ export async function stubOpenRouter(
   return stub;
 }
 
-/** Selects REMOTE, waits for the public catalog, connects `key` and selects a free model. */
-export async function connectRemote(page: Page, requests: RequestRecorder, key: string, modelId: string = FREE_STRUCTURED): Promise<void> {
+/** Selects REMOTE, waits for the public catalog and connects `key`; the free router is the only route. */
+export async function connectRemote(page: Page, requests: RequestRecorder, key: string): Promise<void> {
   await ui.intelligence(page).selectOption('remote');
   await expect.poll(() => requests.to(MODELS_URL).length, 'selecting REMOTE refreshes the public catalog').toBeGreaterThan(0);
   await ui.remoteKey(page).fill(key);
   await ui.remoteConnect(page).click();
   await expect(ui.notice(page, 'notice.remoteConnected').or(ui.notice(page, 'notice.remoteUnavailable')).first(), 'key connection is reported').toBeVisible({ timeout: 20_000 });
   await expect(ui.notice(page, 'notice.remoteConnected'), 'key connection').toBeVisible();
-  await ui.remoteModel(page).selectOption(modelId);
 }

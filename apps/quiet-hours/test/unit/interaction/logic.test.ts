@@ -45,11 +45,27 @@ describe('upper berth safety', () => {
 });
 
 describe('authored viewpoints', () => {
-  it('uses the four authored desktop eye heights', () => {
+  it('uses the authored eye heights', () => {
     expect(viewpoint('floor_standing').eyes.y).toBe(1.6);
     expect(viewpoint('floor_seated').eyes.y).toBe(1.1);
     expect(viewpoint('lower_bed').eyes.y).toBe(0.82);
     expect(viewpoint('upper_bed').eyes).toEqual({ x: 1.68, y: 2.05, z: 1.05 });
+    expect(viewpoint('window_bed').eyes).toEqual({ x: 0.95, y: 1.08, z: 2.78 });
+  });
+  it('offers the window bed as the only stance from which the curtain and the window are within reach', () => {
+    expect(viewpoint('window_bed')).toMatchObject({ stance: 'lower_bed', seated: true });
+    const state = createInitialState();
+    for (const anchorId of ['curtain_pull', 'window_latch'] as const) {
+      expect(canReachAnchor(state, viewpoint('window_bed').eyes, anchorId), anchorId).toBe(true);
+      for (const id of ['floor_standing', 'floor_seated', 'lower_bed', 'upper_bed'] as const) {
+        expect(canReachAnchor(state, viewpoint(id).eyes, anchorId), `${anchorId} from ${id}`).toBe(false);
+      }
+    }
+    // The end of the aisle is as close as a walking visitor gets, and it is still out of reach.
+    expect(canReachAnchor(state, { x: 0.95, y: 1.6, z: 2.28 }, 'curtain_pull')).toBe(false);
+    // A seated head fits between the eyes and the window soffit.
+    const { x, y, z } = viewpoint('window_bed').eyes;
+    expect(ceilingY(x, z)).toBeGreaterThan(y + 0.4);
   });
   it('computes one origin translation independent of physical starting height', () => {
     const target = viewpoint('upper_bed').eyes;
@@ -113,6 +129,14 @@ describe('named teleports and prop previews', () => {
     resident.zoneId = 'cabinet_zone';
     resident.position = { x: 0.93, y: 0, z: 1.2 };
     expect(teleportTarget(state, 'floor_zone_01')?.blocked).toBe(true);
+  });
+  it('stands an arriving visitor a step toward the light switch, within reach of it', () => {
+    const state = createInitialState();
+    const entrance = TELEPORT_TARGETS.find((item) => item.zoneId === 'entrance_zone')!;
+    const lightSwitch = ANCHORS.find((item) => item.id === 'light_switch')!.position;
+    expect(canReachPoint(state, { ...entrance.position, y: 1.6 }, lightSwitch)).toBe(true);
+    // From the middle of the doorway the switch is just out of arm's length.
+    expect(canReachPoint(state, { x: 0.93, y: 1.6, z: 0.32 }, lightSwitch)).toBe(false);
   });
   it('snaps support height but never repairs invalid XZ coordinates', () => {
     const state = createInitialState();

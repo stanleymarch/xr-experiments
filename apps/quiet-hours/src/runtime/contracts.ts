@@ -144,7 +144,6 @@ export interface RemoteView {
   status: ProviderStatus;
   catalog: RemoteCatalogEntry[];
   catalogError?: string;
-  selectedModelId: string | null;
   attemptsUsed: number;
   attemptsCap: number;
   keyConnected: boolean;
@@ -176,6 +175,8 @@ export interface WorldView {
   controls: SharedControls;
   agents: AgentView[];
   humanStance: 'floor' | 'lower_bed' | 'upper_bed';
+  /** Where the visitor's body is in the room, in layout metres, and the zone that holds it. */
+  human: { position: Vec3; zoneId: string | null };
   looseProps: number;
   visitors: number;
 }
@@ -246,7 +247,6 @@ export interface StartOptions {
   consents: { remoteSignals: boolean; persistPhysical: boolean };
   /** Remote mode only; never stored anywhere by the controller. */
   remoteKey?: string;
-  remoteModelId?: string;
   remoteSessionCap?: number;
   /** Replay/demo only. */
   recordingId?: string;
@@ -306,7 +306,6 @@ export interface AppBridge {
   refreshRemoteCatalog(): Promise<void>;
   connectRemote(key: string): Promise<boolean>;
   disconnectRemote(): void;
-  selectRemoteModel(id: string): void;
   setRemoteCap(cap: number): void;
 
   setLanguage(language: Language): void;
@@ -329,7 +328,7 @@ export interface AppBridge {
   getLab(): LabView | null;
   dismissNotice(id: number): void;
 
-  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'lower_bed' | 'upper_bed'): void;
+  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
   returnToFloor(): void;
   /** Opt into the upper berth seated viewpoint; deliberate action only. */
   enterUpperBerth(): void;

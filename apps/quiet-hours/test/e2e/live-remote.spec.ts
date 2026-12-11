@@ -1,7 +1,7 @@
 /**
  * Live OpenRouter check through the real interface of the built app: the
  * public catalog over CORS, a key typed into the app's own field, the free
- * router as the default route, a mode C session whose cognitive revisions
+ * router as the only route, a mode C session whose cognitive revisions
  * come from the service, the behaviour that follows, the request guards on
  * the wire and the exported session.
  *
@@ -94,15 +94,10 @@ test.describe('live OpenRouter', () => {
     const freeText = catalog.data.filter((model) => model.id.endsWith(':free') && model.architecture.input_modalities.includes('text') && model.architecture.output_modalities.includes('text'))
       .map((model) => ({ id: model.id, mandatoryReasoning: model.reasoning?.mandatory === true }));
 
-    // The router is the default and is explained; nothing specific is pinned.
-    await expect(ui.remoteModel(page).locator('option').first(), 'the free router leads the picker').toHaveJSProperty('value', 'openrouter/free');
-    await expect(ui.remoteModel(page), 'the router is selected by default').toHaveValue('openrouter/free');
+    // The router is the only route and is explained; nothing specific is pinned or chosen.
     await expect(ui.remote(page), 'the router is explained').toContainText(contains('freeRouterHint'));
     await expect(ui.remote(page), 'where the key lives is explained').toContainText(contains('keyPrivacy'));
-    const offered = await ui.remoteModel(page).locator('option').evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value));
-    for (const model of freeText.filter((entry) => entry.mandatoryReasoning)) {
-      expect(offered, `${model.id} must reason first and cannot return a revision within its budget`).not.toContain(model.id);
-    }
+    await expect(ui.remote(page).locator('select'), 'no model is chosen: OpenRouter routes each request').toHaveCount(0);
 
     // The key reaches the field without passing through a locator call's arguments.
     await ui.remoteKey(page).evaluate((input: HTMLInputElement, value: string) => { input.value = value; }, key);

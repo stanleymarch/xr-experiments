@@ -4,6 +4,27 @@ import { sampleActorPosition } from '../simulation/advance.js';
 import { HUMAN_ACTOR_ID, LIMITS } from '../simulation/types.js';
 import type { ActorId, AgentObservation, ExperienceMode, FreqBand, ObservationChange, ObservationOther, PhysicalFeatures, WorldEvent, WorldState } from '../simulation/types.js';
 
+/** How far an inhabitant's emitter reaches onto someone else's surface, in metres. */
+export const EMITTER_REACH_M = 2;
+
+/**
+ * Light on an inhabitant's surface: the shared lamp, its own emitter and the
+ * emitters of everyone else present, each fading with distance. A pool of
+ * light dedicated to another lands on that surface and is sensed there.
+ */
+export function perceivedLight(state: WorldState, actorId: ActorId, now: number): number {
+  const actor = state.agents[actorId];
+  if (!actor) return Math.min(1, Math.max(0, state.controls.ceiling_light));
+  const position = sampleActorPosition(state, actorId, now);
+  let light = Math.max(state.controls.ceiling_light, actor.emitter);
+  for (const other of Object.values(state.agents)) {
+    if (!other.present || other.actorId === actorId || other.emitter <= light) continue;
+    const point = sampleActorPosition(state, other.actorId, now);
+    light = Math.max(light, other.emitter * Math.max(0, 1 - Math.hypot(point.x - position.x, point.z - position.z) / EMITTER_REACH_M));
+  }
+  return light;
+}
+
 export interface ObservationOptions {
   physical: PhysicalFeatures;
   mode?: ExperienceMode;

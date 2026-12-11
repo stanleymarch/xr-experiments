@@ -248,7 +248,7 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
         // The pooled lights are room-local, unlike the body entities.
         const point = toScene(body.position);
         light.position.set(point.x, point.y + body.actor.body.extents.y * 0.6, point.z);
-        light.intensity = body.actor.emitter * 1.6;
+        light.intensity = body.actor.emitter * 9;
       }
       stage.update(dt, time);
     }

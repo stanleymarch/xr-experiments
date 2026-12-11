@@ -3,6 +3,21 @@ import { mkdir, copyFile, stat, writeFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
+/** sRGB 0..255 in and out; the hue is kept, so the grain stays where it was. */
+function muteWood(red, green, blue) {
+  const r = red / 255, g = green / 255, b = blue / 255, top = Math.max(r, g, b), bottom = Math.min(r, g, b), delta = top - bottom;
+  let hue = 0;
+  if (delta > 0) {
+    if (top === r) hue = ((g - b) / delta) % 6;
+    else if (top === g) hue = (b - r) / delta + 2;
+    else hue = (r - g) / delta + 4;
+  }
+  const saturation = top === 0 ? 0 : delta / top, value = top ** 0.72;
+  const chroma = value * saturation * 0.38, x = chroma * (1 - Math.abs((hue % 2) - 1)), m = value - chroma;
+  const sector = ((hue % 6) + 6) % 6;
+  const [rp, gp, bp] = sector < 1 ? [chroma, x, 0] : sector < 2 ? [x, chroma, 0] : sector < 3 ? [0, chroma, x] : sector < 4 ? [0, x, chroma] : sector < 5 ? [x, 0, chroma] : [chroma, 0, x];
+  return [Math.round((rp + m) * 255), Math.round((gp + m) * 255), Math.round((bp + m) * 255)];
+}
 // Explicit development-only download: node tools/forma/bake-textures.mjs --download
 // Without that flag, rebake already staged sources without touching the network.
 const sets = ['wood_floor', 'white_plaster_02', 'dark_wood'];
@@ -40,6 +55,15 @@ for (const name of sets) {
         data[i + 2] = 230 + detail;
       }
       await sharp(data, { raw: info }).jpeg({ quality: 94 }).toFile(target);
+    } else if (name === 'dark_wood' && map === 'diff') {
+      // A muted domestic wood instead of the source's red mahogany: saturation × 0.38, lightness
+      // lifted by a 0.72 gamma. Normal and roughness maps stay as delivered.
+      const { data, info } = await sharp(source).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+      for (let i = 0; i < data.length; i += info.channels) {
+        const [r, g, b] = muteWood(data[i], data[i + 1], data[i + 2]);
+        data[i] = r; data[i + 1] = g; data[i + 2] = b;
+      }
+      await sharp(data, { raw: info }).jpeg({ quality: 92 }).toFile(target);
     } else await copyFile(source, target);
     console.log(target, (await stat(target)).size);
   }

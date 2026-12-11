@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HUMAN_ACTOR_ID, LIMITS } from '../../src/simulation/types.js';
 import { isValidPropPosition } from '../../src/simulation/spatial.js';
+import { ZONES } from '../../src/environment/room-layout.js';
 import { A, B, MockProvider, rig } from '../unit/agents/fixtures.js';
 import type { AgentRig } from '../unit/agents/fixtures.js';
 import type { AgentRuntimeOptions } from '../../src/runtime/contracts.js';
@@ -254,6 +255,22 @@ describe('embodied realization through the shared executor', () => {
     expect(test.events.some((event) => event.action === 'MOVE_OBJECT' && event.status === 'accepted')).toBe(true);
     expect(test.events.some((event) => event.reasonCode === 'OUT_OF_REACH')).toBe(false);
   });
+  it('lays an edge composition along the one border of the place the composer can reach', async () => {
+    const test = setup();
+    // The composer stands at the bunk's far end: the opposite border is beyond its arm.
+    test.state.agents[A].position.x = 2.1;
+    test.host.applyRevision(A, { composition: { audience: 'self', spatial: { principle: 'edge', anchor: 'lower_bed', count: 2 } }, waitSec: 60 });
+    for (let time = 0; time <= 12_000; time += 1500) await test.tick(time);
+    const zone = ZONES.find((entry) => entry.id === 'lower_bed')!;
+    const props = Object.values(test.state.props).filter((prop) => prop.ownerId === A);
+    expect(props).toHaveLength(2);
+    const toBorders = props.map((prop) => ({ west: prop.position.x - zone.rect.x[0], east: zone.rect.x[1] - prop.position.x, south: prop.position.z - zone.rect.z[0], north: zone.rect.z[1] - prop.position.z }));
+    // Both objects take the same, the composer's own, side of the place (the free spots keep clear of where it stands).
+    const nearest = (entry: typeof toBorders[number]) => (['west', 'east', 'south', 'north'] as const).reduce((best, side) => (entry[side] < entry[best] ? side : best));
+    const sides = new Set(toBorders.map(nearest));
+    expect([...sides]).toEqual(['east']);
+    for (const entry of toBorders) expect(entry.east).toBeLessThanOrEqual(0.35);
+  });
   it('drops an intention after three real spatial rejections and logs recovery', async () => {
     const test = setup();
     test.state.agents[A].position.x = 2.08;
@@ -288,6 +305,21 @@ describe('embodied realization through the shared executor', () => {
     expect(test.events.filter((event) => event.actorId === A && event.action === 'PLAY_SOUND' && event.layer === 'behaviour')).toHaveLength(1);
     expect(test.events.filter((event) => event.actorId === A && event.action === 'MODULATE_SOUND')).toHaveLength(3);
     expect(test.state.agents[A].sound?.endsAtMs).toBeGreaterThan(31_000);
+  });
+  it('turns a sound that is already running into the timbre a composition asks for', async () => {
+    const test = setup();
+    test.host.submit(A, { action: 'PLAY_SOUND', target: A, value: { preset: 'hum', gain: 0.05, frequencyHz: 220, durationSec: 30 } });
+    expect(test.state.agents[A].sound?.preset).toBe('hum');
+    test.host.applyRevision(A, { composition: { audience: 'self', acoustic: { principle: 'rustle-drift', gain: 0.04, frequencyHz: 180, periodSec: 24 } }, waitSec: 60 });
+    await test.tick(0);
+    expect(test.state.agents[A].sound).toMatchObject({ preset: 'rustle', gain: 0.04 });
+    await test.tick(10_000);
+    expect(test.events.filter((event) => event.actorId === A && event.action === 'MODULATE_SOUND')).toHaveLength(2);
+    expect(test.state.agents[A].sound?.preset).toBe('rustle');
+    // The drift stays around the composed pitch.
+    const pitches = test.events.filter((event) => event.actorId === A && event.action === 'MODULATE_SOUND')
+      .map((event) => (event.changes.find((change) => change.kind === 'actorSound') as { sound: { frequencyHz: number } }).sound.frequencyHz / 180);
+    for (const pitch of pitches) expect(Math.abs(pitch - 1)).toBeLessThanOrEqual(0.13);
   });
   it('keeps pulse onsets on their declared period without extending it by release time', async () => {
     const test = setup();

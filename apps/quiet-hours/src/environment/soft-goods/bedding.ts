@@ -20,8 +20,8 @@ const farLinen = (u: number, v: number): number => {
 
 /**
  * Static, authored bedding. The nominal support stays at ROOM.*.mattressY;
- * the middle sags to that height and the round-over crests sit 4 mm proud,
- * covering the existing support slats without swallowing the laptop base.
+ * the top crests 4 mm proud of it and sags at most 2.5 mm, so it always stays
+ * above the support slats without swallowing the laptop base.
  * Static pieces merge by material and shadow policy, rather than one draw
  * per pillow, seam or folded layer. update() intentionally does not animate
  * linen: only the curtain and inhabitants move without a physical action.
@@ -42,7 +42,7 @@ export function createBedding(quality: QualityPreset): BeddingView {
     const displace = (x: number, y: number, z: number): number => {
       const top = clamp01((y + hy) / (2 * hy));
       const edge = smoothstep(0, Math.min(0.055, hx * 0.35), hx - Math.abs(x)) * smoothstep(0, Math.min(0.055, hz * 0.35), hz - Math.abs(z));
-      if (kind === 'mattress') return top * edge * (-0.003 + 0.002 * Math.sin(x * 13) * Math.sin(z * 11));
+      if (kind === 'mattress') return top * edge * (-0.0025 * Math.sin(x * 13) ** 2 * Math.sin(z * 11) ** 2);
       if (kind === 'pillow') return top * edge * (0.018 + 0.004 * Math.sin(x * 19) * Math.sin(z * 22)) - 0.008 * Math.exp(-(((y / hy) / 0.32) ** 2));
       return top * edge * (0.004 + 0.003 * Math.sin(x * 25 + z * 11));
     };

@@ -37,7 +37,7 @@
         "useWorker": true,
         "turningMethod": "snap",
         "enableJumping": false,
-        "browserControls": true
+        "browserControls": false
       },
       "grabbing": true,
       "physics": false,

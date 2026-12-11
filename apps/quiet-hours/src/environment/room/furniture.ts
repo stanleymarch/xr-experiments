@@ -1,9 +1,11 @@
-import { Group } from '@iwsdk/core';
+import { Group, Mesh } from '@iwsdk/core';
 import { ROOM } from '../room-layout.js';
-import { GeometryBatch } from './geometry.js';
+import { GeometryBatch, partBoxGeometry } from './geometry.js';
+import { ladderParts } from './ladder.js';
 import type { RoomMaterials } from './materials.js';
 
-export function buildFurniture(m: RoomMaterials): Group {
+/** `ladder` holds the rails and rungs as separate parentless meshes (room-local), so that a hand can hold each: the rest merges into single draws. */
+export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] } {
   const root = new Group(); root.name = 'room-furniture';
   const b = ROOM.bunk, far = ROOM.farBed;
   const bunk = new GeometryBatch();
@@ -18,21 +20,24 @@ export function buildFurniture(m: RoomMaterials): Group {
   }
   for (const y of [b.lowerMattressY, b.upperMattressY]) {
     for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y: y - 0.06, z }, { x: b.x[1] - b.x[0], y: 0.12, z: 0.07 }, m.wood, true);
-    // The top of the slatted support is exactly the simulation's mattress Y.
-    for (let i = 0; i < 13; i++) bunk.box({ x: centerX, y: y - 0.016, z: b.z[0] + 0.1 + i * (b.z[1] - b.z[0] - 0.2) / 12 }, { x: b.x[1] - b.x[0] - 0.12, y: 0.032, z: 0.085 }, m.wood);
+    // Slats sit 10 mm under the simulation's mattress Y and stop under the flat top of the
+    // mattress (its edge inset plus its round-over): the linen curves below that plane near
+    // its edges, and a slat at the plane shows through it or shimmers against it at depth precision.
+    for (let i = 0; i < 13; i++) bunk.box({ x: centerX, y: y - 0.026, z: b.z[0] + 0.1 + i * (b.z[1] - b.z[0] - 0.2) / 12 }, { x: b.x[1] - b.x[0] - 2 * (b.postSize + 0.044), y: 0.032, z: 0.085 }, m.wood);
   }
   for (const y of [b.railY, b.railY - 0.15]) {
     bunk.box({ x: b.x[0] + 0.035, y, z: 1.4 }, { x: 0.045, y: 0.07, z: 1.72 }, m.wood, true);
     bunk.box({ x: b.x[1] - 0.035, y, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
     for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
   }
-  const ladder = b.ladder;
-  // The 0.14 m mattresses (soft-goods) start at z = b.z[0] + 0.109, so rails at
-  // the authored ladder.z would pierce their foot. Mount the ladder 4 cm
-  // further toward the door, against the foot rail, clearing the bedding.
-  const ladderZ = ladder.z - 0.04;
-  for (const x of ladder.x) bunk.box({ x, y: 0.77, z: ladderZ }, { x: 0.045, y: 1.54, z: 0.055 }, m.wood, true);
-  for (let i = 0; i < ladder.rungs; i++) bunk.box({ x: (ladder.x[0] + ladder.x[1]) / 2, y: 0.28 + i * 0.31, z: ladderZ }, { x: ladder.x[1] - ladder.x[0], y: 0.045, z: 0.065 }, m.wood, true);
+  // Each ladder part stays its own named mesh instead of merging into the
+  // batch: the interaction layer makes every rail and rung a separate hold.
+  const ladder = ladderParts().map((part) => {
+    const mesh = new Mesh(partBoxGeometry(part.position, part.size), m.wood);
+    mesh.name = part.name;
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    return mesh;
+  });
   root.add(bunk.finish('room-bunk'));
   const bed = new GeometryBatch();
   const fx = (far.x[0] + far.x[1]) / 2, fz = (far.z[0] + far.z[1]) / 2;
@@ -41,7 +46,7 @@ export function buildFurniture(m: RoomMaterials): Group {
     bed.box({ x, y: 0.36, z: fz }, { x: 0.07, y: 0.15, z: far.z[1] - far.z[0] }, m.wood, true);
   }
   for (const z of [far.z[0] + 0.025, far.z[1] - 0.025]) bed.box({ x: fx, y: 0.36, z }, { x: far.x[1] - far.x[0], y: 0.16, z: 0.05 }, m.wood, true);
-  for (let i = 0; i < 15; i++) bed.box({ x: far.x[0] + 0.08 + i * (far.x[1] - far.x[0] - 0.16) / 14, y: far.mattressY - 0.016, z: fz }, { x: 0.075, y: 0.032, z: far.z[1] - far.z[0] - 0.1 }, m.wood);
+  for (let i = 0; i < 15; i++) bed.box({ x: far.x[0] + 0.08 + i * (far.x[1] - far.x[0] - 0.16) / 14, y: far.mattressY - 0.026, z: fz }, { x: 0.075, y: 0.032, z: far.z[1] - far.z[0] - 0.1 }, m.wood);
   root.add(bed.finish('room-cross-bed'));
   const cabinet = new GeometryBatch(); const w = ROOM.wardrobe;
   const wx = (w.x[0] + w.x[1]) / 2, wz = (w.z[0] + w.z[1]) / 2;
@@ -66,5 +71,6 @@ export function buildFurniture(m: RoomMaterials): Group {
       stands.box({ x: s.x[1] + 0.01, y: 0.42, z }, { x: 0.014, y: 0.013, z: 0.09 }, m.metal);
     }
   }
-  root.add(stands.finish('room-nightstands')); return root;
+  root.add(stands.finish('room-nightstands'));
+  return { root, ladder };
 }

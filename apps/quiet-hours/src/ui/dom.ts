@@ -4,9 +4,26 @@ import { translate, noticeText } from './i18n/index.js';
 import type { TranslationKey } from './i18n/index.js';
 import { formatBytes, formatLab, selectUiView, writeText } from './view-model.js';
 import type { UiBinding } from './binding.js';
-import { FREE_ROUTER_ID } from '../inference/remote/catalog.js';
 import './styles.css';
 
+/** Stroke paths of the control icons (24-unit grid); a label always names the control too. */
+const ICONS = {
+  play: ['M8 5.5 19 12 8 18.5z'],
+  pause: ['M8 5.5v13M16 5.5v13'],
+  volume: ['M4 9.5h3.5L12 5.5v13l-4.5-4H4z', 'M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10'],
+  download: ['M12 4.5v11', 'M7.5 11.5 12 16l4.5-4.5', 'M5 16.5v1.5A1.5 1.5 0 0 0 6.5 19.5h11a1.5 1.5 0 0 0 1.5-1.5v-1.5'],
+  volumeOff: ['M4 9.5h3.5L12 5.5v13l-4.5-4H4z', 'm16 9.5 5 5m0-5-5 5'],
+  close: ['M6.5 6.5l11 11M17.5 6.5l-11 11'],
+  headset: ['M3.5 10a3.5 3.5 0 0 1 3.5-3.5h10A3.5 3.5 0 0 1 20.5 10v3.5a3 3 0 0 1-3 3h-2.2l-1.6-1.8h-2.4l-1.6 1.8H6.5a3 3 0 0 1-3-3z'],
+  exit: ['M13.5 4.5h-6A1.5 1.5 0 0 0 6 6v12a1.5 1.5 0 0 0 1.5 1.5h6', 'M11 12h9.5M17.5 9l3 3-3 3'],
+  lab: ['M9.5 3.5h5M10 3.5v5.2L5.2 17a2 2 0 0 0 1.7 3h10.2a2 2 0 0 0 1.7-3L14 8.7V3.5', 'M8 14.5h8'],
+  plus: ['M12 5.5v13M5.5 12h13'],
+  shield: ['M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z', 'm9 12 2 2 4-4.5'],
+  info: ['M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z', 'M12 11v5M12 8v.2'],
+  fork: ['M6.5 4.5v13a2 2 0 0 0 2 2h1', 'M4.5 6.5a2 2 0 1 0 4 0 2 2 0 1 0-4 0z', 'M15.5 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0z', 'M6.5 12c5.5 0 4-1.5 9-2'],
+} as const;
+type IconName = keyof typeof ICONS;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** Form drafts are local; every world/safety value comes from the bridge snapshot. */
 export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: string): UiBinding {
@@ -17,6 +34,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   let skippedSurveyId: string | null = null;
   const cleanups: (() => void)[] = [];
   const translations: { element: HTMLElement; key: TranslationKey }[] = [];
+  const modeTitles: HTMLElement[] = [];
+  const ariaLabels: { element: HTMLElement; key: TranslationKey }[] = [];
   const labRows = new Map<string, { details: HTMLDetailsElement; summary: HTMLElement; pre: HTMLElement }>();
   const noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
   const originalLanguage = root.getAttribute('lang');
@@ -26,6 +45,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   for (const button of savedButtons) button.remove();
   const originalChildren = [...root.childNodes];
   root.replaceChildren();
+  root.classList.remove('qh-boot');
   root.lang = snapshot.language;
 
   function element<K extends keyof HTMLElementTagNameMap>(tag: K, parent?: HTMLElement, className?: string): HTMLElementTagNameMap[K] {
@@ -40,18 +60,58 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     writeText(node, translate(snapshot.language, key));
     return node;
   }
+  /** A mode name breaks after its "//" on a narrow screen, not inside a word. */
+  function soften(node: HTMLElement): void {
+    const [head, ...tail] = (node.textContent ?? '').split('//');
+    if (tail.length === 0) return;
+    node.replaceChildren(doc.createTextNode(`${head}//`), doc.createElement('wbr'), doc.createTextNode(tail.join('//')));
+  }
+  /** A named control with an icon before its label; the label stays its accessible name. */
+  function icon(parent: HTMLElement, name: IconName): { set(next: IconName): void } {
+    const svg = doc.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    const paths = ICONS[name].map(() => {
+      const path = doc.createElementNS(SVG_NS, 'path');
+      svg.append(path);
+      return path;
+    });
+    const slot = element('span', parent, 'qh-icon');
+    slot.append(svg);
+    return {
+      set(next) {
+        for (const [index, d] of ICONS[next].entries()) paths[index].setAttribute('d', d);
+      },
+    };
+  }
   function listen(node: EventTarget, name: string, callback: EventListener, capture = false): void {
     node.addEventListener(name, callback, capture);
     cleanups.push(() => node.removeEventListener(name, callback, capture));
   }
-  function action(parent: HTMLElement, key: TranslationKey, callback: () => void, className?: string): HTMLButtonElement {
-    const button = labelled('button', parent, key, className);
+  /** A named control with an optional icon before its label; the label stays its accessible name. */
+  function build(parent: HTMLElement, key: TranslationKey, callback: () => void, className?: string, iconName?: IconName) {
+    const button = element('button', parent, className);
     button.type = 'button';
+    const swap = iconName ? icon(button, iconName) : undefined;
+    const label = labelled('span', button, key);
+    listen(button, 'click', callback);
+    return { button, label, swap };
+  }
+  function action(parent: HTMLElement, key: TranslationKey, callback: () => void, className?: string, iconName?: IconName): HTMLButtonElement {
+    return build(parent, key, callback, className, iconName).button;
+  }
+  /** An icon-only control whose accessible name follows the language. */
+  function named(parent: HTMLElement, key: TranslationKey, callback: () => void, iconName: IconName): HTMLButtonElement {
+    const button = element('button', parent, 'qh-icon-button');
+    button.type = 'button';
+    icon(button, iconName);
+    ariaLabels.push({ element: button, key });
+    button.setAttribute('aria-label', translate(snapshot.language, key));
     listen(button, 'click', callback);
     return button;
   }
-  function field(parent: HTMLElement, key: TranslationKey, type: string): HTMLInputElement {
-    const label = element('label', parent, 'qh-field');
+  function field(parent: HTMLElement, key: TranslationKey, type: string, className = 'qh-field'): HTMLInputElement {
+    const label = element('label', parent, className);
     labelled('span', label, key);
     const input = element('input', label);
     input.type = type;
@@ -64,8 +124,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     labelled('span', label, key);
     return input;
   }
-  function section(parent: HTMLElement, key: TranslationKey): HTMLElement {
-    const node = element('section', parent, 'qh-section');
+  function section(parent: HTMLElement, key: TranslationKey, className?: string): HTMLElement {
+    const node = element('section', parent, className ? `qh-section ${className}` : 'qh-section');
     labelled('h2', node, key);
     return node;
   }
@@ -85,19 +145,24 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   // Runtime base injection keeps WOFF2 requests inside the nested Pages prefix.
   const fontBase = `${baseUrl.replace(/\/?$/u, '/')}assets/fonts/`;
   const fontFaces = [
-    ['geologica-cyrillic-ext.woff2', 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F'],
-    ['geologica-cyrillic.woff2', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'],
-    ['geologica-latin.woff2', 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'],
+    ['Geologica', 'geologica-cyrillic-ext.woff2', 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F'],
+    ['Geologica', 'geologica-cyrillic.woff2', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'],
+    ['Geologica', 'geologica-latin.woff2', 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'],
+    ['Unbounded', 'unbounded-cyrillic-ext.woff2', 'U+0460-052F,U+1C80-1C8A,U+20B4,U+2DE0-2DFF,U+A640-A69F,U+FE2E-FE2F'],
+    ['Unbounded', 'unbounded-cyrillic.woff2', 'U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116'],
+    ['Unbounded', 'unbounded-latin.woff2', 'U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD'],
   ];
-  fontStyle.textContent = fontFaces.map(([file, range]) => `@font-face { font-family: Geologica; font-style: normal; font-weight: 100 900; font-display: swap; src: url(${JSON.stringify(fontBase + file)}) format('woff2'); unicode-range: ${range}; }`).join('\n');
+  fontStyle.textContent = fontFaces.map(([family, file, range]) => `@font-face { font-family: ${family}; font-style: normal; font-weight: ${family === 'Unbounded' ? '200 900' : '100 900'}; font-display: swap; src: url(${JSON.stringify(fontBase + file)}) format('woff2'); unicode-range: ${range}; }`).join('\n');
 
+  // --- Start screen ---------------------------------------------------------------------------
   const start = element('main', root, 'qh-start qh-interactive');
   const header = element('header', start, 'qh-header');
-  const title = element('div', header);
-  labelled('h1', title, 'title');
-  labelled('p', title, 'subtitle', 'qh-muted');
-  const languageLabel = element('label', header);
-  labelled('span', languageLabel, 'language');
+  const masthead = element('div', header, 'qh-masthead');
+  labelled('p', masthead, 'subtitle', 'qh-muted');
+  labelled('h1', masthead, 'title');
+  labelled('p', masthead, 'story', 'qh-story');
+  const languageLabel = element('label', header, 'qh-language');
+  labelled('span', languageLabel, 'language', 'qh-sr');
   const language = element('select', languageLabel);
   for (const [value, name] of [['ru', 'RU'], ['en', 'EN']]) {
     const option = element('option', language);
@@ -105,7 +170,6 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     writeText(option, name);
   }
   listen(language, 'change', () => bridge.setLanguage(language.value as Language));
-  labelled('p', start, 'story', 'qh-story');
 
   const modeGroup = element('fieldset', start, 'qh-section');
   labelled('legend', modeGroup, 'modes');
@@ -115,7 +179,9 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     const radio = element('input', label);
     radio.type = 'radio'; radio.name = 'qh-mode'; radio.value = value; radio.checked = value === 'A';
     const copy = element('span', label);
-    labelled('span', copy, `mode${value}`);
+    const title = labelled('span', copy, `mode${value}`);
+    modeTitles.push(title);
+    soften(title);
     labelled('small', copy, `mode${value}Detail`);
     modeInputs.push(radio);
     listen(radio, 'change', () => {
@@ -131,7 +197,9 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     const option = labelled('option', intelligence, key);
     option.value = value;
   }
-  const provenance = element('p', intelligenceSection, 'qh-muted');
+  const provenance = element('p', intelligenceSection, 'qh-note');
+  icon(provenance, 'info');
+  const provenanceText = element('span', provenance);
   listen(intelligence, 'change', () => {
     if (intelligence.value === 'procedural') modeInputs[0].checked = true;
     else if (modeInputs[0].checked && ['local', 'remote'].includes(intelligence.value)) modeInputs[2].checked = true;
@@ -142,14 +210,16 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
 
   const modelBlock = section(intelligenceSection, 'model');
   const modelText = element('pre', modelBlock);
+  const modelProgress = element('div', modelBlock, 'qh-progress');
+  const modelBar = element('i', modelProgress);
   const modelFiles = element('pre', modelBlock, 'qh-file-list');
   const license = labelled('a', modelBlock, 'license');
   license.target = '_blank'; license.rel = 'noopener noreferrer';
   const licenseNote = element('p', modelBlock, 'qh-muted');
   const modelButtons = element('div', modelBlock, 'qh-row');
-  const download = action(modelButtons, 'download', () => void run(() => bridge.downloadModel()));
-  const cancel = action(modelButtons, 'cancel', () => void run(() => bridge.cancelDownload()));
-  action(modelButtons, 'clearCache', () => void run(() => bridge.clearModelCache()));
+  const download = action(modelButtons, 'download', () => void run(() => bridge.downloadModel()), 'qh-primary', 'download');
+  const cancel = action(modelButtons, 'cancel', () => void run(() => bridge.cancelDownload()), 'qh-bordered');
+  action(modelButtons, 'clearCache', () => void run(() => bridge.clearModelCache()), 'qh-quiet qh-danger');
   labelled('p', modelBlock, 'cachePrivacy', 'qh-muted');
 
   const remoteBlock = section(intelligenceSection, 'remoteLabel');
@@ -164,12 +234,17 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       try { return bridge.connectRemote(key.value); }
       finally { key.value = ''; }
     });
-  });
-  action(remoteButtons, 'disconnect', () => { key.value = ''; bridge.disconnectRemote(); });
-  action(remoteButtons, 'refreshCatalog', () => void run(() => bridge.refreshRemoteCatalog()));
-  const remoteModel = selectField(remoteBlock, 'freeModel');
-  labelled('p', remoteBlock, 'freeRouterHint', 'qh-muted');
-  listen(remoteModel, 'change', () => bridge.selectRemoteModel(remoteModel.value));
+  }, 'qh-primary');
+  action(remoteButtons, 'disconnect', () => { key.value = ''; bridge.disconnectRemote(); }, 'qh-bordered');
+  action(remoteButtons, 'refreshCatalog', () => void run(() => bridge.refreshRemoteCatalog()), 'qh-quiet');
+  // OpenRouter's free router is the only route: the platform picks a free model per request.
+  const route = element('div', remoteBlock, 'qh-route');
+  const routeLabel = element('strong', route);
+  translations.push({ element: routeLabel, key: 'route' });
+  writeText(routeLabel, translate(snapshot.language, 'route'));
+  const routeHint = element('span', route);
+  translations.push({ element: routeHint, key: 'freeRouterHint' });
+  writeText(routeHint, translate(snapshot.language, 'freeRouterHint'));
   const cap = field(remoteBlock, 'cap', 'number');
   cap.min = '30'; cap.max = '50'; cap.step = '1'; cap.value = '30';
   listen(cap, 'change', () => { if (cap.reportValidity()) bridge.setRemoteCap(Number(cap.value)); });
@@ -198,8 +273,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
 
   const deviceSection = section(start, 'device');
   const support = element('p', deviceSection);
+  action(deviceSection, 'checkDevice', () => void run(() => bridge.detectDevice()), 'qh-bordered', 'shield');
   labelled('p', deviceSection, 'deviceDetail', 'qh-muted');
-  action(deviceSection, 'checkDevice', () => void run(() => bridge.detectDevice()));
   labelled('p', deviceSection, 'desktopHelp');
   labelled('p', deviceSection, 'vrHelp');
   const volume = field(deviceSection, 'volume', 'range');
@@ -208,22 +283,27 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const persistPhysical = checkbox(deviceSection, 'persistPhysical');
   const warning = labelled('p', deviceSection, 'warning', 'qh-warning');
   warning.id = 'qh-start-warning';
-  const launch = element('div', deviceSection, 'qh-row');
+
+  // The launch bar stays within reach while the setup scrolls; Start stays the one Primary action.
+  const launch = element('div', start, 'qh-launch');
   const startButton = action(launch, 'start', () => void run(async () => {
     const result = await bridge.start(startOptions());
     if (!result.ok) feedback(result.failure ?? 'notice.operation-failed', { detail: '' });
   }), 'qh-primary');
   startButton.setAttribute('aria-describedby', warning.id);
   const enterVr = existingEnter ?? element('button');
-  enterVr.id = 'enter-vr'; enterVr.type = 'button';
-  translations.push({ element: enterVr, key: 'enterVr' });
-  launch.append(enterVr);
+  enterVr.id = 'enter-vr'; enterVr.type = 'button'; enterVr.className = '';
+  enterVr.replaceChildren();
+  icon(enterVr, 'headset');
+  const enterVrLabel = element('span', enterVr);
+  translations.push({ element: enterVrLabel, key: 'enterVr' });
+  writeText(enterVrLabel, translate(snapshot.language, 'enterVr'));
   listen(enterVr, 'click', () => bridge.enterXr());
 
   const sessionsSection = section(start, 'sessions');
   const sessionsList = element('ul', sessionsSection, 'qh-sessions');
   const fileActions = element('div', sessionsSection, 'qh-row');
-  const importInput = field(sessionsSection, 'import', 'file');
+  const importInput = field(sessionsSection, 'import', 'file', 'qh-field qh-file');
   importInput.accept = '.json,application/json';
   listen(importInput, 'change', () => {
     const file = importInput.files?.[0];
@@ -234,40 +314,47 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       feedback(result.ok ? 'notice.importOk' : result.failure ?? 'invalid');
     });
   });
-  const exportButton = action(fileActions, 'export', () => void exportCurrent());
+  const exportButton = action(fileActions, 'export', () => void exportCurrent(), 'qh-bordered');
   labelled('p', sessionsSection, 'importLimit', 'qh-muted');
 
+  // --- Session HUD ----------------------------------------------------------------------------
   const session = element('section', root, 'qh-session');
   const safety = element('div', session, 'qh-hud qh-safety');
   safety.setAttribute('role', 'group');
-  const status = element('p', safety, 'qh-status');
+  const safetyHead = element('div', safety, 'qh-hud-head');
+  const status = element('p', safetyHead, 'qh-status');
   const safetyButtons = element('div', safety, 'qh-row');
-  const pause = action(safetyButtons, 'pause', () => snapshot.session?.paused ? bridge.resume() : bridge.pause());
-  const mute = action(safetyButtons, 'mute', () => bridge.setMuted(!snapshot.muted));
+  const { button: pause, label: pauseLabel, swap: pauseIcon } = build(safetyButtons, 'pause', () => snapshot.session?.paused ? bridge.resume() : bridge.pause(), undefined, 'pause');
+  const { button: mute, label: muteLabel, swap: muteIcon } = build(safetyButtons, 'mute', () => bridge.setMuted(!snapshot.muted), undefined, 'volume');
   const exit = existingExit ?? element('button');
-  exit.id = 'exit-vr'; exit.type = 'button';
-  translations.push({ element: exit, key: 'exit' });
+  exit.id = 'exit-vr'; exit.type = 'button'; exit.className = 'qh-bordered';
+  exit.replaceChildren();
+  icon(exit, 'exit');
+  const exitLabel = element('span', exit);
+  translations.push({ element: exitLabel, key: 'exit' });
+  writeText(exitLabel, translate(snapshot.language, 'exit'));
   safetyButtons.append(exit);
   listen(exit, 'click', () => {
     void run(() => bridge.exit());
   });
-  action(safetyButtons, 'lab', () => bridge.setLabOpen(!snapshot.labOpen));
-  const cohabitation = action(safety, 'cohabitation', () => bridge.beginCohabitation());
+  action(safetyButtons, 'lab', () => bridge.setLabOpen(!snapshot.labOpen), 'qh-bordered', 'lab');
+  const cohabitation = action(safety, 'cohabitation', () => bridge.beginCohabitation(), 'qh-primary', 'plus');
   const unsaved = labelled('p', safety, 'unsaved', 'qh-muted');
 
   const views = element('details', session, 'qh-hud qh-viewpoints');
   labelled('summary', views, 'viewpoints');
   const viewButtons = element('div', views, 'qh-row');
-  for (const [keyName, viewpoint] of [['standing', 'floor_standing'], ['seated', 'floor_seated'], ['lower', 'lower_bed']] as const) {
-    action(viewButtons, keyName, () => bridge.setViewpoint(viewpoint));
+  for (const [keyName, viewpoint] of [['standing', 'floor_standing'], ['seated', 'floor_seated'], ['lower', 'lower_bed'], ['windowBed', 'window_bed']] as const) {
+    action(viewButtons, keyName, () => bridge.setViewpoint(viewpoint), 'qh-bordered');
   }
-  action(viewButtons, 'upper', () => { upperConfirmation.hidden = false; upperAccept.focus(); });
-  action(viewButtons, 'floorReturn', () => bridge.returnToFloor());
+  action(viewButtons, 'upper', () => { upperConfirmation.hidden = false; upperAccept.focus(); }, 'qh-bordered');
+  action(viewButtons, 'floorReturn', () => bridge.returnToFloor(), 'qh-bordered');
   const upperConfirmation = element('div', views);
   upperConfirmation.hidden = true;
   labelled('p', upperConfirmation, 'upperConfirm');
-  const upperAccept = action(upperConfirmation, 'upper', () => { upperConfirmation.hidden = true; bridge.enterUpperBerth(); });
-  action(upperConfirmation, 'cancelChoice', () => { upperConfirmation.hidden = true; });
+  const upperRow = element('div', upperConfirmation, 'qh-row');
+  const upperAccept = action(upperRow, 'upper', () => { upperConfirmation.hidden = true; bridge.enterUpperBerth(); }, 'qh-primary');
+  action(upperRow, 'cancelChoice', () => { upperConfirmation.hidden = true; }, 'qh-bordered');
 
   const inputs = element('details', session, 'qh-hud');
   labelled('summary', inputs, 'consents');
@@ -279,8 +366,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
 
   const replayTransport = element('div', session, 'qh-hud qh-stack');
   labelled('h2', replayTransport, 'replayTransport');
-  const replayButtons = element('div', replayTransport, 'qh-row');
-  const replayPlay = action(replayButtons, 'play', () => snapshot.session?.paused ? bridge.replayPlay() : bridge.replayPause());
+  const { label: replayLabel, swap: replayIcon } = build(replayTransport, 'play', () => snapshot.session?.paused ? bridge.replayPlay() : bridge.replayPause(), undefined, 'pause');
   const seek = field(replayTransport, 'seek', 'number');
   seek.min = '0'; seek.step = '0.25';
   listen(seek, 'change', () => { if (seek.reportValidity()) bridge.replaySeek(Number(seek.value) * 1000); });
@@ -292,30 +378,30 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   action(replayTransport, 'fork', () => void run(async () => {
     const result = await bridge.forkReplay('A', 'procedural');
     if (!result.ok) feedback(result.failure ?? 'notice.operation-failed', { detail: '' });
-  }));
+  }), 'qh-bordered', 'fork');
   labelled('p', replayTransport, 'forkDetail', 'qh-muted');
 
   const veil = element('div', session, 'qh-veil');
   const veilContent = element('div', veil);
   labelled('p', veilContent, 'veil');
   const veilButtons = element('div', veilContent, 'qh-row');
-  action(veilButtons, 'floorReturn', () => bridge.returnToFloor());
-  action(veilButtons, 'reseat', () => bridge.enterUpperBerth());
+  action(veilButtons, 'floorReturn', () => bridge.returnToFloor(), 'qh-primary');
+  action(veilButtons, 'reseat', () => bridge.enterUpperBerth(), 'qh-bordered');
 
   const lab = element('aside', root, 'qh-lab');
   lab.setAttribute('aria-label', 'LAB');
   const labHeader = element('header', lab);
   labelled('h2', labHeader, 'labTitle');
-  const labClose = action(labHeader, 'close', () => bridge.setLabOpen(false));
+  const labCloseButton = named(labHeader, 'close', () => bridge.setLabOpen(false), 'close');
   labelled('p', lab, 'labDisclaimer', 'qh-muted');
   const labContent = element('div', lab);
   const labActions = element('div', lab, 'qh-row');
-  action(labActions, 'export', () => void exportCurrent());
+  action(labActions, 'export', () => void exportCurrent(), 'qh-bordered');
   action(labActions, 'reset', () => {
     if (doc.defaultView?.confirm(translate(snapshot.language, 'resetConfirm'))) void run(() => bridge.resetRoom());
-  });
+  }, 'qh-quiet qh-danger');
 
-  const survey = section(start, 'survey');
+  const survey = section(start, 'survey', 'qh-survey');
   survey.hidden = true;
   labelled('p', survey, 'surveyPrivacy');
   const surveyInputs = new Map<keyof Omit<Survey, 'submittedAt' | 'note'>, HTMLSelectElement>();
@@ -325,14 +411,15 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     for (let value = 1; value <= 5; value++) { const option = element('option', select); option.value = String(value); writeText(option, value); }
     surveyInputs.set(keyName, select);
   }
-  action(survey, 'surveySubmit', () => void run(async () => {
+  const surveyActions = element('div', survey, 'qh-row');
+  action(surveyActions, 'surveySubmit', () => void run(async () => {
     if ([...surveyInputs.values()].some((select) => !select.value)) { surveyInputs.values().next().value?.focus(); return; }
     const values = Object.fromEntries([...surveyInputs].map(([keyName, select]) => [keyName, Number(select.value)])) as Omit<Survey, 'submittedAt' | 'note'>;
     await bridge.submitSurvey({ ...values, submittedAt: new Date().toISOString() });
     survey.hidden = true;
     feedback('notice.survey-saved');
-  }));
-  action(survey, 'skip', () => { skippedSurveyId = snapshot.lastEnded?.id ?? null; survey.hidden = true; });
+  }), 'qh-primary');
+  action(surveyActions, 'skip', () => { skippedSurveyId = snapshot.lastEnded?.id ?? null; survey.hidden = true; }, 'qh-quiet');
   const notices = element('div', root, 'qh-notices');
   notices.setAttribute('aria-live', 'polite');
   const operationFeedback = element('p', notices);
@@ -346,7 +433,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       intelligence: selected === 'replay' && bundled.has(recording.value) ? 'demo' : selected,
       language: snapshot.language, volume: snapshot.volume,
       consents: { remoteSignals: selected === 'remote' && remoteSignals.checked, persistPhysical: !['replay', 'demo'].includes(selected) && persistPhysical.checked },
-      ...(selected === 'remote' ? { remoteModelId: snapshot.remote?.selectedModelId ?? undefined, remoteSessionCap: snapshot.remote?.attemptsCap ?? 30 } : {}),
+      ...(selected === 'remote' ? { remoteSessionCap: snapshot.remote?.attemptsCap ?? 30 } : {}),
       ...(selected === 'replay' ? { recordingId: recording.value } : {}),
     };
   }
@@ -356,7 +443,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     remoteBlock.hidden = intelligence.value !== 'remote';
     replayBlock.hidden = intelligence.value !== 'replay';
     persistPhysical.closest('label')!.hidden = intelligence.value === 'replay';
-    writeText(provenance, translate(snapshot.language, intelligence.value === 'procedural' ? 'provenance.procedural-baseline' : intelligence.value === 'local' ? 'provenance.live-local' : intelligence.value === 'remote' ? 'provenance.live-remote' : 'replayDetail'));
+    writeText(provenanceText, translate(snapshot.language, intelligence.value === 'procedural' ? 'provenance.procedural-baseline' : intelligence.value === 'local' ? 'provenance.live-local' : intelligence.value === 'remote' ? 'provenance.live-remote' : 'replayDetail'));
   }
   async function exportCurrent(): Promise<void> {
     await run(async () => {
@@ -372,7 +459,6 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   }
 
   let sessionListSignature = '';
-  let remoteSignature = '';
   let noticesSignature = '';
   let labSignature = '';
   let labWasOpen = false;
@@ -385,6 +471,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     if (changedLanguage) {
       root.lang = snapshot.language;
       for (const entry of translations) writeText(entry.element, t(entry.key));
+      for (const node of modeTitles) soften(node);
+      for (const entry of ariaLabels) entry.element.setAttribute('aria-label', t(entry.key));
       previousLanguage = snapshot.language;
     }
     language.value = snapshot.language;
@@ -392,7 +480,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     start.hidden = !view.start; session.hidden = !view.session; lab.hidden = !view.lab;
     if (view.lab && !labWasOpen) {
       focusBeforeLab = doc.activeElement instanceof HTMLElement ? doc.activeElement : null;
-      labClose.focus();
+      labCloseButton.focus();
     } else if (!view.lab && labWasOpen) {
       focusBeforeLab?.focus();
     }
@@ -403,7 +491,11 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     veil.hidden = !view.veil;
     session.classList.toggle('qh-veiled', view.veil);
     writeText(status, view.status);
-    writeText(pause, t(view.pauseKey)); writeText(mute, t(view.muteKey));
+    writeText(pauseLabel, t(view.pauseKey)); writeText(muteLabel, t(view.muteKey));
+    pauseIcon?.set(view.pauseKey === 'resume' ? 'play' : 'pause');
+    muteIcon?.set(snapshot.muted ? 'volumeOff' : 'volume');
+    replayIcon?.set(snapshot.session?.paused ? 'play' : 'pause');
+    writeText(replayLabel, t(snapshot.session?.paused ? 'play' : 'pause'));
     pause.setAttribute('aria-pressed', String(snapshot.session?.paused ?? false));
     mute.setAttribute('aria-pressed', String(snapshot.muted));
     safety.setAttribute('aria-label', t('safety'));
@@ -414,18 +506,21 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     // XR entry is app-owned. Keep this stable node available during a session too.
     if (view.session && enterVr.parentElement !== safetyButtons) safetyButtons.append(enterVr);
     if (view.start && enterVr.parentElement !== launch) launch.append(enterVr);
-    if (view.session && languageLabel.parentElement !== safety) safety.append(languageLabel);
+    if (view.session && languageLabel.parentElement !== safetyHead) safetyHead.append(languageLabel);
     if (view.start && languageLabel.parentElement !== header) header.append(languageLabel);
     enterVr.hidden = snapshot.xrActive;
     volume.value = String(snapshot.volume);
     // Whole and half seconds print cleanly; a raw division shows 25.268100000038147.
     if (doc.activeElement !== seek) seek.value = String(Math.round((snapshot.session?.simulationTimeMs ?? 0) / 100) / 10);
     speed.value = String(snapshot.session?.replaySpeed ?? 1);
-    writeText(replayPlay, t(snapshot.session?.paused ? 'play' : 'pause'));
     writeText(support, snapshot.device ? translate(snapshot.language, 'support', { desktop: t(snapshot.device.pointerLock || snapshot.device.touch ? 'yes' : 'no'), vr: t(snapshot.device.immersiveVr ? 'yes' : 'no'), gpu: t(snapshot.device.webgpu ? 'yes' : 'no') }) : t('deviceUnknown'));
     const model = snapshot.model;
     writeText(modelText, model ? `${model.modelId}\n${t('revision')}: ${model.revision}\n${model.dtype}\n${t(`provider.${model.status.state}`)}\n${t('total')}: ${formatBytes(model.totalBytes, snapshot.language)}${model.status.progress === undefined ? '' : `\n${Math.round(model.status.progress * 100)}%`}${model.status.detail ? `\n${model.status.detail}` : ''}` : t('modelMissing'));
     writeText(modelFiles, model?.files.map((file) => `${file.complete ? '[✓]' : '[ ]'} ${file.path} · ${formatBytes(file.bytes, snapshot.language)}`).join('\n') ?? '');
+    const modelBusy = model !== null && ['downloading', 'compiling', 'initializing'].includes(model.status.state);
+    modelProgress.hidden = !modelBusy;
+    modelProgress.toggleAttribute('data-indeterminate', modelBusy && model?.status.progress === undefined);
+    modelBar.style.width = modelBusy && model?.status.progress !== undefined ? `${Math.round(model.status.progress * 100)}%` : '';
     license.hidden = !model;
     // The pinned manifest supplies this link; no model output or import string becomes a URL.
     if (model) license.href = model.license.url;
@@ -436,13 +531,6 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     writeText(remoteStatus, remote ? `${t(`provider.${remote.status.state}`)} · ${translate(snapshot.language, 'attempts', { used: remote.attemptsUsed, cap: remote.attemptsCap })}${remote.status.detail ? `\n${remote.status.detail}` : ''}${remote.catalogError ? `\n${remote.catalogError}` : ''}` : t('remote-unavailable'));
     writeText(remoteLock, t(remote?.lockHeld === null ? 'lockUnavailable' : remote?.lockHeld ? 'lockHeld' : 'lockMissing'));
     if (doc.activeElement !== cap) cap.value = String(remote?.attemptsCap ?? 30);
-    const remoteKey = JSON.stringify([snapshot.language, remote?.catalog ?? []]);
-    if (remoteKey !== remoteSignature) {
-      remoteModel.replaceChildren();
-      for (const modelEntry of remote?.catalog ?? []) { const option = element('option', remoteModel); option.value = modelEntry.id; writeText(option, modelEntry.id === FREE_ROUTER_ID ? t('freeRouterOption') : `${modelEntry.name} / ${modelEntry.id}`); }
-      remoteSignature = remoteKey;
-    }
-    remoteModel.value = remote?.selectedModelId ?? '';
     const listKey = JSON.stringify(snapshot.sessions);
     if (listKey !== sessionListSignature || changedLanguage) {
       sessionsList.replaceChildren();
@@ -452,7 +540,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
         const buttons = element('div', row, 'qh-row');
         const resume = element('button', buttons); resume.type = 'button'; writeText(resume, t('resumePrevious'));
         resume.onclick = () => void run(async () => { const result = await bridge.start({ ...startOptions(), resumeSessionId: item.id }); if (!result.ok) feedback(result.failure ?? 'invalid'); });
-        const remove = element('button', buttons); remove.type = 'button'; writeText(remove, t('deleteSession'));
+        const remove = element('button', buttons, 'qh-quiet qh-danger'); remove.type = 'button'; writeText(remove, t('deleteSession'));
         remove.onclick = () => { if (doc.defaultView?.confirm(t('deleteConfirm'))) void run(() => bridge.deleteSession(item.id)); };
       }
       if (!snapshot.sessions.length) writeText(element('li', sessionsList), t('noSessions'));
@@ -476,8 +564,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
         const row = element('div', noticeList, 'qh-notice'); row.dataset.level = notice.level;
         if (notice.level === 'error') row.setAttribute('role', 'alert');
         writeText(element('p', row), noticeText(snapshot.language, notice));
-        const dismiss = element('button', row); dismiss.type = 'button'; writeText(dismiss, t('close'));
-        dismiss.onclick = () => bridge.dismissNotice(notice.id);
+        named(row, 'close', () => bridge.dismissNotice(notice.id), 'close');
         if (notice.ttlMs !== undefined && !noticeTimers.has(notice.id)) {
           noticeTimers.set(notice.id, setTimeout(() => bridge.dismissNotice(notice.id), notice.ttlMs));
         }
@@ -536,10 +623,12 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       noticeTimers.clear();
       cleanups.length = 0;
       translations.length = 0;
+      ariaLabels.length = 0;
       labRows.clear();
       if (originalLanguage === null) root.removeAttribute('lang');
       else root.lang = originalLanguage;
       root.replaceChildren(...originalChildren, ...savedButtons);
+      root.classList.add('qh-boot');
     },
   };
 }

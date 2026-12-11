@@ -4,20 +4,28 @@
     "iwsdk-runtime": {
       "type": "stdio",
       "command": "node",
-      "args": ["node_modules/@iwsdk/cli/dist/cli.js", "mcp", "stdio"],
-      "cwd": "./apps/weather-room"
+      "args": [
+        "-e",
+        "const fs=require('fs'),path=require('path'),spawn=require('child_process').spawn;const [kind]=process.argv.slice(1);const entry=kind==='reference'?'@iwsdk/reference/dist/cli.js':'@iwsdk/cli/dist/cli.js';const apps=[];const add=(dir)=>{if(!fs.existsSync(dir))return;for(const name of fs.readdirSync(dir)){const p=path.join(dir,name);if(fs.statSync(p).isDirectory())apps.push(p);}};add('apps');const up=path.resolve('..');for(const name of fs.readdirSync(up)){if(/^xr-experiments/.test(name))add(path.join(up,name,'apps'));}const app=apps.find((p)=>fs.existsSync(path.join(p,'node_modules',entry)));if(!app){console.error('mcp.json: no app with '+entry+' installed; run npm install in an IWSDK app');process.exit(1);}const args=kind==='reference'?[]:['mcp','stdio'];const child=spawn(process.execPath,[path.join(app,'node_modules',entry),...args],{stdio:'inherit',cwd:app});child.on('exit',(code)=>process.exit(code??1));",
+        "runtime"
+      ]
     },
     "iwsdk-reference": {
       "type": "stdio",
       "command": "node",
-      "args": ["node_modules/@iwsdk/reference/dist/cli.js"],
-      "cwd": "./apps/weather-room"
+      "args": [
+        "-e",
+        "const fs=require('fs'),path=require('path'),spawn=require('child_process').spawn;const [kind]=process.argv.slice(1);const entry=kind==='reference'?'@iwsdk/reference/dist/cli.js':'@iwsdk/cli/dist/cli.js';const apps=[];const add=(dir)=>{if(!fs.existsSync(dir))return;for(const name of fs.readdirSync(dir)){const p=path.join(dir,name);if(fs.statSync(p).isDirectory())apps.push(p);}};add('apps');const up=path.resolve('..');for(const name of fs.readdirSync(up)){if(/^xr-experiments/.test(name))add(path.join(up,name,'apps'));}const app=apps.find((p)=>fs.existsSync(path.join(p,'node_modules',entry)));if(!app){console.error('mcp.json: no app with '+entry+' installed; run npm install in an IWSDK app');process.exit(1);}const args=kind==='reference'?[]:['mcp','stdio'];const child=spawn(process.execPath,[path.join(app,'node_modules',entry),...args],{stdio:'inherit',cwd:app});child.on('exit',(code)=>process.exit(code??1));",
+        "reference"
+      ]
     },
     "metavr": {
       "type": "stdio",
-      "command": "node",
-      "args": ["node_modules/@meta-quest/metavr/bin.js", "mcp", "server"],
-      "cwd": "./apps/weather-room"
+      "command": "metavr",
+      "args": [
+        "mcp",
+        "server"
+      ]
     }
   }
 }

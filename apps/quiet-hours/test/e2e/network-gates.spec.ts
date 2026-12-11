@@ -17,10 +17,10 @@
  */
 import { z } from 'zod';
 import type { Request } from '@playwright/test';
-import { COMPLETIONS_URL, FREE_PLAIN, FREE_STRUCTURED, KEY_URL, MODELS_URL, ROUTED_MODEL, SENTINEL_KEY, connectRemote, stubOpenRouter } from './fixtures.js';
+import { COMPLETIONS_URL, KEY_URL, MODELS_URL, ROUTED_MODEL, SENTINEL_KEY, connectRemote, stubOpenRouter } from './fixtures.js';
 import { expect, test } from './support.js';
 import type { RequestRecorder } from './support.js';
-import { anyLanguage, closeLab, openApp, openLab, readLabRecord, readSnapshot, readStatus, startSession, ui } from './ui.js';
+import { anyLanguage, closeLab, contains, openApp, openLab, readLabRecord, readSnapshot, readStatus, startSession, ui } from './ui.js';
 
 /** What the suite reads from a chat-completions request body; unknown fields are kept so they can be refused. */
 const CompletionBodySchema = z.looseObject({
@@ -117,18 +117,8 @@ test.describe('Gate B: REMOTE selected, no key', () => {
     const catalog = requests.to(MODELS_URL)[0];
     expect(catalog.request.method()).toBe('GET');
     expect(await authorization(catalog.request), 'the public catalog is read anonymously').toBeUndefined();
-    await expect(ui.remoteModel(page).locator(`option[value="${FREE_STRUCTURED}"]`), 'the catalog response reached the picker').toBeAttached();
-    const offered = await ui.remoteModel(page).locator('option').evaluateAll((options) =>
-      options.map((option) => {
-        // evaluateAll types its elements as SVGElement | HTMLElement; an <option> is always an HTMLOptionElement.
-        const listed = option as HTMLOptionElement;
-        return listed.value;
-      }),
-    );
-    expect(offered).toEqual(expect.arrayContaining([FREE_STRUCTURED, FREE_PLAIN]));
-    for (const excluded of ['fixture/paid:free', 'fixture/unknown-price:free', 'fixture/non-text:free']) {
-      expect(offered, 'paid, unpriced and non-text models are not offered').not.toContain(excluded);
-    }
+    await expect(ui.remote(page), 'the router is explained').toContainText(contains('freeRouterHint'));
+    await expect(ui.remote(page).locator('select'), 'no model is chosen here: OpenRouter routes every request').toHaveCount(0);
 
     await ui.refreshCatalog(page).click();
     await expect.poll(() => requests.to(MODELS_URL).length).toBe(2);
@@ -165,65 +155,62 @@ test.describe('Gate B: REMOTE selected, no key', () => {
 });
 
 test.describe('Gate C: key connected, remote autonomy started', () => {
-  for (const model of [FREE_STRUCTURED, FREE_PLAIN]) {
-    test(`sends only zero-price guarded requests for ${model}, and only when a turn is due`, async ({ page, observed }) => {
-      test.setTimeout(150_000);
-      const { requests } = observed;
-      await stubOpenRouter(requests, { content: '{"preferences":{"illumination":0.6},"memory":"e2e fixture note","waitSec":20}' });
-      await openApp(page);
-      await connectRemote(page, requests, SENTINEL_KEY, model);
-      await startSession(page, 'remote');
-      await page.waitForTimeout(3_000);
-      expect(requests.to(COMPLETIONS_URL), 'alone in the room: no cognitive turn is due').toEqual([]);
+  test('sends only zero-price guarded requests to the free router, and only when a turn is due', async ({ page, observed }) => {
+    test.setTimeout(150_000);
+    const { requests } = observed;
+    await stubOpenRouter(requests, { content: '{"preferences":{"illumination":0.6},"memory":"e2e fixture note","waitSec":20}' });
+    await openApp(page);
+    await connectRemote(page, requests, SENTINEL_KEY);
+    await startSession(page, 'remote');
+    await page.waitForTimeout(3_000);
+    expect(requests.to(COMPLETIONS_URL), 'alone in the room: no cognitive turn is due').toEqual([]);
 
-      const cohabitationAt = Date.now();
-      await ui.cohabitation(page).click();
-      await expect.poll(() => requests.to(COMPLETIONS_URL).length, 'the first generation is sent').toBeGreaterThanOrEqual(1);
-      const first = requests.to(COMPLETIONS_URL)[0];
-      expect(first.at - cohabitationAt, 'not before the first inhabitant is due').toBeGreaterThanOrEqual(1_300);
-      // Initialisation with the connected key precedes the first generation.
-      await expect.poll(() => requests.to(KEY_URL).length, '/key is read once the key is in use').toBeGreaterThanOrEqual(1);
-      expect(await authorization(requests.to(KEY_URL)[0].request)).toBe(`Bearer ${SENTINEL_KEY}`);
-      await expect.poll(() => requests.to(COMPLETIONS_URL).length, 'the second inhabitant follows').toBeGreaterThanOrEqual(2);
-      const second = requests.to(COMPLETIONS_URL)[1];
-      expect(second.at - first.at, 'at most one generation per 6 seconds').toBeGreaterThanOrEqual(5_700);
+    const cohabitationAt = Date.now();
+    await ui.cohabitation(page).click();
+    await expect.poll(() => requests.to(COMPLETIONS_URL).length, 'the first generation is sent').toBeGreaterThanOrEqual(1);
+    const first = requests.to(COMPLETIONS_URL)[0];
+    expect(first.at - cohabitationAt, 'not before the first inhabitant is due').toBeGreaterThanOrEqual(1_300);
+    // Initialisation with the connected key precedes the first generation.
+    await expect.poll(() => requests.to(KEY_URL).length, '/key is read once the key is in use').toBeGreaterThanOrEqual(1);
+    expect(await authorization(requests.to(KEY_URL)[0].request)).toBe(`Bearer ${SENTINEL_KEY}`);
+    await expect.poll(() => requests.to(COMPLETIONS_URL).length, 'the second inhabitant follows').toBeGreaterThanOrEqual(2);
+    const second = requests.to(COMPLETIONS_URL)[1];
+    expect(second.at - first.at, 'at most one generation per 6 seconds').toBeGreaterThanOrEqual(5_700);
 
-      const structured = model === FREE_STRUCTURED;
-      for (const entry of requests.to(COMPLETIONS_URL)) {
-        expect(await authorization(entry.request)).toBe(`Bearer ${SENTINEL_KEY}`);
-        const body = CompletionBodySchema.parse(await entry.request.postDataJSON());
-        expect(Object.keys(body).filter((field) => !REQUEST_FIELDS.includes(field)), 'no other request fields').toEqual([]);
-        expect(body.model, 'one named free model, no models[] routing').toBe(model);
-        expect(body).not.toHaveProperty('models');
-        expect(body.stream).toBe(false);
-        // The live API refuses a scalar top-level `max_price` with HTTP 400; the guards live in `provider` only.
-        expect(body).not.toHaveProperty('max_price');
-        // Fallbacks stay inside the zero-price catalog (`provider.max_price` binds every endpoint);
-        // the revision needs no reasoning, and the free routes that think by default return no
-        // content within the revision's budget (measured live).
-        expect(body.provider, 'the zero-price guards').toEqual({
-          allow_fallbacks: true,
-          max_price: ZERO_PRICE,
-          ...(structured ? { require_parameters: true } : {}),
-        });
-        expect(body.reasoning, 'reasoning is switched off').toEqual({ effort: 'none' });
-        if (structured) expect(body.response_format).toMatchObject({ type: 'json_schema' });
-      }
+    for (const entry of requests.to(COMPLETIONS_URL)) {
+      expect(await authorization(entry.request)).toBe(`Bearer ${SENTINEL_KEY}`);
+      const body = CompletionBodySchema.parse(await entry.request.postDataJSON());
+      expect(Object.keys(body).filter((field) => !REQUEST_FIELDS.includes(field)), 'no other request fields').toEqual([]);
+      expect(body.model, 'the free router only, no models[] routing').toBe('openrouter/free');
+      expect(body).not.toHaveProperty('models');
+      expect(body.stream).toBe(false);
+      // The live API refuses a scalar top-level `max_price` with HTTP 400; the guards live in `provider` only.
+      expect(body).not.toHaveProperty('max_price');
+      // Fallbacks stay inside the zero-price catalog (`provider.max_price` binds every endpoint);
+      // the revision needs no reasoning, and the free routes that think by default return no
+      // content within the revision's budget (measured live).
+      expect(body.provider, 'the zero-price guards').toEqual({
+        allow_fallbacks: true,
+        max_price: ZERO_PRICE,
+        require_parameters: true,
+      });
+      expect(body.reasoning, 'reasoning is switched off').toEqual({ effort: 'none' });
+      expect(body.response_format).toMatchObject({ type: 'json_schema' });
+    }
 
-      // Both stubbed revisions were validated and applied to the actor that observed.
-      await expect
-        .poll(async () => (await readSnapshot(page)).world.agents.map((agent) => agent.preferences.illumination), { timeout: 15_000 })
-        .toEqual([0.6, 0.6]);
-      // The LAB shows the model that actually answered; more turns may follow.
-      await expect
-        .poll(async () => labField(await readLabRecord(page, 'provider'), 'actualModel'), { timeout: 15_000 })
-        .toBe(ROUTED_MODEL);
-      await expect
-        .poll(async () => Number(labField(await readLabRecord(page, 'provider'), 'attemptsUsed')))
-        .toBeGreaterThanOrEqual(2);
-      expect(labField(await readLabRecord(page, 'provider'), 'attemptsCap')).toBe(30);
-      await closeLab(page);
-      await ui.exit(page).click();
-    });
-  }
+    // Both stubbed revisions were validated and applied to the actor that observed.
+    await expect
+      .poll(async () => (await readSnapshot(page)).world.agents.map((agent) => agent.preferences.illumination), { timeout: 15_000 })
+      .toEqual([0.6, 0.6]);
+    // The LAB shows the model that actually answered; more turns may follow.
+    await expect
+      .poll(async () => labField(await readLabRecord(page, 'provider'), 'actualModel'), { timeout: 15_000 })
+      .toBe(ROUTED_MODEL);
+    await expect
+      .poll(async () => Number(labField(await readLabRecord(page, 'provider'), 'attemptsUsed')))
+      .toBeGreaterThanOrEqual(2);
+    expect(labField(await readLabRecord(page, 'provider'), 'attemptsCap')).toBe(30);
+    await closeLab(page);
+    await ui.exit(page).click();
+  });
 });

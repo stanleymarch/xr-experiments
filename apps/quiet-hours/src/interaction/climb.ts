@@ -19,9 +19,10 @@
 import { ROOM, UPPER_SEATED_ENVELOPE, VIEWPOINTS, ceilingY, rectContains } from '../environment/room-layout.js';
 import type { Rect } from '../environment/room-layout.js';
 import type { Vec3 } from '../simulation/types.js';
+import { LADDER_X } from '../environment/room/ladder.js';
 
 const ladder = ROOM.bunk.ladder;
-/** The upper berth's own footprint: the ladder is mounted on its foot end. */
+/** The upper berth's own footprint: the ladder is hung on its aisle side. */
 const BERTH: Rect = { x: ROOM.bunk.x, z: ROOM.bunk.z };
 
 /** A tracked hand. The index into per-hand state is its position in `CLIMB_HANDS`. */
@@ -31,13 +32,13 @@ export const CLIMB_HANDS: readonly ClimbHand[] = ['left', 'right'];
 export const CLIMB = {
   /**
    * Horizontal rectangle the body may travel in while hanging on the ladder:
-   * the approach side of the ladder (the entrance and the aisle corner) plus
-   * the strip above the berth's foot end. It is deliberately narrow across
-   * the rungs, so a sideways pull cannot carry the body off the ladder.
+   * the aisle in front of the rungs plus the strip over the berth where they
+   * arrive. It is deliberately narrow across the rungs, so a sideways pull
+   * cannot carry the body off the ladder.
    */
   footprint: {
-    x: [ladder.x[0] - 0.45, ladder.x[1] + 0.02] as [number, number],
-    z: [0, ROOM.bunk.z[0] + 0.35] as [number, number],
+    x: [LADDER_X - 0.45, ROOM.bunk.x[0] + 0.35] as [number, number],
+    z: [ladder.z[0] - 0.03, ladder.z[1] + 0.03] as [number, number],
   },
   /** Eye height that clears the guard rail (rail top + head margin) before the head may cross onto the berth. */
   ledgeClearEyesY: ROOM.bunk.railY + 0.035 + 0.12,
@@ -50,7 +51,7 @@ export const CLIMB = {
    */
   topSlack: 0.002,
   /** Standing spot at the ladder foot, on its approach side, that a release eases back to. */
-  foot: { x: ladder.x[0] - 0.18, y: 0, z: ladder.z + ladder.mountOffsetZ - 0.1 } as Vec3,
+  foot: { x: LADDER_X - 0.18, y: 0, z: (ladder.z[0] + ladder.z[1]) / 2 } as Vec3,
   /** The origin counts as off the floor above this height (m): the grounded origin itself rests a centimetre up. */
   offFloor: 0.05,
   /** Per-frame origin travel cap (m), on top of `maxSpeed`: a tracking jump cannot throw the visitor across the room on a long frame. */
@@ -95,7 +96,7 @@ export function climbLimits(eyes: Vec3, originY: number, deltaSec = 0.1): ClimbL
   return {
     footprint: CLIMB.footprint,
     ledge: {
-      rect: { x: [BERTH.x[0], CLIMB.footprint.x[1]], z: [BERTH.z[0], CLIMB.footprint.z[1]] },
+      rect: { x: [BERTH.x[0], CLIMB.footprint.x[1]], z: [CLIMB.footprint.z[0], CLIMB.footprint.z[1]] },
       clearY: CLIMB.ledgeClearEyesY - headAbove,
     },
     y: [0, Math.max(0, Math.min(CLIMB.topEyesY, ceilingY(eyes.x, eyes.z) - UPPER_SEATED_ENVELOPE.ceilingMargin) - headAbove)],

@@ -19,6 +19,8 @@ function recordingEndSeconds(path: URL): number {
   return Math.floor(last.simulationTimeMs / 1000);
 }
 const RECORDING_END = recordingEndSeconds(new URL('../../public/replays/scripted-demo.json', import.meta.url));
+/** The stored list prints the recording's length the way the catalogue states it, to one decimal. */
+const RECORDING_LENGTH = `${(JSON.parse(readFileSync(new URL('../../public/replays/index.json', import.meta.url), 'utf8')) as { id: string; durationSec: number }[]).find((entry) => entry.id === 'scripted-demo')!.durationSec.toFixed(1)} s`;
 
 async function openDemo(page: Page): Promise<void> {
   await openApp(page);
@@ -147,7 +149,7 @@ test.describe('SCRIPTED//DEMO replay', () => {
     await ui.exit(page).click();
     const stored = ui.sessions(page);
     await expect(stored.filter({ hasText: `fork of ${recording.id}` }), 'the fork is stored as its own session').toHaveCount(1);
-    await expect(stored.filter({ hasText: 'SCRIPTED//DEMO' }).filter({ hasText: `${RECORDING_END}.0 s` }), 'the recording keeps its full length').toHaveCount(1);
+    await expect(stored.filter({ hasText: 'SCRIPTED//DEMO' }).filter({ hasText: RECORDING_LENGTH }), 'the recording keeps its full length').toHaveCount(1);
   });
 });
 

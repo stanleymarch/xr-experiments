@@ -1,6 +1,6 @@
 /**
  * The bunk ladder as the parts a hand holds: two rails and the rungs between
- * them, on the bunk's door-end foot. Layout metres (centres and sizes), the
+ * them, hung on the bunk's aisle side. Layout metres (centres and sizes), the
  * same numbers the furniture builds from, so the climb volume, the tests and
  * the meshes cannot drift apart. Pure data, no Three.
  */
@@ -16,26 +16,28 @@ export interface LadderPart {
 
 const ladder = ROOM.bunk.ladder;
 /**
- * Where the ladder is mounted. The 0.14 m mattresses (soft goods) start at
- * `ROOM.bunk.z[0] + 0.109`, so rails on the authored plane would pierce their
- * foot: `mountOffsetZ` sets the ladder against the foot rail instead.
+ * Where the ladder is mounted: the plane of its rails and rungs. They stand
+ * 2.5 mm off the aisle face of the bunk's posts, clear of the mattresses and
+ * the boards inside them, where a climber in the aisle takes the rungs. The
+ * rails rise past the upper mattress to the guard rail's height: the handhold
+ * where the body crosses onto the berth.
  */
-export const LADDER_Z = ladder.z + ladder.mountOffsetZ;
-const RAIL = { height: 1.54, width: 0.045, depth: 0.055 };
+export const LADDER_X = ladder.x;
+const RAIL = { height: 1.8, width: 0.045, depth: 0.055 };
 const RUNG = { first: 0.28, pitch: 0.31, height: 0.045, depth: 0.065 };
 
-/** Rails first (at `ROOM.bunk.ladder.x`, low x first), then the rungs from the floor up. */
+/** Rails first (at `ROOM.bunk.ladder.z`, low z first), then the rungs from the floor up. */
 export function ladderParts(): LadderPart[] {
-  const parts: LadderPart[] = ladder.x.map((x, index): LadderPart => ({
+  const parts: LadderPart[] = ladder.z.map((z, index): LadderPart => ({
     name: `ladder:rail:${index}`,
-    position: { x, y: RAIL.height / 2, z: LADDER_Z },
-    size: { x: RAIL.width, y: RAIL.height, z: RAIL.depth },
+    position: { x: LADDER_X, y: RAIL.height / 2, z },
+    size: { x: RAIL.depth, y: RAIL.height, z: RAIL.width },
   }));
   for (let index = 0; index < ladder.rungs; index += 1) {
     parts.push({
       name: `ladder:rung:${index}`,
-      position: { x: (ladder.x[0] + ladder.x[1]) / 2, y: RUNG.first + index * RUNG.pitch, z: LADDER_Z },
-      size: { x: ladder.x[1] - ladder.x[0], y: RUNG.height, z: RUNG.depth },
+      position: { x: LADDER_X, y: RUNG.first + index * RUNG.pitch, z: (ladder.z[0] + ladder.z[1]) / 2 },
+      size: { x: RUNG.depth, y: RUNG.height, z: ladder.z[1] - ladder.z[0] },
     });
   }
   return parts;

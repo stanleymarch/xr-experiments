@@ -62,7 +62,7 @@ export function createBedding(quality: QualityPreset): BeddingView {
   slab({ x: 0.46, y: 0.1, z: 0.33 }, { x: far.x[0] + 0.37, y: far.mattressY + 0.087, z: far.z[0] + 0.44 }, 0.048, materials.white, 'pillow', 0.16);
   sheet([b.x[0] + 0.09, b.x[1] - 0.09], [b.z[0] + 0.17, b.z[0] + 1.17], b.lowerMattressY + 0.001,
     (u, v) => 0.01 + 0.021 * Math.sin(u * Math.PI) ** 0.6 * Math.sin(v * 12 + Math.sin(u * 9)) ** 2 + 0.015 * Math.exp(-(((v - 0.91) / 0.055) ** 2)), materials.blanket);
-  sheet([b.x[0] + 0.09, b.x[1] - 0.09], [b.z[0] + 0.47, ROOM.laptop.position.z - 0.24], b.upperMattressY + 0.001,
+  sheet([b.x[0] + 0.09, b.x[1] - 0.09], [ROOM.laptop.position.z + 0.2, b.z[1] - 0.3], b.upperMattressY + 0.001,
     (u, v) => 0.011 + 0.015 * (Math.exp(-(((v - 0.3) / 0.07) ** 2)) + Math.exp(-(((v - 0.67) / 0.06) ** 2))) + 0.004 * Math.sin(u * 18) ** 2, materials.blanket);
   const lx: [number, number] = [far.x[0] + 0.09, far.x[1] - 0.09], lz: [number, number] = [far.z[0] + 0.07, far.z[1] - 0.06];
   sheet(lx, lz, far.mattressY + 0.001, farLinen, materials.white);

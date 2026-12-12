@@ -35,10 +35,14 @@ export default async function run({ page, frame, workspaceRoot }) {
     evidence.mode = await openXr({ frame, bridge });
     evidence.renderHoldsReleased = await settleXr(bridge);
 
-    // 2. at the ladder foot, facing the bunk, head leaning toward it as a climber looks up
-    // Scene metres: +x is the bunk, -z the window, so the eyes end over the berth's foot corner.
+    // 2. at the ladder foot, facing the bunk, head leaning toward it as a climber looks up. The ladder
+    //    hangs on the bunk's aisle side by the window (layout x 1.27, z 1.97): get there the way a
+    //    visitor does, onto the floor marker at the window end of the aisle, so the XR origin stands by it.
+    evidence.teleported = await press(bridge, 'teleport:floor_zone_02', 1.2);
+    const placed = await bridge.waitFor((state) => state.originLayout.z > 1.8 && state.rest >= 10, 'the teleport to the ladder', 12000);
+    const atLadder = { x: 1.09 - placed.originLayout.x, z: -(1.97 - placed.originLayout.z) };
     await bridge.act('set_transform', {
-      device: 'headset', position: { x: 0.1, y: 1.58, z: -0.05 }, orientation: { pitch: 0, yaw: -90, roll: 0 },
+      device: 'headset', position: { x: atLadder.x, y: 1.58, z: atLadder.z }, orientation: { pitch: 0, yaw: -90, roll: 0 },
     });
     await bridge.frames(4);
     const before = await bridge.snapshot();
@@ -49,7 +53,9 @@ export default async function run({ page, frame, workspaceRoot }) {
     const rung = await bridge.target(RUNG);
     if (!rung) throw new Error(`${RUNG} is not a named target: the ladder is not registered as climbable`);
     await bridge.reset();
-    await bridge.act('set_transform', { device: 'controller-right', position: rung });
+    // Across the ladder, pointing at the bunk: taken along the rungs, the grip pose lands on the rail
+    // beside them (a climb hold too, but not the part this case names).
+    await bridge.act('set_transform', { device: 'controller-right', position: rung, orientation: { pitch: 0, yaw: 90, roll: 0 } });
     await bridge.frames(4);
     await squeeze(bridge, 1);
     const grabbed = await bridge.waitFor((state) => state.held.includes(RUNG), 'the squeeze to hold the rung');

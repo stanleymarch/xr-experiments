@@ -1,7 +1,7 @@
 import { Group, Mesh } from '@iwsdk/core';
 import { ROOM } from '../room-layout.js';
 import { GeometryBatch, partBoxGeometry } from './geometry.js';
-import { ladderParts } from './ladder.js';
+import { LADDER_X, ladderParts } from './ladder.js';
 import type { RoomMaterials } from './materials.js';
 
 /** `ladder` holds the rails and rungs as separate parentless meshes (room-local), so that a hand can hold each: the rest merges into single draws. */
@@ -28,7 +28,9 @@ export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] 
     for (let i = 0; i < 13; i++) bunk.box({ x: centerX, y: y - 0.026, z: b.z[0] + 0.1 + i * (b.z[1] - b.z[0] - 0.2) / 12 }, { x: b.x[1] - b.x[0] - 2 * (b.postSize + 0.044), y: 0.032, z: 0.085 }, m.wood);
   }
   for (const y of [b.railY, b.railY - 0.15]) {
-    bunk.box({ x: b.x[0] + 0.035, y, z: 1.4 }, { x: 0.045, y: 0.07, z: 1.72 }, m.wood, true);
+    // The aisle rails stop short of the ladder opening at the window end.
+    const aisleFrom = b.z[0] + 0.0575, aisleTo = ROOM.bunk.ladder.z[0] - 0.03;
+    bunk.box({ x: b.x[0] + 0.035, y, z: (aisleFrom + aisleTo) / 2 }, { x: 0.045, y: 0.07, z: aisleTo - aisleFrom }, m.wood, true);
     bunk.box({ x: b.x[1] - 0.035, y, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
     for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
   }
@@ -40,6 +42,8 @@ export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] 
     mesh.castShadow = true; mesh.receiveShadow = true;
     return mesh;
   });
+  // Stand-offs tying the ladder's rails to the boards along the bunk's aisle face.
+  for (const z of ROOM.bunk.ladder.z) for (const y of [0.42, 1.42]) bunk.box({ x: (b.x[0] + LADDER_X + 0.0275) / 2, y, z }, { x: 0.03, y: 0.054, z: 0.04 }, m.wood);
   root.add(bunk.finish('room-bunk'));
   const bed = new GeometryBatch();
   const fx = (far.x[0] + far.x[1]) / 2, fz = (far.z[0] + far.z[1]) / 2;

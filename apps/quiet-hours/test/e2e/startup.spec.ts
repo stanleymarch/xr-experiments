@@ -45,7 +45,23 @@ test.describe('startup', () => {
     });
     await page.goto('./');
     await expect(ui.start(page), 'one failed file must not end the visit').toBeVisible({ timeout: 60_000 });
+    // The start screen is text and comes first; a retry can only be proven once the room is in.
+    await expect(ui.roomStatus(page), 'the room still arrives').toBeHidden({ timeout: 60_000 });
     expect(attempts, 'the file was requested again').toBeGreaterThan(1);
+    await startSession(page, 'demo');
+  });
+
+  test('recovers when the sky fails once, and the SDK environment is none the worse', async ({ page, observed }) => {
+    let attempts = 0;
+    await observed.requests.stub(/puresky_512\.hdr/u, async (route) => {
+      attempts += 1;
+      if (attempts > 1) return 'continue';
+      await route.abort('failed');
+    });
+    await page.goto('./');
+    await expect(ui.start(page), 'one failed sky must not end the visit').toBeVisible({ timeout: 60_000 });
+    await expect(ui.roomStatus(page), 'the room still arrives').toBeHidden({ timeout: 60_000 });
+    expect(attempts, 'the sky was requested again').toBeGreaterThan(1);
     await startSession(page, 'demo');
   });
 

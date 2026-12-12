@@ -24,12 +24,12 @@
       }
     },
     "render": {
-      "fov": 70,
+      "fov": 68,
       "near": 0.03,
       "far": 60,
       "camera": {
         "position": [0, 1.6, 0],
-        "lookAt": [0.2, 1.7, -3.17]
+        "lookAt": [0.3, 1.8, -3.17]
       }
     },
     "features": {

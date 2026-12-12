@@ -2,9 +2,9 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
-  ROOM_SKY_PATH,
   ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
+  SKY_IBL_INTENSITY,
   SKY_INTENSITY,
   glareIntensity,
   glareTextureData,
@@ -106,10 +106,15 @@ describe('upper-berth lamp glare', () => {
 
 describe('evening overcast sky', () => {
   it('exposes one manifest id, a quarter-turn rotation and one dusk intensity', () => {
-    expect(ROOM_SKY_ID).toBe('room-sky');
+    // The id ends in ".hdr": the SDK's environment picks its HDR loader from the suffix of `src`
+    // before it resolves a manifest key.
+    expect(ROOM_SKY_ID).toBe('room-sky.hdr');
     expect(ROOM_SKY_ROTATION_Y).toBeCloseTo(Math.PI / 2, 12);
     expect(SKY_INTENSITY).toBeGreaterThan(0);
     expect(SKY_INTENSITY).toBeLessThan(0.5);
+    // The image-based light is a faint bounce from outside, never a second lamp.
+    expect(SKY_IBL_INTENSITY).toBeGreaterThan(0);
+    expect(SKY_IBL_INTENSITY).toBeLessThan(SKY_INTENSITY);
   });
 
   it('lets the sky in only through an open sash and an open curtain', () => {
@@ -137,12 +142,11 @@ describe('evening overcast sky', () => {
     expect(file.toString('latin1').match(/-Y (\d+) \+X (\d+)/u)?.slice(1)).toEqual(['256', '512']);
   });
 
-  it('is named by the scene exactly as by the manifest, so the SDK shares the room\'s load', () => {
+  it('is not in the scene file: there the SDK would load it once, outside the room\'s retries', () => {
     const scene = JSON.parse(readFileSync(resolve('public/scenes/main.iwsdk.scene.json'), 'utf8')) as {
-      components: Record<string, { src?: string }>;
+      components?: Record<string, unknown>;
     };
-    for (const name of ['com.iwsdk.components.DomeTexture', 'com.iwsdk.components.IBLTexture']) {
-      expect(scene.components[name].src, name).toBe(ROOM_SKY_PATH);
-    }
+    const environment = Object.keys(scene.components ?? {}).filter((name) => /DomeTexture|IBLTexture/u.test(name));
+    expect(environment).toEqual([]);
   });
 });

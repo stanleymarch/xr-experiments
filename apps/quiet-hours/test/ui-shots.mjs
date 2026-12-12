@@ -17,9 +17,9 @@
  * The page runs at a quarter pixel density while it is inspected (software
  * WebGL would otherwise starve the main thread); each screenshot is taken at
  * one image pixel per CSS pixel, and the layout does not change with density.
- * The 3D room is not in these pictures: a headless capture of the dev page
- * does not composite its WebGL canvas. The room itself is captured and measured
- * by test/lighting/run.mjs in the managed browser.
+ * The start screen is opaque by design, so the room is not in these pictures. The proof that the
+ * room shows behind the session interface is the e2e test "the 3D view" in
+ * test/e2e/session.spec.ts; the room itself is captured and measured by test/lighting/run.mjs.
  */
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';

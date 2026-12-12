@@ -2,6 +2,7 @@ import type { en } from './en.js';
 
 export const ru: Record<keyof typeof en, string> = {
   title: 'QUIET//HOURS', subtitle: 'Тихий час / Quiet hours', language: 'Язык',
+  intelligenceChoice: 'Источник когниции',
   roomLoading: 'Загружаем комнату: {done} из {total}', 'room-loading': 'Комната ещё загружается. Сеанс начнётся, как только она появится.', bootFailed: 'Комната не загрузилась. Проверьте соединение и попробуйте ещё раз.', bootRetry: 'Попробовать ещё раз',
   story: 'Тесный трёхместный номер. Два нечеловеческих обитателя, их гости и вы делите свет, пространство, предметы и звук. Никто не может закрепить состояние комнаты навсегда. Это не игра, а обитатели не изображают человеческие характеры.',
   modes: '01 / Способ сосуществования', modeA: 'A · PROCEDURAL//BASELINE', modeB: 'B · AUTONOMOUS//OBSERVATION', modeC: 'C · AUTONOMOUS//INTERVENTION',

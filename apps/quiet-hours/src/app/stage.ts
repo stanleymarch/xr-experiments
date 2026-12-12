@@ -1,9 +1,9 @@
-import { AssetManager, Texture } from '@iwsdk/core';
+import { AssetManager, DomeTexture, IBLTexture, Texture } from '@iwsdk/core';
 import type { Entity, Object3D, World } from '@iwsdk/core';
 import { createBedding, createCurtain, createDayClothes } from '../environment/soft-goods/index.js';
 import type { BeddingView, CurtainView } from '../environment/soft-goods/index.js';
 import {
-  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_TEXTURE_IDS,
+  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_SKY_ROTATION_Y, ROOM_TEXTURE_IDS, SKY_IBL_INTENSITY, SKY_INTENSITY,
 } from '../environment/room/room-view.js';
 import type { QualityPreset, RoomTextures, RoomView } from '../environment/room/room-view.js';
 import { createInitialState } from '../simulation/state.js';
@@ -28,6 +28,21 @@ interface SoftGoods {
   entities: Entity[];
 }
 
+/**
+ * The SDK's environment reads its sky by `src` once, on a single 30-second attempt of its own. So
+ * the sky is not in the scene file: it is added here, once the room's load has put it in the asset
+ * cache, and it is named by manifest key. The SDK then finds it cached and can neither fail nor
+ * download it a second time, whatever the link did.
+ */
+function installSkyEnvironment(world: World): void {
+  const levelRoot = world.activeLevel.value;
+  const rotation = [0, ROOM_SKY_ROTATION_Y, 0];
+  levelRoot.addComponent(IBLTexture, { src: ROOM_SKY_ID, intensity: SKY_IBL_INTENSITY });
+  levelRoot.getVectorView(IBLTexture, 'rotation').set(rotation);
+  levelRoot.addComponent(DomeTexture, { src: ROOM_SKY_ID, intensity: SKY_INTENSITY });
+  levelRoot.getVectorView(DomeTexture, 'rotation').set(rotation);
+}
+
 /** The room's origin already carries ROOM_ORIGIN_SCENE; soft goods use toScene locally. */
 export function createStage(world: World): Stage {
   const textures = {} as RoomTextures;
@@ -46,6 +61,7 @@ export function createStage(world: World): Stage {
   if (!(sky instanceof Texture)) throw new Error(`Room sky not preloaded: ${ROOM_SKY_ID}`);
   let quality: StageQuality = 'high';
   const room = createRoomView({ quality, textures, sky, camera: world.camera });
+  installSkyEnvironment(world);
   const entity = world.createTransformEntity(room.root, world.requireSceneEntity('room-root'));
   const oldCurtain = room.root.getObjectByName('room-curtain-folded-panel');
   if (oldCurtain) oldCurtain.visible = false;

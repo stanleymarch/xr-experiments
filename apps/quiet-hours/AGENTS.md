@@ -112,6 +112,8 @@ and subtle breakage. Exception: `import type { GLTF } from 'three/addons/...'`.
 | Environment component on a non-root entity                     | silently ignored                                                         | `DomeGradient`/`IBLGradient` go on the level root only                                |
 | `DomeFade` with no `DomeGradient` on the level root            | no fade; the floor keeps its hard edge                                   | add a `DomeGradient` (render stats report the DomeFade `inactiveReason`)              |
 | `DomeTexture`/`IBLTexture` prop changed without `_needsUpdate` | change ignored                                                           | set `_needsUpdate` after writing; `DomeGradient`/`IBLGradient` apply edits without it |
+| `DomeTexture`/`IBLTexture` authored in the scene file with a room file as `src` | the SDK loads it once, on its own 30-second attempt, outside the room's timeout and retries: on a slow link, console errors and no image-based light | add them in `createStage` after the room's load, with the manifest key as `src` (`installSkyEnvironment`); the key must end in `.hdr` |
+| An opaque background on `#ui-root`, or any other full-viewport layer        | the room is invisible behind the interface in every state, while the console is clean and every DOM test passes | `#ui-root` stays transparent; only the start screen and the boot cover are opaque. Prove a session with pixels (`browser screenshot`, or the e2e test "the 3D view") |
 | `ScreenSpace` given numbers                                    | clamped with a console warning                                           | it takes CSS strings: `'400px'`, `'25vw'`                                             |
 
 ## Verify before you claim it works
@@ -142,6 +144,14 @@ Pose, controller/hand alignment, and immersive interaction claims require an
 active XR session (`npx @iwsdk/cli xr status`). A flat runtime screenshot taken
 outside XR can prove that the app renders, but it cannot prove immersive pose or
 interaction correctness.
+
+**A flat session is proven with pixels, never with the DOM alone.** An opaque
+layer can cover the 3D view while every DOM assertion passes: `#ui-root` carried
+a background from one restyle to the next, and the room stayed invisible in
+production for a day. Before claiming a session looks right, take
+`npx @iwsdk/cli browser screenshot` of a running flat session (or run the e2e
+test "the 3D view"), and look at it. A missing room in a capture is a finding,
+not a capture artefact, until a framebuffer readback proves otherwise.
 
 **When the user wants to try the app in a headset themselves**, give them a
 plain session, never a native-control one. A session started with

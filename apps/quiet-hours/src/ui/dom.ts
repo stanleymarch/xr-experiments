@@ -192,7 +192,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   }
 
   const intelligenceSection = section(start, 'intelligence');
-  const intelligence = selectField(intelligenceSection, 'intelligence');
+  const intelligence = selectField(intelligenceSection, 'intelligenceChoice');
   for (const [value, key] of [['procedural', 'procedural'], ['local', 'local'], ['remote', 'remote'], ['replay', 'replay']] as const) {
     const option = labelled('option', intelligence, key);
     option.value = value;

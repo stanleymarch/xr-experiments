@@ -212,8 +212,9 @@ try {
         if (object.name === 'room-ceiling-bulb') bulb = Number(object.material.emissiveIntensity.toFixed(4));
       });
       if (world.scene.background?.isTexture) sky = Number(world.scene.backgroundIntensity.toFixed(4));
+      const ibl = world.scene.environment?.isTexture === true ? Number(world.scene.environmentIntensity.toFixed(4)) : null;
       const eyes = world.camera.getWorldPosition(world.camera.position.clone());
-      return { url: picture.url, image: { size: [canvas.width, canvas.height], frame: region(0, 0, 1, 1), room: region(0.08, 0.12, 0.96, 0.96), window: region(0.45, 0.4, 0.56, 0.64) }, state: { lights, casters, glare, bulb, sky, local, eyes: [eyes.x, eyes.y, eyes.z].map((value) => Number(value.toFixed(3))), look: new (world.camera.rotation.constructor)().setFromQuaternion(world.camera.quaternion, 'YXZ').toArray().slice(0, 2).map((value) => Number(value.toFixed(3))) } };
+      return { url: picture.url, image: { size: [canvas.width, canvas.height], frame: region(0, 0, 1, 1), room: region(0.08, 0.12, 0.96, 0.96), window: region(0.45, 0.4, 0.56, 0.64) }, state: { lights, casters, glare, bulb, sky, ibl, local, eyes: [eyes.x, eyes.y, eyes.z].map((value) => Number(value.toFixed(3))), look: new (world.camera.rotation.constructor)().setFromQuaternion(world.camera.quaternion, 'YXZ').toArray().slice(0, 2).map((value) => Number(value.toFixed(3))) } };
     });
     const file = resolve(out, `${name}.png`);
     writeFileSync(file, Buffer.from(frame.url.split(',')[1], 'base64'));
@@ -281,6 +282,9 @@ try {
     const entry = captures.find((item) => item.name === name);
     return entry.image.window.clippedHigh <= 0.03 && entry.image.window.mean > entry.image.room.mean;
   }), ['entrance-lamp-off', 'entrance-lamp-full'].map((name) => { const entry = captures.find((item) => item.name === name); return [name, Number(entry.image.window.mean.toFixed(3)), Number(entry.image.window.clippedHigh.toFixed(4)), Number(entry.image.room.mean.toFixed(3))]; }));
+  // The sky is also the room's image-based light. The SDK takes it by manifest key once the room's
+  // own load has cached it, so it is there on every link, not only on a fast one.
+  check('the sky is the room\'s image-based light, faint and present in every state', captures.every((entry) => entry.state.ibl === 0.06), [...new Set(captures.map((entry) => String(entry.state.ibl)))]);
   for (const suffix of ['off', 'half', 'full']) {
     const entrance = captures.find((entry) => entry.name === `entrance-lamp-${suffix}`);
     const upper = captures.find((entry) => entry.name === `upper-lamp-${suffix}`);

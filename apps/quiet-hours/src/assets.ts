@@ -1,5 +1,5 @@
 import { AssetType, defineAssets } from '@iwsdk/core';
-import { ROOM_SKY_ID, ROOM_SKY_PATH } from './environment/room/lighting.js';
+import { ROOM_SKY_ID } from './environment/room/lighting.js';
 import { createRoomFloor } from './scene-assets/room-floor.scene-asset.js';
 const assetUrl = (path: string): string => `${import.meta.env.BASE_URL}${path}`;
 // The room is lazy on purpose. The SDK's blocking critical preload allows each file 30 seconds and
@@ -25,7 +25,7 @@ export default defineAssets({
   'room-cup': model('cup'),
   'room-lamp-cage': model('lamp-cage'),
   'room-charger': model('charger'),
-  [ROOM_SKY_ID]: { url: ROOM_SKY_PATH, type: AssetType.HDRTexture, priority: 'lazy' },
+  [ROOM_SKY_ID]: { url: assetUrl('assets/hdri/kloppenheim_01_puresky_512.hdr'), type: AssetType.HDRTexture, priority: 'lazy' },
   'safety-panel': { url: assetUrl('ui/safety.uikitml'), type: AssetType.UIKitML, priority: 'critical' },
   'lab-panel': { url: assetUrl('ui/lab.uikitml'), type: AssetType.UIKitML, priority: 'critical' },
 });

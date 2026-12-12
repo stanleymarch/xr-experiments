@@ -4,6 +4,7 @@
  * The simulation runs on real time; each test starts its own session.
  */
 import type { Page } from '@playwright/test';
+import sharp from 'sharp';
 import { COMPLETIONS_URL, SENTINEL_KEY, connectRemote, stubOpenRouter } from './fixtures.js';
 import { expect, test } from './support.js';
 import { RESIDENTS, anyLanguage, closeLab, contains, horizontalOverflow, openApp, openLab, readSnapshot, readStatus, selectLanguage, startSession, ui } from './ui.js';
@@ -19,6 +20,25 @@ async function cohabitate(page: Page): Promise<void> {
   await expect(ui.notice(page, 'notice.cohabitationStarted')).toBeVisible();
   await expect(ui.cohabitation(page), 'offered only while alone').toBeHidden();
 }
+
+/** Distinct colours in a piece of the picture where only the 3D view can be. */
+async function distinctColours(png: Buffer): Promise<number> {
+  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
+  const colours = new Set<number>();
+  for (let i = 0; i < data.length; i += info.channels) colours.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2]);
+  return colours.size;
+}
+
+test.describe('the 3D view', () => {
+  test('is visible behind the session interface, not hidden under an opaque layer', async ({ page }) => {
+    await openApp(page);
+    await startSession(page, 'demo');
+    await page.waitForTimeout(1500);
+    // Pixels, not the DOM: an opaque interface layer once covered the room with a flat theme colour.
+    const view = await page.screenshot({ clip: { x: 720, y: 60, width: 560, height: 240 } });
+    expect(await distinctColours(view), 'a flat colour here means something covers the room').toBeGreaterThan(40);
+  });
+});
 
 test.describe('procedural session', () => {
   test('runs alone until Begin cohabitation spawns both inhabitants', async ({ page }) => {

@@ -44,6 +44,7 @@ export {
   ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
   SKY_INTENSITY,
+  SKY_IBL_INTENSITY,
 } from './lighting.js';
 /** Pooled native scene-space lights, parented to root. Position via toScene(). */
 export type LocalLight = PointLight;

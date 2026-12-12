@@ -4,14 +4,12 @@
  * tests verify the curves. Every value stays finite for any numeric input.
  */
 
-/** Manifest id of the evening-overcast equirectangular sky (HDRTexture, 512x256). */
-export const ROOM_SKY_ID = 'room-sky';
 /**
- * The sky's path, spelled exactly as the scene's DomeTexture and IBLTexture name it
- * (main.iwsdk.scene.json). The SDK's asset cache is keyed by this string, so its environment
- * shares the room's load, with the room's timeout, instead of its own single 30-second attempt.
+ * Manifest id of the evening-overcast equirectangular sky (HDRTexture, 512x256). The id ends in
+ * `.hdr` on purpose: the SDK's environment chooses the HDR loader from the suffix of `src` before
+ * it resolves a manifest key.
  */
-export const ROOM_SKY_PATH = './assets/hdri/kloppenheim_01_puresky_512.hdr';
+export const ROOM_SKY_ID = 'room-sky.hdr';
 /**
  * Y rotation applied to the sky so the window (native -Z) looks away from
  * the panorama's warm sun break: the hotspot sits near azimuth 212°.
@@ -22,6 +20,11 @@ export const ROOM_SKY_ROTATION_Y = Math.PI / 2;
  * the brightest thing in a dark room and never blown out to white.
  */
 export const SKY_INTENSITY = 0.22;
+/**
+ * Image-based light the sky lends every surface through the SDK's `IBLTexture`: a faint bounce
+ * from outside, never a second lamp.
+ */
+export const SKY_IBL_INTENSITY = 0.06;
 
 export const clamp01 = (value: number): number =>
   Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;

@@ -48,7 +48,9 @@
   --qh-mono: ui-monospace, "Cascadia Mono", SFMono-Regular, Consolas, monospace;
   --qh-gutter: max(clamp(20px, 4vw, 48px), calc((100vw - 1120px) / 2));
   position: fixed; inset: 0; z-index: 20; pointer-events: none;
-  color: var(--qh-text); background: var(--qh-bg-1);
+  /* No background here: the room must stay visible behind the interface. The start screen paints
+     its own, and the boot cover is `#ui-root.qh-boot` in index.html. */
+  color: var(--qh-text);
   font: 400 16px/26px var(--qh-text-font);
   -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
 }
@@ -224,10 +226,12 @@
 #ui-root .qh-progress[data-indeterminate] > i { width: 34%; animation: qh-progress 1.2s ease-in-out infinite; }
 @keyframes qh-progress { from { transform: translateX(-110%); } to { transform: translateX(300%); } }
 #ui-root .qh-file-list { max-height: 180px; overflow-y: auto; }
+/* The launch bar sticks to the bottom of the longread and fades out of the page instead of cutting
+   through a card; its own padding keeps the buttons off the viewport edge. */
 #ui-root .qh-launch {
   position: sticky; bottom: calc(-1 * var(--qh-s-7)); z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--qh-s-2);
-  padding: var(--qh-s-3) var(--qh-gutter); margin: var(--qh-s-5) calc(-1 * var(--qh-gutter)) calc(-1 * var(--qh-s-7));
-  background: var(--qh-panel-solid); border-top: 1px solid var(--qh-line); box-shadow: 0 -10px 32px rgba(0, 0, 0, .2);
+  padding: var(--qh-s-6) var(--qh-gutter) var(--qh-s-6); margin: var(--qh-s-5) calc(-1 * var(--qh-gutter)) 0;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--qh-bg-1) 0%, transparent) 0%, var(--qh-bg-1) var(--qh-s-6) 100%);
 }
 #ui-root .qh-launch button { flex: 0 1 auto; min-height: 52px; padding: 14px 28px; font-size: 16px; }
 #ui-root .qh-launch > .qh-room-status { flex: 1 0 100%; margin: 0 0 var(--qh-s-2); font: 400 14px/20px var(--qh-text-font); color: var(--qh-lede); }
@@ -247,16 +251,16 @@
   background: var(--qh-panel); backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
   border: 1px solid var(--qh-line); border-radius: var(--qh-r-tile); box-shadow: var(--qh-shadow);
 }
-#ui-root .qh-safety { display: grid; gap: var(--qh-s-3); width: min(100%, 640px); }
+#ui-root .qh-safety { display: grid; gap: var(--qh-s-3); width: min(100%, 480px); }
 #ui-root .qh-hud-head { display: flex; align-items: center; justify-content: space-between; gap: var(--qh-s-4); }
-#ui-root .qh-safety > .qh-row { flex-wrap: wrap; }
-#ui-root .qh-safety > .qh-row > button { flex: 1 1 auto; }
-#ui-root .qh-safety > .qh-row > #enter-vr { flex: 0 0 auto; }
+#ui-root .qh-safety > .qh-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--qh-s-2); }
+#ui-root .qh-safety > .qh-row > button { min-width: 0; }
+#ui-root .qh-safety > .qh-row > #enter-vr { grid-column: 1 / -1; }
 #ui-root .qh-status { margin: 0; font: 500 14px/20px var(--qh-text-font); color: var(--qh-lede); overflow-wrap: anywhere; }
 #ui-root .qh-session .qh-language { position: static; }
 #ui-root .qh-session .qh-language select { min-height: 44px; padding: 8px 44px 8px 16px; font: 600 14px/1.3 var(--qh-text-font); background-color: transparent; }
 #ui-root .qh-safety > p.qh-muted { font: 400 14px/20px var(--qh-text-font); }
-#ui-root .qh-session > details.qh-hud { padding: 0; overflow: hidden; width: min(100%, 640px); }
+#ui-root .qh-session > details.qh-hud { padding: 0; overflow: hidden; width: min(100%, 480px); }
 #ui-root .qh-session > details.qh-hud > summary {
   display: flex; align-items: center; gap: var(--qh-s-3); min-height: 48px; padding: 10px 48px 10px var(--qh-s-4);
   list-style: none; cursor: pointer; font: 600 14px/1.3 var(--qh-text-font); color: var(--qh-text);
@@ -276,7 +280,7 @@
 #ui-root .qh-veil > div > .qh-row { justify-content: flex-end; }
 #ui-root .qh-session.qh-veiled .qh-safety { position: relative; z-index: 3; }
 /* Replay transport: one row, every control 48 px tall and bottom-aligned, one 16 px gap. */
-#ui-root .qh-hud.qh-stack { align-self: center; width: fit-content; max-width: 100%; margin-top: auto; display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: end; gap: var(--qh-s-2) var(--qh-s-4); }
+#ui-root .qh-hud.qh-stack { align-self: center; width: fit-content; max-width: 100%; margin-top: auto; padding: var(--qh-s-4) var(--qh-s-5); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: end; gap: var(--qh-s-2) var(--qh-s-4); }
 #ui-root .qh-hud.qh-stack > h2 { grid-column: 1 / -1; font: 600 14px/20px var(--qh-text-font); color: var(--qh-muted); }
 #ui-root .qh-hud.qh-stack > p { grid-column: 1 / -1; margin: 0; font: 400 14px/20px var(--qh-text-font); }
 @keyframes qh-fade { from { opacity: 0; } }
@@ -326,17 +330,23 @@
   #ui-root .qh-start { padding: var(--qh-s-5) var(--qh-gutter) var(--qh-s-6); }
   #ui-root h2 { font-size: 18px; line-height: 26px; }
   #ui-root .qh-story { font-size: 17px; line-height: 28px; }
-  #ui-root .qh-header { margin-bottom: var(--qh-s-6); }
+  /* The title needs the whole width here: the language switch goes above it instead of over it. */
+  #ui-root .qh-header { display: flex; flex-direction: column; align-items: stretch; margin-bottom: var(--qh-s-6); }
+  #ui-root .qh-header > .qh-language { position: static; order: -1; align-self: flex-end; margin-bottom: var(--qh-s-3); }
   #ui-root .qh-section { padding: var(--qh-s-4); }
   #ui-root .qh-choice span > span { font-size: 15px; line-height: 22px; }
   #ui-root .qh-sessions li { grid-template-columns: minmax(0, 1fr); }
   #ui-root .qh-sessions li > .qh-row { justify-content: flex-start; }
-  #ui-root .qh-launch { bottom: calc(-1 * var(--qh-s-6)); margin-bottom: calc(-1 * var(--qh-s-6)); justify-content: stretch; }
+  #ui-root .qh-launch { bottom: calc(-1 * var(--qh-s-6)); padding-top: var(--qh-s-5); padding-bottom: calc(var(--qh-s-5) + env(safe-area-inset-bottom, 0px)); justify-content: stretch; }
+  /* It cannot be used before a session anyway; on a phone the row is worth more. */
+  #ui-root .qh-launch > #enter-vr:disabled { display: none; }
   #ui-root .qh-launch button { flex: 1 1 100%; }
   #ui-root .qh-session { padding: var(--qh-s-2); }
   #ui-root .qh-hud { padding: var(--qh-s-2) var(--qh-s-3); }
   #ui-root .qh-safety button { padding-inline: 16px; }
   /* A narrow screen keeps the four safety controls on one row: icons for pause and sound, words for the rest. */
+  #ui-root .qh-safety > .qh-row { display: flex; flex-wrap: nowrap; }
+  #ui-root .qh-safety > .qh-row > button:not([aria-pressed]) { flex: 1 1 auto; }
   #ui-root .qh-safety > .qh-row > button[aria-pressed] { position: relative; flex: 0 0 52px; padding: 0; }
   #ui-root .qh-safety > .qh-row > button[aria-pressed] > span:not(.qh-icon) { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
   #ui-root .qh-safety > .qh-row > #enter-vr:disabled { display: none; }

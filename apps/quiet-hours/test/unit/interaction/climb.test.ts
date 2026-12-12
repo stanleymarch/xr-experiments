@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ROOM, VIEWPOINTS } from '../../../src/environment/room-layout.js';
-import { LADDER_Z, ladderParts } from '../../../src/environment/room/ladder.js';
+import { LADDER_X, ladderParts } from '../../../src/environment/room/ladder.js';
 import { humanFits } from '../../../src/interaction/walk.js';
 import {
   CLIMB, ClimbHold, climbDriver, climbLimits, climbPull, climbStep, descentStep, reachesBerth, releaseTarget,
@@ -35,8 +35,8 @@ function expectPoint(actual: Vec3, x: number, y: number, z: number): void {
 describe('climb limits', () => {
   it('confines the body to the ladder footprint and opens the berth side only above the guard rail', () => {
     const l = limits();
-    expect(CLIMB.footprint.x).toEqual([ROOM.bunk.ladder.x[0] - 0.45, ROOM.bunk.ladder.x[1] + 0.02]);
-    expect(CLIMB.footprint.z).toEqual([0, ROOM.bunk.z[0] + 0.35]);
+    expect(CLIMB.footprint.x).toEqual([LADDER_X - 0.45, ROOM.bunk.x[0] + 0.35]);
+    expect(CLIMB.footprint.z).toEqual([ROOM.bunk.ladder.z[0] - 0.03, ROOM.bunk.ladder.z[1] + 0.03]);
     expect(l.ledge.clearY).toBeCloseTo(ROOM.bunk.railY + 0.035 + 0.12 - 1.6);
     expect(l.ledge.rect.x[0]).toBe(ROOM.bunk.x[0]);
   });
@@ -64,7 +64,7 @@ describe('climb limits', () => {
     expect(humanFits(target)).toBe(true);
     expect(rectContains(CLIMB.footprint, target.x, target.z)).toBe(true);
     expect(target.y).toBe(0);
-    expect(target.z).toBeCloseTo(LADDER_Z - 0.1);
+    expect(target.x).toBeCloseTo(LADDER_X - 0.18);
     // Each release gets its own copy: nothing can edit the one authored spot through it.
     expect(releaseTarget()).not.toBe(releaseTarget());
   });
@@ -86,12 +86,17 @@ describe('one frame of climbing', () => {
   });
 
   it('keeps a sideways pull inside the ladder footprint', () => {
-    const [minX, maxX] = CLIMB.footprint.x;
+    const [minX] = CLIMB.footprint.x;
     const [minZ, maxZ] = CLIMB.footprint.z;
-    expect(climb(FOOT, { x: -0.03, y: 0, z: 0 }, 40).x).toBeCloseTo(maxX);
-    expect(climb(FOOT, { x: 0.03, y: 0, z: 0 }, 40).x).toBeCloseTo(minX);
+    // Along the rungs: the footprint's own edges.
     expect(climb(FOOT, { x: 0, y: 0, z: 0.03 }, 40).z).toBeCloseTo(minZ);
     expect(climb(FOOT, { x: 0, y: 0, z: -0.03 }, 40).z).toBeCloseTo(maxZ);
+    // Away from the bunk: the aisle edge of the footprint.
+    expect(climb(FOOT, { x: 0.03, y: 0, z: 0 }, 40).x).toBeCloseTo(minX);
+    // Toward the bunk, below the rail: the berth line stops the body short of the far edge.
+    const toward = climb(FOOT, { x: -0.03, y: 0, z: 0 }, 40).x;
+    expect(toward).toBeLessThan(ROOM.bunk.x[0]);
+    expect(toward).toBeGreaterThan(ROOM.bunk.x[0] - 0.001);
   });
 
   it('clamps at the floor: pushing the hand up cannot lower the body', () => {
@@ -106,14 +111,15 @@ describe('one frame of climbing', () => {
   });
 
   it('never snaps an origin that took hold from outside a bound: it may come back in, not go further out', () => {
-    // Standing in the aisle beside the bunk, an arm's length from the rungs.
-    const aisle = { x: 0.93, y: 0, z: 0.9 };
+    // Standing in the aisle beside the rungs, a step along the aisle from them.
+    const aisle = { x: 0.93, y: 0, z: CLIMB.footprint.z[0] - 0.1 };
     const l = limits({ x: aisle.x, z: aisle.z });
     expectPoint(climbStep(aisle, { x: 0, y: -0.02, z: 0 }, l), aisle.x, 0.02, aisle.z);
-    expect(climbStep(aisle, { x: 0, y: 0, z: -0.02 }, l).z).toBe(aisle.z);
-    expectPoint(climbStep(aisle, { x: 0, y: 0, z: 0.02 }, l), aisle.x, 0, aisle.z - 0.02);
-    // Beside the footprint's low x edge as well.
-    const aside = { x: 0.7, y: 0, z: 0.2 };
+    // Along the rungs, away from the ladder: refused; back toward it: allowed.
+    expect(climbStep(aisle, { x: 0, y: 0, z: 0.02 }, l).z).toBe(aisle.z);
+    expectPoint(climbStep(aisle, { x: 0, y: 0, z: -0.02 }, l), aisle.x, 0, aisle.z + 0.02);
+    // In front of the low x edge of the footprint as well.
+    const aside = { x: CLIMB.footprint.x[0] - 0.2, y: 0, z: (CLIMB.footprint.z[0] + CLIMB.footprint.z[1]) / 2 };
     const beside = limits({ x: aside.x });
     expect(climbStep(aside, { x: 0.02, y: 0, z: 0 }, beside).x).toBe(aside.x);
     expectPoint(climbStep(aside, { x: -0.02, y: 0, z: 0 }, beside), aside.x + 0.02, 0, aside.z);
@@ -181,7 +187,7 @@ describe('the top of the climb', () => {
 describe('release', () => {
   it('eases back to the ladder foot from mid-ladder and converges on the target', () => {
     const target = releaseTarget();
-    let point = { x: 1.3, y: 0.9, z: 0.4 };
+    let point = { x: 1.2, y: 0.9, z: 1.9 };
     let previous = point.y;
     let frames = 0;
     while (point.y > target.y && frames < 600) {
@@ -199,7 +205,7 @@ describe('release', () => {
   });
 
   it('caps a long frame so a hidden tab cannot drop the visitor in one step', () => {
-    const from = { x: 1.3, y: 0.9, z: 0.4 };
+    const from = { x: 1.2, y: 0.9, z: 1.9 };
     expect(from.y - descentStep(from, releaseTarget(), 5).y).toBeLessThanOrEqual(CLIMB.descentSpeed * 0.1 + 1e-9);
     expect(descentStep(from, releaseTarget(), 0)).toEqual(from);
   });
@@ -297,9 +303,9 @@ describe('the ladder parts a hand holds', () => {
       ...Array.from({ length: ROOM.bunk.ladder.rungs }, (_, index) => `ladder:rung:${index}`),
     ]);
     for (const part of parts) {
-      expect(part.position.z).toBe(LADDER_Z);
-      expect(part.position.x).toBeGreaterThanOrEqual(CLIMB.footprint.x[0]);
-      expect(part.position.x).toBeLessThanOrEqual(CLIMB.footprint.x[1]);
+      expect(part.position.x).toBe(LADDER_X);
+      expect(part.position.x - part.size.x / 2).toBeGreaterThanOrEqual(CLIMB.footprint.x[0]);
+      expect(part.position.x + part.size.x / 2).toBeLessThanOrEqual(CLIMB.footprint.x[1]);
       expect(part.position.z - part.size.z / 2).toBeGreaterThanOrEqual(CLIMB.footprint.z[0]);
       expect(part.position.z + part.size.z / 2).toBeLessThanOrEqual(CLIMB.footprint.z[1]);
     }

@@ -37,9 +37,13 @@ export default async function run({ frame }) {
   try {
     evidence.mode = await openXr({ frame, bridge });
     evidence.renderHoldsReleased = await settleXr(bridge);
-    // Facing the bunk, head leaning toward it (scene metres: +x the bunk, -z the window).
+    // Facing the bunk, head leaning toward it. The ladder hangs on the bunk's aisle side by the window
+    // (layout x 1.27, z 1.97): onto the floor marker at the window end of the aisle, so the XR origin stands by it.
+    evidence.teleported = await press(bridge, 'teleport:floor_zone_02', 1.2);
+    const placed = await bridge.waitFor((state) => state.originLayout.z > 1.8 && state.rest >= 10, 'the teleport to the ladder', 12000);
+    const foot = { x: 1.09 - placed.originLayout.x, z: -(1.97 - placed.originLayout.z) };
     await bridge.act('set_transform', {
-      device: 'headset', position: { x: 0.1, y: 1.58, z: -0.05 }, orientation: { pitch: 0, yaw: -90, roll: 0 },
+      device: 'headset', position: { x: foot.x, y: 1.58, z: foot.z }, orientation: { pitch: 0, yaw: -90, roll: 0 },
     });
     await bridge.frames(4);
     evidence.before = picked(await bridge.snapshot(), ['origin', 'originLayout', 'eyes']);
@@ -51,7 +55,9 @@ export default async function run({ frame }) {
       await bridge.act('set_input_mode', { mode: 'hand' });
       await bridge.frames(8);
       const rung = await bridge.target(rungName);
-      await bridge.act('set_transform', { device: 'hand-right', position: rung, anchor: 'grasp' });
+      // Across the ladder, fingers toward the bunk: taken along the rungs, a pinch's grip pose lands on
+      // the rail beside them (a climb hold too, but not the part this case names).
+      await bridge.act('set_transform', { device: 'hand-right', position: rung, anchor: 'grasp', orientation: { pitch: 0, yaw: 90, roll: 0 } });
       await bridge.frames(4);
       const placed = await bridge.act('get_hand_state', { device: 'hand-right' });
       await bridge.act('set_select_value', { device: 'hand-right', value: 1 });
@@ -86,6 +92,8 @@ export default async function run({ frame }) {
     await softCase(evidence, 'pause', async () => {
       const rung = await bridge.target(RUNG);
       await bridge.reset();
+      // Across the ladder, as the controller climb takes it: along the rungs the grip pose can land on a rail.
+      await bridge.act('set_transform', { device: 'controller-right', position: { x: rung.x - 0.25, y: rung.y, z: rung.z }, orientation: { pitch: 0, yaw: 90, roll: 0 } });
       await bridge.act('animate_to', { device: 'controller-right', position: rung, duration: 0.8 });
       await bridge.frames(3);
       await squeeze(bridge, 1);
@@ -107,6 +115,9 @@ export default async function run({ frame }) {
       };
     });
     await squeeze(bridge, 0);
+    // Back at the entrance for what follows, through the app's own control: the ladder stands at the window end now.
+    evidence.returned = await press(bridge, 'floor-return-button', 1.0);
+    evidence.returnedTo = await bridge.waitFor((state) => state.seatedUpper === false && state.origin[1] < 0.05 && state.originLayout.z < 0.6 && state.rest >= 10, 'the floor return', 12000).then((state) => state.originLayout).catch((error) => ({ error: String(error.message).slice(0, 160) }));
     await bridge.act('set_transform', { device: 'headset', orientation: { pitch: 0, yaw: 0, roll: 0 } });
     if (evidence.mode === 'standalone') evidence.exited = await press(bridge, 'exit-button', 1.2);
   } finally {

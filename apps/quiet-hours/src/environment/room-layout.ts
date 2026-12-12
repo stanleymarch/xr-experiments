@@ -133,12 +133,13 @@ export const ROOM = {
     postSize: 0.07,
     frameThickness: 0.06,
     /**
-     * Two rails at `x`, rungs between them, on the bunk's door-end foot. The
-     * authored `z` is shifted by `mountOffsetZ` so the rails clear the foot of
-     * the mattresses (see buildFurniture); the climb volume uses the mounted
-     * plane, not the authored one.
+     * Two rails at `z`, rungs between them, hung on the bunk's aisle side by
+     * the window end, where a climber in the aisle takes them. `x` is the
+     * mounted plane: the rails stand 2.5 mm off the aisle face of the posts,
+     * so no two faces share one plane (see buildFurniture); the climb volume
+     * uses this plane.
      */
-    ladder: { x: [1.2, 1.42] as [number, number], z: 0.36, mountOffsetZ: -0.04, rungs: 4 },
+    ladder: { z: [1.86, 2.08] as [number, number], x: 1.27, rungs: 4 },
   },
   farBed: {
     x: [0.15, 2.15] as [number, number],
@@ -172,7 +173,7 @@ export const ROOM = {
     { x: 2.3, y: 0.3, z: 1.1, wall: 'x-max' as const },
   ],
   laptop: {
-    position: { x: 1.66, y: 1.45, z: 1.9 },
+    position: { x: 1.66, y: 1.45, z: 0.9 },
     baseSize: { x: 0.32, z: 0.22 },
     lidHeight: 0.22,
     /** Lid angle in radians at value=1 (about 105 degrees). */
@@ -227,8 +228,8 @@ export const ANCHORS: readonly AnchorDef[] = [
   { id: 'door_handle', control: 'door', position: v(1.36, 1.0, 0.04), approachZones: ['entrance_zone'] },
   { id: 'window_latch', control: 'window', position: v(1.15, 1.14, 3.32), approachZones: ['window_zone', 'far_bed'] },
   { id: 'curtain_pull', control: 'curtain', position: v(0.72, 1.3, 3.29), approachZones: ['window_zone', 'far_bed'] },
-  { id: 'laptop', control: 'laptop_lid', position: v(1.66, 1.47, 1.9), approachZones: ['upper_bed', 'floor_zone_02', 'lower_bed'] },
-  { id: 'laptop_screen', control: 'laptop_screen', position: v(1.66, 1.55, 1.9), approachZones: ['upper_bed', 'floor_zone_02', 'lower_bed'] },
+  { id: 'laptop', control: 'laptop_lid', position: v(1.66, 1.47, 0.9), approachZones: ['upper_bed', 'floor_zone_01', 'lower_bed'] },
+  { id: 'laptop_screen', control: 'laptop_screen', position: v(1.66, 1.55, 0.9), approachZones: ['upper_bed', 'floor_zone_01', 'lower_bed'] },
 ];
 
 // ---------------------------------------------------------------------------
@@ -275,11 +276,11 @@ export const NAV_EDGES: readonly NavEdgeDef[] = [
     maxBodyRadius: 0.3,
   },
   {
-    id: 'floor01-ladder',
-    a: 'floor_zone_01',
+    id: 'floor02-ladder',
+    a: 'floor_zone_02',
     b: 'upper_bed',
     kind: 'ladder',
-    waypoints: [v(0.93, 0, 1.02), v(1.18, 0, 0.44), v(1.22, 0.7, 0.38), v(1.3, 1.45, 0.4), v(1.56, 1.45, 0.62)],
+    waypoints: [v(0.93, 0, 1.97), v(1.05, 0, 1.97), v(1.1, 0.7, 1.97), v(1.2, 1.45, 1.97), v(1.56, 1.45, 1.3)],
     maxBodyHeight: 0.7,
     maxBodyRadius: 0.26,
   },
@@ -291,9 +292,9 @@ export const NAV_EDGES: readonly NavEdgeDef[] = [
   {
     id: 'upper-ladder',
     a: 'upper_bed',
-    b: 'floor_zone_01',
+    b: 'floor_zone_02',
     kind: 'ladder',
-    waypoints: [v(1.56, 1.45, 0.62), v(1.3, 1.45, 0.4), v(1.22, 0.7, 0.38), v(1.18, 0, 0.44), v(0.93, 0, 1.02)],
+    waypoints: [v(1.56, 1.45, 1.3), v(1.2, 1.45, 1.97), v(1.1, 0.7, 1.97), v(1.05, 0, 1.97), v(0.93, 0, 1.97)],
     maxBodyHeight: 0.7,
     maxBodyRadius: 0.26,
   },

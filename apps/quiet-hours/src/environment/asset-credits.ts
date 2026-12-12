@@ -53,8 +53,8 @@ export const ASSET_CREDITS: readonly AssetCredit[] = [
     ], modifications: 'Original Forma-Pipe sources exported with --strict --scene; metres, GLB Y-up. All parts reported WT=ok, NM=0. Forma is a development tool licensed GPL-3.0-or-later, not a runtime dependency. Laptop lid articulation, keyboard, screen and cable are assembled in TypeScript.',
   },
   {
-    name: 'Kloppenheim 01 (Pure Sky)', source: 'https://polyhaven.com/a/kloppenheim_01_puresky', author: 'Greg Zaal (original HDRI), Jarod Guest (sky edits)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
-    files: [{ path: 'assets/hdri/kloppenheim_01_puresky_512.hdr', bytes: 266718, width: 512, height: 256 }],
-    modifications: 'Resampled from the 1K Radiance HDR (1024x512, 861984 bytes) to 512x256 with a 2x2 box filter in linear light and re-encoded as 32-bit RLE RGBE; values above 1 are kept, decoded error against the source is 0.3 % RMS. The sky is smooth, so the window keeps its picture. Applied as the scene background at intensity 0.22 and as the scene IBL source at intensity 0.06 (main.iwsdk.scene.json), rotated a quarter turn so the window looks away from the panorama sun break (hotspot near azimuth 212 degrees). Reproducible in tools/forma/bake-textures.mjs.',
+    name: 'Kloppenheim 06 (Pure Sky)', source: 'https://polyhaven.com/a/kloppenheim_06_puresky', author: 'Greg Zaal (original HDRI), Jarod Guest (sky edits)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
+    files: [{ path: 'assets/hdri/kloppenheim_06_puresky_512.hdr', bytes: 327779, width: 512, height: 256 }],
+    modifications: 'Resampled from the 1K Radiance HDR (1024x512, 1173154 bytes) to 512x256 with a 2x2 box filter in linear light and re-encoded as 32-bit RLE RGBE; values above 1 are kept. A partly cloudy evening sky (sunrise-sunset, low contrast): clouds and a warm horizon stay readable in the window where a featureless overcast panorama read as a blank panel. Applied as the scene background at intensity 0.22 and as the SDK environment IBL at intensity 0.06; both components are added by the app after the room\'s load, by manifest key, and rotated a quarter turn so the window faces the cloud band and not the sun. Reproducible in tools/forma/bake-textures.mjs.',
   },
 ];

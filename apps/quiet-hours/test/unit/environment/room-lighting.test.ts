@@ -135,7 +135,7 @@ describe('evening overcast sky', () => {
   });
 
   it('delivers a small Radiance HDR sky, and not the 0.86 MB source', () => {
-    const path = resolve('public/assets/hdri/kloppenheim_01_puresky_512.hdr');
+    const path = resolve('public/assets/hdri/kloppenheim_06_puresky_512.hdr');
     const file = readFileSync(path);
     expect(file.length).toBeLessThan(400 * 1024);
     expect(file.subarray(0, 10).toString('latin1')).toBe('#?RADIANCE');

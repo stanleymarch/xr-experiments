@@ -26,6 +26,7 @@ export const en = {
   'provider.idle': 'Idle', 'provider.initializing': 'Initialising', 'provider.unavailable': 'Unavailable', 'provider.download-required': 'Download required', 'provider.downloading': 'Downloading', 'provider.cached': 'Cached', 'provider.compiling': 'Compiling', 'provider.ready': 'Ready', 'provider.interrupted': 'Interrupted', 'provider.reinit-required': 'Reinitialisation required', 'provider.cache-unavailable': 'Cache unavailable', 'provider.stopped': 'Stopped', 'provider.paused': 'Paused', 'provider.budget-exhausted': 'Attempt budget exhausted', 'provider.error': 'Error',
   cancelChoice: 'Cancel',
   'notice.sessionStarted': 'Session started. Begin cohabitation deliberately when ready.',
+  'notice.roomAlone': 'The room has no inhabitants yet, and it is quiet. “Begin cohabitation” in the menu on the left moves the two residents in. Light, curtain and window can already be changed: “Viewpoint” takes you to the switch, the sash and the curtain.',
   'notice.sessionRequired': 'Start a session first.',
   'notice.replayReadOnly': 'Replay is read-only. Fork into a live session to intervene.',
   freeRouterHint: 'The only route is OpenRouter’s free models router: each request goes to an available free model with the structured output this experience needs, the platform picks that model, and the model that answered is shown in the LAB.',

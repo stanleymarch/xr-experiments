@@ -51,6 +51,10 @@ export function buildArchitecture(m: RoomMaterials): Architecture {
   root.add(trim.finish('room-joinery'));
   const door = new Group(); door.name = 'room-door-hinge'; door.position.set(ROOM.door.hingeX, 0, 0.012);
   const leaf = placedBox('room-door-leaf', { x: (dx[1] - dx[0]) / 2, y: ROOM.door.height / 2, z: 0 }, { x: dx[1] - dx[0] - 0.012, y: ROOM.door.height - 0.008, z: ROOM.door.leafThickness }, m.trim); leaf.castShadow = true;
+  // Two panel fields a shade darker than the leaf: flat off-white in the doorway's shade read as a grey board.
+  for (const [centre, panelHeight] of [[0.64, 0.9], [1.52, 0.74]] as const) {
+    door.add(placedBox('room-door-panel', { x: (dx[1] - dx[0]) / 2, y: centre, z: ROOM.door.leafThickness / 2 + 0.002 }, { x: dx[1] - dx[0] - 0.22, y: panelHeight, z: 0.012 }, m.door));
+  }
   door.add(leaf); const handle = placedBox('door_handle', { x: dx[1] - dx[0] - 0.07, y: 1, z: 0.05 }, { x: 0.08, y: 0.018, z: 0.055 }, m.metal); door.add(handle); root.add(door);
   const sash = new Group(); sash.name = 'room-window-sash'; const sp = toScene({ x: wx[0] + 0.05, y: wy[0] + 0.05, z: d }); sash.position.set(sp.x, sp.y, sp.z);
   const sw = wx[1] - wx[0] - 0.1, sh = wy[1] - wy[0] - 0.1;

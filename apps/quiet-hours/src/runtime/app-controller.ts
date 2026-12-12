@@ -747,6 +747,8 @@ export class AppController implements AppBridge {
     clock.start();
     this.snapshot = { ...this.snapshot, screen: 'session', labOpen: false };
     this.notice('notice.sessionStarted', 'info', undefined, 4000);
+    // The room starts alone and silent; say what it is waiting for instead of leaving a quiet, empty place.
+    this.notice('notice.roomAlone', 'info', undefined, 12000);
     if (!persistent) this.notice('notice.memoryOnly', 'warn', undefined, 8000);
     this.refreshWorldView();
     this.emit(true);

@@ -25,7 +25,7 @@ export default defineAssets({
   'room-cup': model('cup'),
   'room-lamp-cage': model('lamp-cage'),
   'room-charger': model('charger'),
-  [ROOM_SKY_ID]: { url: assetUrl('assets/hdri/kloppenheim_01_puresky_512.hdr'), type: AssetType.HDRTexture, priority: 'lazy' },
+  [ROOM_SKY_ID]: { url: assetUrl('assets/hdri/kloppenheim_06_puresky_512.hdr'), type: AssetType.HDRTexture, priority: 'lazy' },
   'safety-panel': { url: assetUrl('ui/safety.uikitml'), type: AssetType.UIKitML, priority: 'critical' },
   'lab-panel': { url: assetUrl('ui/lab.uikitml'), type: AssetType.UIKitML, priority: 'critical' },
 });

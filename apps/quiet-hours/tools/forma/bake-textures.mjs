@@ -23,14 +23,15 @@ function muteWood(red, green, blue) {
 const sets = ['wood_floor', 'white_plaster_02', 'dark_wood'];
 /**
  * The sky stays a Radiance HDR: the scene reads it as its background and as its IBL source, and
- * the SDK only reads HDR as light. A 1K panorama of a smooth overcast sky is 0.86 MB of film
- * grain, so each side is halved: the sky stays, most of the bytes go.
+ * the SDK only reads HDR as light. A featureless overcast panorama read as a blank panel in the
+ * window; this partly cloudy evening sky keeps clouds and a warm horizon. Each side is halved: the
+ * sky stays, most of the bytes go.
  */
 const SKY = {
-  source: '.tmp/sky/kloppenheim_01_puresky_1k.hdr',
-  url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_01_puresky_1k.hdr',
+  source: '.tmp/sky/kloppenheim_06_puresky_1k.hdr',
+  url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_06_puresky_1k.hdr',
   factor: 2,
-  target: 'public/assets/hdri/kloppenheim_01_puresky_512.hdr',
+  target: 'public/assets/hdri/kloppenheim_06_puresky_512.hdr',
 };
 if (process.argv.includes('--download')) {
   await mkdir('.tmp/textures', { recursive: true }); await mkdir('.tmp/fabric', { recursive: true });

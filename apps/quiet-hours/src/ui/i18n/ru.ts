@@ -28,6 +28,7 @@ export const ru: Record<keyof typeof en, string> = {
   'provider.idle': 'Ожидание', 'provider.initializing': 'Инициализация', 'provider.unavailable': 'Недоступно', 'provider.download-required': 'Нужна загрузка', 'provider.downloading': 'Загрузка', 'provider.cached': 'В кеше', 'provider.compiling': 'Компиляция', 'provider.ready': 'Готово', 'provider.interrupted': 'Прервано', 'provider.reinit-required': 'Нужна повторная инициализация', 'provider.cache-unavailable': 'Кеш недоступен', 'provider.stopped': 'Остановлено', 'provider.paused': 'Приостановлено', 'provider.budget-exhausted': 'Бюджет попыток исчерпан', 'provider.error': 'Ошибка',
   cancelChoice: 'Отмена',
   'notice.sessionStarted': 'Сессия начата. Когда будете готовы, осознанно начните сосуществование.',
+  'notice.roomAlone': 'Комната пока без жителей, и в ней тихо. Кнопка «Начать сосуществование» в меню слева поселит двух обитателей. Свет, штору и окно можно менять уже сейчас: «Точка обзора» перенесёт к выключателю, раме и шторе.',
   'notice.sessionRequired': 'Сначала начните сессию',
   'notice.replayReadOnly': 'Replay доступен только для наблюдения. Чтобы вмешаться, создайте живую сессию из него (Fork).',
   freeRouterHint: 'Единственный маршрут — роутер бесплатных моделей OpenRouter: каждый запрос уходит свободной бесплатной модели со структурированным выводом, который нужен опыту; модель выбирает платформа, а ответившая показывается в LAB.',

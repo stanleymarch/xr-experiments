@@ -38,6 +38,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const ariaLabels: { element: HTMLElement; key: TranslationKey }[] = [];
   const labRows = new Map<string, { details: HTMLDetailsElement; summary: HTMLElement; pre: HTMLElement }>();
   const noticeTimers = new Map<number, ReturnType<typeof setTimeout>>();
+  /** One row per notice, kept while the notice is: a kept row is not announced again when another one arrives. */
+  const noticeRows = new Map<number, HTMLElement>();
   const originalLanguage = root.getAttribute('lang');
   const existingEnter = root.querySelector<HTMLButtonElement>('#enter-vr');
   const existingExit = root.querySelector<HTMLButtonElement>('#exit-vr');
@@ -566,12 +568,19 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       for (const [id, timer] of noticeTimers) {
         if (!currentNotices.has(id)) { clearTimeout(timer); noticeTimers.delete(id); }
       }
-      noticeList.replaceChildren();
+      // A row lives as long as its notice: a kept row is not announced again when another notice arrives.
+      if (changedLanguage) { noticeList.replaceChildren(); noticeRows.clear(); }
+      for (const [id, row] of noticeRows) {
+        if (!currentNotices.has(id)) { row.remove(); noticeRows.delete(id); }
+      }
       for (const notice of snapshot.notices) {
-        const row = element('div', noticeList, 'qh-notice'); row.dataset.level = notice.level;
-        if (notice.level === 'error') row.setAttribute('role', 'alert');
-        writeText(element('p', row), noticeText(snapshot.language, notice));
-        named(row, 'close', () => bridge.dismissNotice(notice.id), 'close');
+        if (!noticeRows.has(notice.id)) {
+          const row = element('div', noticeList, 'qh-notice'); row.dataset.level = notice.level;
+          if (notice.level === 'error') row.setAttribute('role', 'alert');
+          writeText(element('p', row), noticeText(snapshot.language, notice));
+          named(row, 'close', () => bridge.dismissNotice(notice.id), 'close');
+          noticeRows.set(notice.id, row);
+        }
         if (notice.ttlMs !== undefined && !noticeTimers.has(notice.id)) {
           noticeTimers.set(notice.id, setTimeout(() => bridge.dismissNotice(notice.id), notice.ttlMs));
         }
@@ -628,6 +637,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       for (const cleanup of cleanups) cleanup();
       for (const timer of noticeTimers.values()) clearTimeout(timer);
       noticeTimers.clear();
+      noticeRows.clear();
       cleanups.length = 0;
       translations.length = 0;
       ariaLabels.length = 0;

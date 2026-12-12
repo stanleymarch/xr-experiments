@@ -11,12 +11,12 @@
  */
 export const ROOM_SKY_ID = 'room-sky.hdr';
 /**
- * Y rotation applied to the sky so the window (native -Z) looks away from
- * the panorama's warm sun break: the hotspot sits near azimuth 212°.
+ * Y rotation applied to the sky so the window (native -Z) looks at the evening
+ * sky's cloud band and warm horizon, never at the sun itself.
  */
 export const ROOM_SKY_ROTATION_Y = Math.PI / 2;
 /**
- * Scene background intensity: the overcast evening sky outside the window,
+ * Scene background intensity: the partly cloudy evening sky outside the window,
  * the brightest thing in a dark room and never blown out to white.
  */
 export const SKY_INTENSITY = 0.22;

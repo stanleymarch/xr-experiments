@@ -13,7 +13,7 @@ export interface TextureSet { color: Texture; normal: Texture; roughness: Textur
 export interface RoomTextures { floor: TextureSet; plaster: TextureSet; wood: TextureSet; fabric: TextureSet }
 export interface RoomMaterials {
   floor: MeshStandardMaterial; plaster: MeshStandardMaterial; wood: MeshStandardMaterial;
-  trim: MeshStandardMaterial; metal: MeshStandardMaterial; navy: MeshStandardMaterial;
+  trim: MeshStandardMaterial; door: MeshStandardMaterial; metal: MeshStandardMaterial; navy: MeshStandardMaterial;
   black: MeshStandardMaterial; glass: MeshStandardMaterial; bulb: MeshStandardMaterial;
   screen: MeshStandardMaterial; corridor: MeshStandardMaterial;
 }
@@ -33,6 +33,7 @@ export function createMaterials(textures: RoomTextures): RoomMaterials {
     plaster: new MeshStandardMaterial({ map: textures.plaster.color, normalMap: textures.plaster.normal, roughnessMap: textures.plaster.roughness, roughness: 1, normalScale: new Vector2(0.16, 0.16) }),
     wood: new MeshStandardMaterial({ map: textures.wood.color, normalMap: textures.wood.normal, roughnessMap: textures.wood.roughness, color: 0xb5b0a7, roughness: 0.88, normalScale: new Vector2(0.25, 0.25) }),
     trim: new MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.55 }),
+    door: new MeshStandardMaterial({ color: 0xd9d1c0, roughness: 0.6 }),
     metal: new MeshStandardMaterial({ color: 0x686b67, metalness: 0.65, roughness: 0.48 }),
     navy: new MeshStandardMaterial({ map: textures.fabric.color, normalMap: textures.fabric.normal, roughnessMap: textures.fabric.roughness, color: 0x253b52, roughness: 1, normalScale: new Vector2(0.28, 0.28) }),
     black: new MeshStandardMaterial({ color: 0x191b1d, roughness: 0.7 }),

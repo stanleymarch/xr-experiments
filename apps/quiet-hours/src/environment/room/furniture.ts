@@ -15,11 +15,13 @@ export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] 
       bunk.box({ x, y: 0.93, z }, { x: b.postSize, y: 1.86, z: b.postSize }, m.wood, true);
     }
     for (const y of [b.lowerMattressY, b.upperMattressY]) {
-      bunk.box({ x, y: y - b.frameThickness / 2, z: centerZ }, { x: b.postSize, y: b.frameThickness, z: b.z[1] - b.z[0] }, m.wood, true);
+      bunk.box({ x, y: y - b.frameThickness / 2, z: centerZ }, { x: b.postSize - 0.006, y: b.frameThickness, z: b.z[1] - b.z[0] }, m.wood, true);
     }
   }
+  // Boards that pass through a post sit 3 mm inside its faces: flush faces share one plane and
+  // shimmer against each other where they overlap, which reads as flicker along every joint.
   for (const y of [b.lowerMattressY, b.upperMattressY]) {
-    for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y: y - 0.06, z }, { x: b.x[1] - b.x[0], y: 0.12, z: 0.07 }, m.wood, true);
+    for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y: y - 0.06, z }, { x: b.x[1] - b.x[0], y: 0.12, z: 0.064 }, m.wood, true);
     // Slats sit 10 mm under the simulation's mattress Y and stop under the flat top of the
     // mattress (its edge inset plus its round-over): the linen curves below that plane near
     // its edges, and a slat at the plane shows through it or shimmers against it at depth precision.
@@ -43,9 +45,9 @@ export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] 
   const fx = (far.x[0] + far.x[1]) / 2, fz = (far.z[0] + far.z[1]) / 2;
   for (const x of [far.x[0] + 0.035, far.x[1] - 0.035]) {
     for (const z of [far.z[0] + 0.035, far.z[1] - 0.035]) bed.box({ x, y: 0.22, z }, { x: 0.07, y: 0.44, z: 0.07 }, m.wood, true);
-    bed.box({ x, y: 0.36, z: fz }, { x: 0.07, y: 0.15, z: far.z[1] - far.z[0] }, m.wood, true);
+    bed.box({ x, y: 0.36, z: fz }, { x: 0.064, y: 0.15, z: far.z[1] - far.z[0] }, m.wood, true);
   }
-  for (const z of [far.z[0] + 0.025, far.z[1] - 0.025]) bed.box({ x: fx, y: 0.36, z }, { x: far.x[1] - far.x[0], y: 0.16, z: 0.05 }, m.wood, true);
+  for (const z of [far.z[0] + 0.025, far.z[1] - 0.025]) bed.box({ x: fx, y: 0.36, z }, { x: far.x[1] - far.x[0], y: 0.16, z: 0.044 }, m.wood, true);
   for (let i = 0; i < 15; i++) bed.box({ x: far.x[0] + 0.08 + i * (far.x[1] - far.x[0] - 0.16) / 14, y: far.mattressY - 0.026, z: fz }, { x: 0.075, y: 0.032, z: far.z[1] - far.z[0] - 0.1 }, m.wood);
   root.add(bed.finish('room-cross-bed'));
   const cabinet = new GeometryBatch(); const w = ROOM.wardrobe;
@@ -63,7 +65,7 @@ export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] 
   for (const s of [ROOM.nightstandA, ROOM.nightstandB]) {
     const x = (s.x[0] + s.x[1]) / 2, z = (s.z[0] + s.z[1]) / 2;
     stands.box({ x, y: s.height - 0.018, z }, { x: s.x[1] - s.x[0], y: 0.036, z: s.z[1] - s.z[0] }, m.wood, true);
-    for (const sideZ of [s.z[0] + 0.014, s.z[1] - 0.014]) stands.box({ x, y: s.height / 2, z: sideZ }, { x: s.x[1] - s.x[0], y: s.height - 0.05, z: 0.028 }, m.wood, true);
+    for (const sideZ of [s.z[0] + 0.014, s.z[1] - 0.014]) stands.box({ x, y: (s.height - 0.013) / 2, z: sideZ }, { x: s.x[1] - s.x[0], y: s.height - 0.063, z: 0.028 }, m.wood, true);
     stands.box({ x: s.x[0] + 0.012, y: s.height / 2, z }, { x: 0.024, y: s.height - 0.05, z: s.z[1] - s.z[0] }, m.wood);
     stands.box({ x, y: s.openShelf ? 0.16 : 0.08, z }, { x: s.x[1] - s.x[0], y: 0.026, z: s.z[1] - s.z[0] }, m.wood);
     if (!s.openShelf) {

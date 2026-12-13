@@ -160,6 +160,16 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const start = element('main', root, 'qh-start qh-interactive');
   const header = element('header', start, 'qh-header');
   const masthead = element('div', header, 'qh-masthead');
+  // The house lockup of the author's experiences: the mark, the name, the subject line.
+  const lockup = element('div', masthead, 'qh-lockup');
+  const mark = element('span', lockup, 'qh-mark'); mark.setAttribute('aria-hidden', 'true');
+  for (let index = 0; index < 3; index++) element('i', mark);
+  const brand = element('div', lockup, 'qh-brand');
+  const name = element('b', brand);
+  writeText(element('span', name), 'QUIET');
+  writeText(element('span', name, 'qh-slash'), ' //');
+  writeText(element('span', name), 'HOURS');
+  labelled('small', brand, 'brandTagline');
   labelled('p', masthead, 'subtitle', 'qh-muted');
   labelled('h1', masthead, 'title');
   labelled('p', masthead, 'story', 'qh-story');

@@ -20,6 +20,7 @@ import type {
   ActionType,
   BodyForm,
   Change,
+  ConsequenceAction,
   EventLayer,
   Preferences,
   Vec3,
@@ -88,7 +89,7 @@ export function createInitialState(): WorldState {
     simulationTimeMs: 0,
     nextSeq: 0,
     phase: 'alone',
-    controls: { ceiling_light: 1, curtain: 1, window: 0, door: 0, laptop_lid: 1, laptop_screen: 0 },
+    controls: { ceiling_light: 1, curtain: 1, window: 0, door: 0, laptop_lid: 1, laptop_screen: 0, wardrobe: 0, drawer_a: 0, drawer_b: 0 },
     lastLightChangeMs: -LIMITS.lightMinIntervalMs,
     agents: {},
     props: {},
@@ -149,6 +150,7 @@ export function applyChange(state: WorldState, change: Change, event: EventRef):
         actorId: event.actorId,
         target: change.target,
         delta: change.after - change.before,
+        after: change.after,
       });
       if (change.target === 'ceiling_light') state.lastLightChangeMs = event.simulationTimeMs;
       return;
@@ -261,10 +263,12 @@ export function commitEvent(state: WorldState, event: WorldEvent): void {
 export function newDerivedEvent(
   state: WorldState,
   actorId: string,
-  action: ActionType,
+  action: ActionType | ConsequenceAction,
   simulationTimeMs: number,
   changes: Change[],
   target?: string,
+  /** The event this one follows from, with the decision that led to it. */
+  cause?: { seq: number; decisionId?: string },
 ): WorldEvent {
   const event: WorldEvent = {
     seq: state.nextSeq,
@@ -277,6 +281,10 @@ export function newDerivedEvent(
     changes,
   };
   if (target !== undefined) event.target = target;
+  if (cause) {
+    event.causeSeq = cause.seq;
+    if (cause.decisionId !== undefined) event.decisionId = cause.decisionId;
+  }
   state.nextSeq = event.seq + 1;
   commitEvent(state, event);
   return event;

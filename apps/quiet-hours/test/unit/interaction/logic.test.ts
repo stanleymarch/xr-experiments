@@ -78,12 +78,15 @@ describe('authored viewpoints', () => {
 });
 
 describe('human reach and command mapping', () => {
-  it('requires an origin and accepts at most 0.75 metres', () => {
+  it('requires an origin and accepts at most 0.85 metres', () => {
     const state = createInitialState();
     expect(canReachAnchor(state, null, 'light_switch')).toBe(false);
-    expect(canReachAnchor(state, { x: 1.56, y: 1.2, z: 0.78 }, 'light_switch')).toBe(true);
-    expect(canReachAnchor(state, { x: 1.56, y: 1.2, z: 0.781 }, 'light_switch')).toBe(false);
+    expect(canReachAnchor(state, { x: 0.44, y: 1, z: 0.88 }, 'light_switch')).toBe(true);
+    expect(canReachAnchor(state, { x: 0.44, y: 1, z: 0.881 }, 'light_switch')).toBe(false);
     expect(canReachAnchor(state, { x: 1, y: 1, z: 1 }, 'unknown')).toBe(false);
+    // Where the visitor enters, the switch by the wardrobe is within an arm's length; the window is not.
+    expect(canReachAnchor(state, viewpoint('floor_standing').eyes, 'light_switch')).toBe(true);
+    expect(canReachAnchor(state, viewpoint('floor_standing').eyes, 'window_latch')).toBe(false);
   });
   it('uses shared occluders instead of distance alone', () => {
     const state = createInitialState();
@@ -135,8 +138,8 @@ describe('named teleports and prop previews', () => {
     const entrance = TELEPORT_TARGETS.find((item) => item.zoneId === 'entrance_zone')!;
     const lightSwitch = ANCHORS.find((item) => item.id === 'light_switch')!.position;
     expect(canReachPoint(state, { ...entrance.position, y: 1.6 }, lightSwitch)).toBe(true);
-    // From the middle of the doorway the switch is just out of arm's length.
-    expect(canReachPoint(state, { x: 0.93, y: 1.6, z: 0.32 }, lightSwitch)).toBe(false);
+    // A step further into the room puts the switch out of arm's length again.
+    expect(canReachPoint(state, { x: 0.95, y: 1.6, z: 0.5 }, lightSwitch)).toBe(false);
   });
   it('snaps support height but never repairs invalid XZ coordinates', () => {
     const state = createInitialState();

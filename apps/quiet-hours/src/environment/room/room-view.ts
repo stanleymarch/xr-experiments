@@ -62,7 +62,7 @@ export interface RoomView {
   dispose(): void;
 }
 
-const CONTROL_KEYS: SharedControl[] = ['ceiling_light', 'curtain', 'window', 'door', 'laptop_lid', 'laptop_screen'];
+const CONTROL_KEYS: SharedControl[] = ['ceiling_light', 'curtain', 'window', 'door', 'laptop_lid', 'laptop_screen', 'wardrobe', 'drawer_a', 'drawer_b'];
 
 /**
  * Requires the twelve ROOM_TEXTURE_IDS, five ROOM_MODEL_IDS and the
@@ -124,9 +124,9 @@ export function createRoomView(options: {
   const cameraWorld = new Vector3();
   const veilMaterial = new MeshBasicMaterial({ color: 0x373b3c, side: BackSide, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false });
   const veil = new Mesh(new SphereGeometry(12, 12, 8), veilMaterial); veil.name = 'room-safety-veil'; veil.position.set(1.15, 1.3, -1.6); veil.renderOrder = 1000; veil.visible = false; root.add(veil);
-  const targets: Record<SharedControl, number> = { ceiling_light: 0.7, curtain: 0.85, window: 0.2, door: 0, laptop_lid: 0.85, laptop_screen: 0.35 };
+  const targets: Record<SharedControl, number> = { ceiling_light: 0.7, curtain: 0.85, window: 0.2, door: 0, laptop_lid: 0.85, laptop_screen: 0.35, wardrobe: 0, drawer_a: 0, drawer_b: 0 };
   const values = { ...targets }, starts = { ...targets };
-  const elapsed: Record<SharedControl, number> = { ceiling_light: 1, curtain: 1, window: 1, door: 1, laptop_lid: 1, laptop_screen: 1 };
+  const elapsed: Record<SharedControl, number> = { ceiling_light: 1, curtain: 1, window: 1, door: 1, laptop_lid: 1, laptop_screen: 1, wardrobe: 1, drawer_a: 1, drawer_b: 1 };
   let camera = options.camera ?? null;
   let veilTarget = 0, disposed = false;
   // Object3D has no scene accessor: find the owning scene by walking up once parented.
@@ -152,7 +152,8 @@ export function createRoomView(options: {
       const progress = elapsed[target] * elapsed[target] * (3 - 2 * elapsed[target]);
       values[target] = starts[target] + (targets[target] - starts[target]) * progress;
     }
-    architecture.door.rotation.y = -values.door * Math.PI * 0.56;
+    // The swing ends with the leaf's room-side face on the bunk frame; simulation/sensations.ts models that meeting.
+    architecture.door.rotation.y = -values.door * ROOM.door.maxSwingRad;
     architecture.sash.rotation.y = -values.window * Math.PI * 0.48;
     architecture.curtain.scale.x = 1 - values.curtain * 0.88;
     fixtures.lid.rotation.x = -values.laptop_lid * ROOM.laptop.openAngle;

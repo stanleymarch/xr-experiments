@@ -57,7 +57,9 @@ describe('recorded transitions and deterministic seeks', () => {
       snapshots.push(structuredClone(state));
       if ([2, 6, 9].includes(step)) checkpoints.push({ seq: state.nextSeq - 1, simulationTimeMs: state.simulationTimeMs, state: structuredClone(state) });
     }
-    expect(events).toHaveLength(40);
+    // Forty commands, each light change answered by one click.
+    expect(events.filter((event) => event.action !== 'ACOUSTIC_EVENT')).toHaveLength(40);
+    expect(events.filter((event) => event.action === 'ACOUSTIC_EVENT')).toHaveLength(10);
     expect(replayEvents(initial, events)).toEqual(state);
     for (const index of [0, 2, 4, 6, 8, 9]) expect(seekToTime(initial, checkpoints, events, snapshots[index].simulationTimeMs)).toEqual(snapshots[index]);
     const data = envelope(initial, events, checkpoints);

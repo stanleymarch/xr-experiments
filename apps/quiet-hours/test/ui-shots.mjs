@@ -53,6 +53,12 @@ function layoutFacts() {
     return 0.2126 * rr + 0.7152 * gg + 0.0722 * bb;
   };
   const ratio = (a, b) => { const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+  // The browser resolves a colour only for an element that is in the tree: one hidden swatch serves every measurement.
+  const swatch = document.createElement('span');
+  swatch.style.cssText = 'position: absolute; width: 0; height: 0; overflow: hidden; visibility: hidden';
+  document.body.append(swatch);
+  /** Every colour a gradient stops at, as the browser resolves it. */
+  const colourStops = (image) => [...image.matchAll(/#[0-9a-f]{3,8}|rgba?\([^)]*\)/giu)].map(([colour]) => { swatch.style.color = colour; return parse(getComputedStyle(swatch).color); });
   const over = (top, bottom) => ({ r: top.r * top.a + bottom.r * (1 - top.a), g: top.g * top.a + bottom.g * (1 - top.a), b: top.b * top.a + bottom.b * (1 - top.a), a: 1 });
   const light = getComputedStyle(document.querySelector('#ui-root')).colorScheme === 'light';
   const root = document.querySelector('#ui-root');
@@ -63,23 +69,27 @@ function layoutFacts() {
   let textCount = 0;
   for (const element of document.querySelectorAll('#ui-root, #ui-root *')) {
     if (!seen(element)) continue;
+    // Text for the screen reader only is clipped to a pixel and is never seen.
+    if (element.closest('.qh-sr')) continue;
     const style = getComputedStyle(element);
     const box = element.getBoundingClientRect();
     const text = [...element.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE).map((node) => node.textContent).join('').trim();
     if (text.length > 0 && style.visibility !== 'hidden' && Number.parseFloat(style.fontSize) < 14) tinyText.push(`"${text.slice(0, 40)}" ${style.fontSize}`);
     if (text.length > 0 && style.visibility !== 'hidden') {
       textCount += 1;
-      // Behind a panel lies the room (mid-grey) or the start screen's lightest gradient end.
-      const onStart = element.closest('.qh-start') !== null;
-      let background = light ? { r: onStart ? 246 : 200, g: onStart ? 247 : 200, b: onStart ? 249 : 200, a: 1 } : { r: onStart ? 34 : 80, g: onStart ? 37 : 80, b: onStart ? 43 : 80, a: 1 };
+      // Behind a panel lies the room (mid-grey). The prologue keeps a dark navy field in both themes; only the launch bar at its foot follows the theme.
+      const onPrologue = element.closest('.qh-start') !== null && element.closest('.qh-launch') === null;
+      const field = onPrologue ? { r: 7, g: 11, b: 23, a: 1 } : light ? { r: 200, g: 200, b: 200, a: 1 } : { r: 80, g: 80, b: 80, a: 1 };
+      // Every layer between the text and that field: a flat colour, or each colour stop of a gradient (a gradient is a button's face). The worst of them counts.
       const layers = [];
       for (let node = element; node && node !== root; node = node.parentElement) {
-        if (getComputedStyle(node).backgroundColor !== 'rgba(0, 0, 0, 0)') layers.unshift(parse(getComputedStyle(node).backgroundColor));
+        const { backgroundColor, backgroundImage } = getComputedStyle(node);
+        if (backgroundColor !== 'rgba(0, 0, 0, 0)') layers.push([parse(backgroundColor)]);
+        if (backgroundImage.includes('gradient(')) layers.push(colourStops(backgroundImage));
       }
-      for (const layer of layers) background = over(layer, background);
+      const value = Math.min(...layers.reverse().reduce((backs, layer) => backs.flatMap((back) => layer.map((colour) => over(colour, back))), [field]).map((back) => ratio(parse(style.color), back)));
       const size = Number.parseFloat(style.fontSize);
       const bold = Number.parseInt(style.fontWeight, 10) >= 700;
-      const value = ratio(parse(style.color), background);
       const large = size >= 24 || (size >= 18.66 && bold);
       if (value < (large ? 3 : 4.5)) lowContrast.push(`"${text.slice(0, 40)}" ${size}px ${value.toFixed(2)}:1`);
     }

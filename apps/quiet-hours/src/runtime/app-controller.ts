@@ -9,7 +9,8 @@
  */
 import { FREE_ROUTER_ID } from '../inference/remote/catalog.js';
 import { createInitialState } from '../simulation/state.js';
-import { seekToTime } from '../simulation/replay.js';
+import { completeState, seekToTime } from '../simulation/replay.js';
+import { bunkSensations } from '../simulation/sensations.js';
 import {
   HUMAN_ACTOR_ID,
   LIMITS,
@@ -288,32 +289,38 @@ export class AppController implements AppBridge {
       return;
     }
     const state = session.runtime.state;
-    const agents = Object.values(state.agents).filter((agent) => agent.present);
+    const agents = Object.values(state.agents).filter((agent) => agent.present), now = state.simulationTimeMs;
+    const humanFelt = bunkSensations(state, state.human.zoneId ?? '', now);
     this.snapshot = {
       ...this.snapshot,
       session: this.sessionView(session, state),
       world: {
         controls: { ...state.controls } as SharedControls,
-        agents: agents.map((agent) => ({
-          actorId: agent.actorId,
-          kind: agent.kind,
-          present: agent.present,
-          zoneId: agent.zoneId,
-          scale: agent.body.scale,
-          form: agent.body.form,
-          emitter: agent.emitter,
-          sound: agent.sound?.preset ?? null,
-          moving: agent.motion !== null,
-          reservedZone: agent.reservation,
-          preferences: { ...agent.profile.preferences },
-          ruleCount: agent.profile.rules.length,
-          composition: compositionSummary(agent).text,
-          compositionAudience: compositionSummary(agent).audience,
-          memoryCount: agent.profile.memory.length,
-          intention: agent.intention?.motive ?? null,
-        })),
+        agents: agents.map((agent) => {
+          const sensations = bunkSensations(state, agent.zoneId, now);
+          return {
+            actorId: agent.actorId,
+            kind: agent.kind,
+            present: agent.present,
+            zoneId: agent.zoneId,
+            position: { ...agent.position },
+            scale: agent.body.scale,
+            form: agent.body.form,
+            emitter: agent.emitter,
+            sound: agent.sound?.preset ?? null,
+            moving: agent.motion !== null,
+            reservedZone: agent.reservation,
+            preferences: { ...agent.profile.preferences },
+            ruleCount: agent.profile.rules.length,
+            composition: compositionSummary(agent).text,
+            compositionAudience: compositionSummary(agent).audience,
+            memoryCount: agent.profile.memory.length,
+            intention: agent.intention?.motive ?? null,
+            ...(sensations ? { sensations } : {}),
+          };
+        }),
         humanStance: state.human.stance,
-        human: { position: { ...state.human.position }, zoneId: state.human.zoneId },
+        human: { position: { ...state.human.position }, zoneId: state.human.zoneId, ...(humanFelt ? { sensations: humanFelt } : {}) },
         looseProps: Object.keys(state.props).length,
         visitors: agents.filter((agent) => agent.kind === 'visitor').length,
       },
@@ -609,7 +616,7 @@ export class AppController implements AppBridge {
     const clock = new SimulationClock(0, this.now);
     clock.setRate(1);
     const runtime = new SessionRuntime({
-      state: structuredClone(envelope.initialState),
+      state: completeState(structuredClone(envelope.initialState)),
       metadata: structuredClone(envelope.session),
       clock,
       replay: true,
@@ -656,7 +663,7 @@ export class AppController implements AppBridge {
       (await store.list().catch(() => [])).some((summary) => summary.id === envelope.session.id);
     if (known) return;
     try {
-      await store.create(structuredClone(envelope.session), structuredClone(envelope.initialState));
+      await store.create(structuredClone(envelope.session), completeState(structuredClone(envelope.initialState)));
       await store.appendEvents(envelope.session.id, envelope.events);
       for (const checkpoint of envelope.checkpoints) {
         await store.addCheckpoint(envelope.session.id, checkpoint);

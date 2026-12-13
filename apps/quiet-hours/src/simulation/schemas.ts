@@ -8,6 +8,7 @@
 import { z } from 'zod';
 import { ZONE_IDS } from '../environment/room-layout.js';
 import { LIMITS, PREFERENCE_KEYS } from './types.js';
+import { BUNK_VIBRATION } from './sensations.js';
 
 export const ActorIdSchema = z.string().regex(/^(?:RESIDENT\/\/0[0-2]|VISITOR\/\/\d{2,})$/);
 export const ZoneIdSchema = z.enum(ZONE_IDS as [string, ...string[]]);
@@ -53,6 +54,9 @@ const RuleTargetSchema = z.enum([
   'window',
   'door',
   'laptop_screen',
+  'wardrobe',
+  'drawer_a',
+  'drawer_b',
   'any',
 ]);
 
@@ -73,6 +77,7 @@ export const RuleConditionSchema = z.discriminatedUnion('kind', [
     distanceM: z.number().min(0.2).max(3),
   }),
   z.strictObject({ kind: z.literal('soundActive'), actor: z.enum(['self', 'other', 'any']) }),
+  z.strictObject({ kind: z.literal('soundHeard'), actor: RuleActorSchema, withinSec: z.number().min(5).max(600) }),
   z.strictObject({
     kind: z.literal('compositionDedicated'),
     from: z.enum(['other', 'any']),
@@ -231,6 +236,7 @@ export const ActionCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({ ...base, action: z.literal('SET_WINDOW'), target: z.literal('window'), value: UnitSchema }),
   z.strictObject({ ...base, action: z.literal('SET_DOOR'), target: z.literal('door'), value: UnitSchema }),
   z.strictObject({ ...base, action: z.literal('SET_LAPTOP'), target: z.literal('laptop'), value: UnitSchema }),
+  z.strictObject({ ...base, action: z.literal('SET_STORAGE'), target: z.enum(['wardrobe', 'drawer_a', 'drawer_b']), value: UnitSchema }),
   z.strictObject({ ...base, action: z.literal('PLAY_SOUND'), target: ActorIdSchema, value: SoundValueSchema }),
   z.strictObject({ ...base, action: z.literal('STOP_SOUND'), target: ActorIdSchema }),
   z.strictObject({
@@ -361,6 +367,9 @@ export const SharedControlSchema = z.enum([
   'door',
   'laptop_lid',
   'laptop_screen',
+  'wardrobe',
+  'drawer_a',
+  'drawer_b',
 ]);
 export const WorldStateSchema = z.strictObject({
   layoutVersion: z.number().int().positive(),
@@ -375,6 +384,10 @@ export const WorldStateSchema = z.strictObject({
     door: UnitSchema,
     laptop_lid: UnitSchema,
     laptop_screen: UnitSchema,
+    // Storage came after the first recordings: a state saved without it still validates.
+    wardrobe: UnitSchema.optional(),
+    drawer_a: UnitSchema.optional(),
+    drawer_b: UnitSchema.optional(),
   }),
   lastLightChangeMs: z.number(),
   agents: z.record(ActorIdSchema, AgentStateSchema),
@@ -394,6 +407,8 @@ export const WorldStateSchema = z.strictObject({
       actorId: ActorIdSchema,
       target: SharedControlSchema,
       delta: z.number(),
+      // Recordings made before the door's contact model keep entries without it.
+      after: z.number().optional(),
     }),
   ),
 });
@@ -414,6 +429,10 @@ const ActionTypeSchema = z.enum([
   'INVITE_VISITOR', 'INVITE_INTENT', 'REQUEST_VISITOR_LEAVE', 'UPDATE_PREFERENCE',
   'UPDATE_MEMORY', 'SET_RULES', 'SET_COMPOSITION', 'BEGIN_COHABITATION',
 ]);
+
+/** Commands added after the first recordings, and the room's derived consequences: valid event names. */
+const LaterActionSchema = z.enum(['SET_STORAGE']);
+export const ConsequenceActionSchema = z.enum(['BUNK_CONTACT', 'BED_VIBRATION', 'ACOUSTIC_EVENT']);
 
 export const ChangeSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('control'), target: SharedControlSchema, before: z.number(), after: z.number() }),
@@ -470,6 +489,25 @@ const AffordanceSchema = z.strictObject({
   reason: z.string().min(1).max(32).optional(),
 });
 
+/** One derived bodily stimulus; optional, so observations recorded without any still validate. */
+export const SensationSchema = z.strictObject({
+  kind: z.literal('vibration'),
+  source: z.enum(['door', 'body']),
+  level: z.number().min(0).max(BUNK_VIBRATION.upperBerth),
+  ageSec: AggSchema,
+  seq: z.number().int().nonnegative(),
+  by: ActorIdSchema,
+});
+export const HeardSoundSchema = z.strictObject({
+  kind: z.string().min(1).max(16),
+  by: ActorIdSchema,
+  level: AggSchema,
+  distanceM: AggSchema.optional(),
+  ageSec: AggSchema,
+  seq: z.number().int().nonnegative(),
+  causeSeq: z.number().int().nonnegative(),
+});
+
 /**
  * Observation persisted with a cognitive decision. Physical sensor features
  * are never persisted with events: `physical` must be `disabled` here.
@@ -502,6 +540,9 @@ export const PersistedObservationSchema = z.strictObject({
     laptop: z.strictObject({ lid: UnitSchema, screen: UnitSchema }).nullable(),
     localEmitters: AggSchema,
     looseProps: z.number().int().nonnegative(),
+    // Both fields came after the first recordings; an observation saved without them still validates.
+    storage: z.strictObject({ wardrobe: UnitSchema, drawer_a: UnitSchema, drawer_b: UnitSchema }).optional(),
+    props: z.array(z.strictObject({ id: IdSchema, by: ActorIdSchema, zone: ZoneRefSchema })).max(LIMITS.looseProps).optional(),
   }),
   others: z.array(ObservationOtherSchema).max(8),
   visitorsPresent: z.number().int().nonnegative(),
@@ -515,6 +556,8 @@ export const PersistedObservationSchema = z.strictObject({
       agoSec: AggSchema,
     }),
   ).max(24),
+  sensations: z.array(SensationSchema).max(LIMITS.sensations).optional(),
+  heard: z.array(HeardSoundSchema).max(LIMITS.heard).optional(),
   dedications: z.array(
     z.strictObject({ from: ActorIdSchema, summary: z.string().max(160), agoSec: AggSchema }),
   ).max(8),
@@ -547,6 +590,7 @@ export const WorldEventSchema = z.strictObject({
   nextDueMs: z.number().nonnegative().optional(),
   baseRevision: z.number().int().nonnegative().optional(),
   decisionId: z.string().max(64).optional(),
+  causeSeq: z.number().int().nonnegative().optional(),
   motive: z.string().max(160).optional(),
   derived: z.boolean().optional(),
   provenance: ProvenanceInfoSchema.optional(),
@@ -556,6 +600,8 @@ export const WorldEventSchema = z.strictObject({
   observation: z.unknown().optional(),
 }).refine(
   (event) => ActionTypeSchema.safeParse(event.action).success ||
+    LaterActionSchema.safeParse(event.action).success ||
+    ConsequenceActionSchema.safeParse(event.action).success ||
     (event.status === 'rejected' && event.reasonCode === 'UNKNOWN_ACTION'),
   { message: 'Unknown action names are allowed only as rejected attempts.' },
 );

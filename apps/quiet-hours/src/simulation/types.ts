@@ -65,7 +65,10 @@ export const LIMITS = {
   rulesPerRevision: 3,
   noteChars: 120,
   propFootprint: 0.18,
+  /** An inhabitant's reach, from the middle of its body. */
   reach: 0.75,
+  /** The visitor's reach from their eyes: a human arm is longer than an inhabitant's. In XR the held controller stands in for the hand, and its pose is the origin. */
+  humanReach: 0.85,
   headSafetyRadius: 0.25,
   lightTransitionSec: 1,
   lightMinIntervalMs: 2000,
@@ -77,6 +80,11 @@ export const LIMITS = {
   maxEvents: 10_000,
   maxEnvelopeBytes: 10 * 1024 * 1024,
   recentOutcomes: 6,
+  /** Changes still fading that an observation lists; the newest are kept. */
+  sensations: 8,
+  /** Seconds a short sound stays audible to an agent's observation, and how many it lists. */
+  hearingSec: 6,
+  heard: 8,
   waitSecMin: 2,
   waitSecMax: 120,
   minCognitiveIntervalSec: 20,
@@ -138,6 +146,9 @@ export type RuleTarget =
   | 'window'
   | 'door'
   | 'laptop_screen'
+  | 'wardrobe'
+  | 'drawer_a'
+  | 'drawer_b'
   | 'any';
 
 export type RuleCondition =
@@ -148,6 +159,7 @@ export type RuleCondition =
   | { kind: 'actorPresent'; actor: RuleActor }
   | { kind: 'actorNear'; actor: RuleActor; distanceM: number }
   | { kind: 'soundActive'; actor: 'self' | 'other' | 'any' }
+  | { kind: 'soundHeard'; actor: RuleActor; withinSec: number }
   | { kind: 'compositionDedicated'; from: 'other' | 'any'; withinSec: number };
 
 export interface RuleEffect {
@@ -271,7 +283,14 @@ export type ActionType =
   | 'UPDATE_MEMORY'
   | 'SET_RULES'
   | 'SET_COMPOSITION'
-  | 'BEGIN_COHABITATION';
+  | 'BEGIN_COHABITATION'
+  | 'SET_STORAGE';
+
+/**
+ * What the room does with an accepted command: the frame it shakes and the
+ * sound it makes. Clock- and physics-derived, never a command itself.
+ */
+export type ConsequenceAction = 'BUNK_CONTACT' | 'BED_VIBRATION' | 'ACOUSTIC_EVENT';
 
 export type SoundPreset = 'pulse' | 'hum' | 'rustle';
 export type PropKind = 'token' | 'cloth' | 'container';
@@ -281,7 +300,10 @@ export type SharedControl =
   | 'window'
   | 'door'
   | 'laptop_lid'
-  | 'laptop_screen';
+  | 'laptop_screen'
+  | 'wardrobe'
+  | 'drawer_a'
+  | 'drawer_b';
 
 export interface SoundCommandValue {
   preset: SoundPreset;
@@ -308,6 +330,7 @@ export type ActionCommand =
   | { action: 'SET_WINDOW'; target: 'window'; value: number }
   | { action: 'SET_DOOR'; target: 'door'; value: number }
   | { action: 'SET_LAPTOP'; target: 'laptop'; value: number }
+  | { action: 'SET_STORAGE'; target: 'wardrobe' | 'drawer_a' | 'drawer_b'; value: number }
   | { action: 'PLAY_SOUND'; target: ActorId; value: SoundCommandValue }
   | { action: 'STOP_SOUND'; target: ActorId }
   | { action: 'MODULATE_SOUND'; target: ActorId; value: { preset?: SoundPreset; gain: number; frequencyHz: number } }
@@ -452,8 +475,8 @@ export interface WorldState {
   human: HumanState;
   counters: { prop: number; visitor: number; composition: number; rule: number };
   acceptedOperations: number;
-  /** Shared-control history for the operational conflict metric. */
-  controlHistory: { seq: number; simulationTimeMs: number; actorId: ActorId; target: SharedControl; delta: number }[];
+  /** Shared-control history: the source of conflict metrics, `changedBy` rules and the derived bunk vibration. */
+  controlHistory: { seq: number; simulationTimeMs: number; actorId: ActorId; target: SharedControl; delta: number; after?: number }[];
 }
 
 // ---------------------------------------------------------------------------
@@ -541,6 +564,8 @@ export interface WorldEvent {
   baseRevision?: number;
   /** Groups the events of one atomic cognitive revision or behaviour intention. */
   decisionId?: string;
+  /** Sequence number of the event this one follows from: a derived consequence carries its cause. */
+  causeSeq?: number;
   motive?: string;
   /** True for events the clock derives (arrival, exit cascade, sound expiry), not a command. */
   derived?: boolean;
@@ -613,6 +638,38 @@ export type PhysicalFeatures =
           };
     };
 
+/**
+ * A transient stimulus reaching a body where it rests. It is derived from
+ * the control history and the event log at the observer's time, never stored
+ * in world state.
+ */
+export interface Sensation {
+  kind: 'vibration';
+  /** `door`: the leaf meeting the bunk frame; `body`: someone settling on or pushing off a berth of the same bunk. */
+  source: 'door' | 'body';
+  /** 0..1 on the lower berth; the upper berth takes a door change 1.5 times harder. */
+  level: number;
+  /** Seconds since the change that caused it. */
+  ageSec: number;
+  /** The event that caused it and who acted. */
+  seq: number;
+  by: ActorId;
+}
+
+/** A short sound that reached this body: where it came from, how loud, how long ago, which event caused it. */
+export interface HeardSound {
+  /** Sound kind: click, creak, rustle, knock, step, drawer. */
+  kind: string;
+  by: ActorId;
+  /** Loudness at this body, 0..1, after distance. */
+  level: number;
+  /** Straight distance from the sound; exact only for a spatially fine sense. */
+  distanceM?: number;
+  ageSec: number;
+  seq: number;
+  causeSeq: number;
+}
+
 export interface AgentObservation {
   actorId: ActorId;
   revision: number;
@@ -642,11 +699,19 @@ export interface AgentObservation {
     laptop: { lid: number; screen: number } | null;
     localEmitters: number;
     looseProps: number;
+    /** The wardrobe's leaves and the two nightstand drawers: apertures 0..1, closed to open. */
+    storage: { wardrobe: number; drawer_a: number; drawer_b: number };
+    /** Every loose prop: who placed it and where it lies, so another body's arrangement can be sensed. */
+    props: { id: string; by: ActorId; zone: string }[];
   };
   others: ObservationOther[];
   visitorsPresent: number;
   /** Changes to shared resources made by others since this actor's last cognitive turn. */
   changes: ObservationChange[];
+  /** Vibrations still fading through the bunk frame; only a body resting on the bunk receives them. */
+  sensations?: Sensation[];
+  /** Short sounds still within the hearing window: a body hears what happened in the room, whatever the hearer wanted. */
+  heard?: HeardSound[];
   dedications: { from: ActorId; summary: string; agoSec: number }[];
   leaveRequestedBy: ActorId | null;
   affordances: Affordance[];

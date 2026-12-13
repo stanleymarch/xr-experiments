@@ -54,7 +54,7 @@ export const ASSET_CREDITS: readonly AssetCredit[] = [
   },
   {
     name: 'Kloppenheim 06 (Pure Sky)', source: 'https://polyhaven.com/a/kloppenheim_06_puresky', author: 'Greg Zaal (original HDRI), Jarod Guest (sky edits)', license: 'CC0-1.0', licenseUrl: 'https://polyhaven.com/license',
-    files: [{ path: 'assets/hdri/kloppenheim_06_puresky_512.hdr', bytes: 327779, width: 512, height: 256 }],
-    modifications: 'Resampled from the 1K Radiance HDR (1024x512, 1173154 bytes) to 512x256 with a 2x2 box filter in linear light and re-encoded as 32-bit RLE RGBE; values above 1 are kept. A partly cloudy evening sky (sunrise-sunset, low contrast): clouds and a warm horizon stay readable in the window where a featureless overcast panorama read as a blank panel. Applied as the scene background at intensity 0.22 and as the SDK environment IBL at intensity 0.06; both components are added by the app after the room\'s load, by manifest key, and rotated a quarter turn so the window faces the cloud band and not the sun. Reproducible in tools/forma/bake-textures.mjs.',
+    files: [{ path: 'assets/hdri/kloppenheim_06_puresky_1k.hdr', bytes: 1173154, width: 1024, height: 512 }],
+    modifications: 'Shipped as downloaded, the 1K Radiance HDR (1024x512, 32-bit RLE RGBE; values above 1 are kept): the window is the room\'s one wide view, and at half this size its clouds read as blur. A partly cloudy evening sky (sunrise-sunset, low contrast): clouds and a warm horizon stay readable in the window where a featureless overcast panorama read as a blank panel. Applied as the scene background at intensity 0.22 and as the SDK environment IBL at intensity 0.06; both components are added by the app after the room\'s load, by manifest key, and rotated a quarter turn so the window faces the cloud band and not the sun. Reproducible in tools/forma/bake-textures.mjs.',
   },
 ];

@@ -4,7 +4,8 @@ import type { AppBridge, AppSnapshot, LabView, SessionView, WorldView } from '..
 import type { AgentObservation, SessionMetrics } from '../../../src/simulation/types.js';
 import { en, ru, NOTICE_CODES, noticeText, translate } from '../../../src/ui/i18n/index.js';
 import { XR_FONT_CHARSET } from '../../../src/ui/xr-charset.js';
-import { formatBytes, formatLab, latestObservation, selectUiView, selectXrView, writeText } from '../../../src/ui/view-model.js';
+import { decisionSource, formatBytes, formatLab, journalLines, latestObservation, selectUiView, selectXrView, writeText } from '../../../src/ui/view-model.js';
+import type { WorldEvent } from '../../../src/simulation/types.js';
 
 const session: SessionView = {
   id: 'test-session', mode: 'C', provenance: 'live-local', provider: 'local', modelId: 'test-model',
@@ -18,19 +19,20 @@ function fixture(overrides: Partial<AppSnapshot> = {}): AppSnapshot {
 }
 const preferences = { illumination: .5, acousticActivity: .5, density: .5, space: .5, stability: .5, contact: .5, novelty: .5, form: .5 };
 const world: WorldView = {
-  controls: { ceiling_light: .5, curtain: 0, window: 0, door: 0, laptop_lid: 0, laptop_screen: 0 },
+  controls: { ceiling_light: .5, curtain: 0, window: 0, door: 0, laptop_lid: 0, laptop_screen: 0, wardrobe: 0, drawer_a: 0, drawer_b: 0 },
   agents: [{
     actorId: 'RESIDENT//01', kind: 'resident', present: true, zoneId: 'lower_bed', scale: 1, form: 'compact',
     emitter: 0, sound: null, moving: false, reservedZone: null, preferences, ruleCount: 0, composition: null,
-    compositionAudience: 'self', memoryCount: 1, intention: null,
+    compositionAudience: 'self', memoryCount: 1, intention: null, position: { x: 1.78, y: 0.45, z: 1.27 },
   }],
+  human: { position: { x: 0.95, y: 0, z: 0.18 }, zoneId: null },
   humanStance: 'floor', looseProps: 0, visitors: 0,
 };
 const observation: AgentObservation = {
   actorId: 'RESIDENT//01', revision: 1, simTimeSec: 60, mode: 'C',
   self: { zone: 'lower_bed', scale: 1, form: 'compact', emitter: 0, sound: null, moving: false, reservedZone: null },
   profile: { preferences, rules: [], composition: null, memory: ['<img src=x onerror=alert(1)>'] },
-  world: { ceilingLight: .5, curtain: 0, window: 0, door: 0, laptop: null, localEmitters: 0, looseProps: 0 },
+  world: { ceilingLight: .5, curtain: 0, window: 0, door: 0, laptop: null, localEmitters: 0, looseProps: 0, storage: { wardrobe: 0, drawer_a: 0, drawer_b: 0 }, props: [] },
   others: [], visitorsPresent: 0, changes: [], dedications: [], leaveRequestedBy: null, affordances: [], recentOutcomes: [], physical: { status: 'disabled', reason: 'consent' },
 };
 const metrics: SessionMetrics = {
@@ -228,5 +230,43 @@ describe('LAB records are literal read-only text', () => {
     const actor = formatLab(fixture({ world }), lab).find((section) => section.id === `agent-${observation.actorId}`)!;
     expect(actor.text).toContain('a later note');
     expect(observation.profile.memory).toEqual(['<img src=x onerror=alert(1)>']);
+  });
+});
+
+describe('the causal journal', () => {
+  const base = { simulationTimeMs: 34_000, actorId: 'RESIDENT//02', status: 'accepted' as const, changes: [] as WorldEvent['changes'] };
+
+  it('links every answer of the room to the act it answers and says who decided how', () => {
+    const lines = journalLines([
+      { ...base, seq: 12, layer: 'behaviour', action: 'SET_DOOR', target: 'door', motive: 'invite:rule', changes: [{ kind: 'control', target: 'door', before: 0, after: 1 }] },
+      { ...base, seq: 13, layer: 'system', action: 'ACOUSTIC_EVENT', target: 'creak', derived: true, causeSeq: 12, value: { by: 'RESIDENT//02', level: 0.3 } },
+      { ...base, seq: 14, layer: 'system', action: 'BUNK_CONTACT', target: 'bunk', derived: true, causeSeq: 12, value: { by: 'RESIDENT//02', source: 'door', level: 1 } },
+      { ...base, seq: 15, actorId: 'RESIDENT//00', layer: 'human', action: 'SET_LIGHT', target: 'ceiling_light', changes: [{ kind: 'control', target: 'ceiling_light', before: 1, after: 0.75 }] },
+      { ...base, seq: 16, actorId: 'RESIDENT//01', layer: 'cognitive', action: 'UPDATE_PREFERENCE', target: 'illumination', decisionId: 'cognition-3', provenance: { provider: 'remote', modelId: 'free-x' }, observation, changes: [{ kind: 'preference', actorId: 'RESIDENT//01', key: 'illumination', before: 0.25, after: 0.4 }] },
+      { ...base, seq: 17, layer: 'behaviour', action: 'SET_LIGHT', target: 'ceiling_light', status: 'rejected', reasonCode: 'RATE_LIMITED' },
+    ]);
+    expect(lines).toEqual([
+      '#12 0:34 RESIDENT//02 → SET_DOOR door 0→1 (invite:rule) [behaviour layer]',
+      '#13 0:34   WORLD → ACOUSTIC_EVENT sound creak, level 0.3 ← #12',
+      '#14 0:34   WORLD → BUNK_CONTACT door vibration, level 1 ← #12',
+      '#15 0:34 RESIDENT//00 → SET_LIGHT ceiling_light 1→0.75 [visitor]',
+      '#16 0:34 RESIDENT//01 OBSERVATION_UPDATED revision 1 [model free-x]',
+      '#16 0:34 RESIDENT//01 → UPDATE_PREFERENCE illumination 0.25→0.4 [model free-x]',
+      '#17 0:34 RESIDENT//02 → SET_LIGHT ceiling_light refused: RATE_LIMITED [behaviour layer]',
+    ]);
+  });
+
+  it('keeps the last lines only and names each source honestly', () => {
+    const many = Array.from({ length: 90 }, (_, index) => ({ ...base, seq: index, layer: 'system' as const, action: 'WAIT', derived: true }));
+    expect(journalLines(many).map((line) => line.split(' ')[0])).toEqual(Array.from({ length: 80 }, (_, index) => `#${index + 10}`));
+    expect(decisionSource({ layer: 'cognitive', provenance: { provider: 'procedural-baseline' } })).toBe('procedural cycle');
+    expect(decisionSource({ layer: 'scripted', provenance: { provider: 'scripted-demo' } })).toBe('scripted demo');
+    expect(decisionSource({ layer: 'human' })).toBe('visitor');
+    expect(decisionSource({ layer: 'system', derived: true })).toBe('room');
+    const section = formatLab(fixture({ world }), labFixture()).find((entry) => entry.id === 'journal')!;
+    expect(section.text).toContain('OBSERVATION_UPDATED revision 1 [cognition]');
+    const agent = formatLab(fixture({ world }), labFixture()).find((entry) => entry.id === 'agent-RESIDENT//01')!;
+    expect(agent.text).toContain('Position (layout metres): x 1.78, y 0.45, z 1.27 · lower_bed');
+    expect(agent.text).toContain('Decision source: cognition');
   });
 });

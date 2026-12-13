@@ -134,12 +134,12 @@ describe('evening overcast sky', () => {
     expect(windowLight(Number.NaN)).toEqual({ daylight: 0, fill: 0 });
   });
 
-  it('delivers a small Radiance HDR sky, and not the 0.86 MB source', () => {
-    const path = resolve('public/assets/hdri/kloppenheim_06_puresky_512.hdr');
+  it('delivers the 1K Radiance HDR sky, and nothing larger', () => {
+    const path = resolve('public/assets/hdri/kloppenheim_06_puresky_1k.hdr');
     const file = readFileSync(path);
-    expect(file.length).toBeLessThan(400 * 1024);
+    expect(file.length).toBeLessThan(1_300_000);
     expect(file.subarray(0, 10).toString('latin1')).toBe('#?RADIANCE');
-    expect(file.toString('latin1').match(/-Y (\d+) \+X (\d+)/u)?.slice(1)).toEqual(['256', '512']);
+    expect(file.toString('latin1').match(/-Y (\d+) \+X (\d+)/u)?.slice(1)).toEqual(['512', '1024']);
   });
 
   it('is not in the scene file: there the SDK would load it once, outside the room\'s retries', () => {

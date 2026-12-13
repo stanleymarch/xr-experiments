@@ -7,7 +7,8 @@
  * alike. Every variation flows from an explicit seed; nothing is random at
  * run time, so the same seed always rebuilds the same object.
  */
-import type { Box3, BufferAttribute, BufferGeometry, Group, Sphere } from '@iwsdk/core';
+import { BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, FrontSide, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector3 } from '@iwsdk/core';
+import type { Box3, Group, IUniform, Side, Sphere } from '@iwsdk/core';
 import type { BodyForm, SoundPreset, Vec3 } from '../../simulation/types.js';
 
 export const TAU = Math.PI * 2;
@@ -284,4 +285,281 @@ export interface BodyModel {
   setEmitter(value: number): void;
   measureBounds(target: Box3): Box3;
   dispose(): void;
+}
+
+/** One merged geometry of unit spheres: every block is one sphere and remembers the part it renders. */
+export interface SphereUnit {
+  topology: SphereTopology;
+  part: number;
+}
+export interface SphereBlock {
+  start: number;
+  count: number;
+  part: number;
+}
+
+export function packSpheres(units: readonly SphereUnit[]): { geometry: BufferGeometry; blocks: SphereBlock[] } {
+  let vertices = 0;
+  let indices = 0;
+  for (const unit of units) {
+    vertices += unit.topology.positions.length / 3;
+    indices += unit.topology.index.length;
+  }
+  const dirs = new Float32Array(vertices * 3);
+  const index = new Uint32Array(indices);
+  const blocks: SphereBlock[] = [];
+  let vertexCursor = 0;
+  let indexCursor = 0;
+  for (const unit of units) {
+    const count = unit.topology.positions.length / 3;
+    blocks.push({ start: vertexCursor, count, part: unit.part });
+    dirs.set(unit.topology.positions, vertexCursor * 3);
+    for (let i = 0; i < unit.topology.index.length; i++) {
+      index[indexCursor++] = unit.topology.index[i] + vertexCursor;
+    }
+    vertexCursor += count;
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertices * 3), 3).setUsage(DynamicDrawUsage));
+  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(vertices * 3), 3).setUsage(DynamicDrawUsage));
+  geometry.setAttribute('aDir', new BufferAttribute(dirs, 3));
+  geometry.setIndex(new BufferAttribute(index, 1));
+  return { geometry, blocks };
+}
+
+// ---------------------------------------------------------------------------
+// Luminous surfaces
+// ---------------------------------------------------------------------------
+
+/** Uniforms that drive a body's radiance: the emitter level and the sound beat. */
+export const GLOW_UNIFORM = { glow: 'uGlow', pulse: 'uPulse' } as const;
+
+/**
+ * Radiance drivers of one body. Every material of that body holds the same
+ * uniform objects, so `setEmitter` and the sound beat each write once.
+ */
+export interface GlowState {
+  glow: IUniform<number>;
+  pulse: IUniform<number>;
+}
+
+export function createGlowState(): GlowState {
+  return { glow: { value: 0 }, pulse: { value: 0 } };
+}
+
+/** One luminous layer: `deep` where it is thin or grazing, `bright` at its core. */
+export interface GlowLook {
+  deep: number;
+  bright: number;
+  /** Radiance at rest, added by a full emitter, and added on a sound beat. */
+  gain: number;
+  emit: number;
+  beat: number;
+}
+
+/** Shading of one open fold; `aUv` runs 0..1 along it and -1..1 across it. */
+export interface SheetShape {
+  /** Opacity of a fold seen face-on. */
+  fill: number;
+  /** Opacity added at grazing angles: the rim. */
+  rim: number;
+  rimPower: number;
+  /** Glowing border along both long edges. */
+  edge: number;
+  /** Extra radiance at the root (along 0), gone at the tip. */
+  root: number;
+  /** Gauze threads per unit length along and across, and their strength (0: none). */
+  weave: [number, number, number];
+}
+
+/**
+ * Painter order inside a body. three sorts transparent objects by
+ * `renderOrder` before distance (`reversePainterSortStable`, the stable
+ * painter order IWSDK's UIKit guide recommends), so cores are laid down
+ * first and folds and strands composite over them from any viewpoint.
+ */
+export const GLOW_ORDER = { core: 10, sheet: 11, strand: 12 } as const;
+
+const RADIANCE = '(uGain + uEmit * uGlow + uBeat * uPulse)';
+/** The scene tone-maps (ACES, `main.iwsdk.scene.json`): the output transform built-in materials get. */
+const OUTPUT = '#include <tonemapping_fragment>\n  #include <colorspace_fragment>';
+const COLOUR_UNIFORMS = /* glsl */ `
+  uniform vec3 uDeep;
+  uniform vec3 uBright;
+  uniform float uGain;
+  uniform float uEmit;
+  uniform float uBeat;
+  uniform float uGlow;
+  uniform float uPulse;
+`;
+/**
+ * View-space normal and position through the chunks that carry instancing.
+ * They are statements: they belong inside `main`, after `common`'s declarations.
+ */
+const SURFACE_VERTEX = /* glsl */ `
+  #include <beginnormal_vertex>
+  #include <defaultnormal_vertex>
+  #include <begin_vertex>
+  #include <project_vertex>
+`;
+const SHEET_VERTEX = /* glsl */ `
+  #include <common>
+  attribute vec2 aUv;
+  attribute float aTint;
+  varying vec2 vUv;
+  varying float vTint;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    ${SURFACE_VERTEX}
+    vUv = aUv;
+    vTint = aTint;
+    vNormal = transformedNormal;
+    vView = -mvPosition.xyz;
+  }
+`;
+const SHEET_FRAGMENT = /* glsl */ `
+  ${COLOUR_UNIFORMS}
+  uniform float uFill;
+  uniform float uRim;
+  uniform float uRimPower;
+  uniform float uEdge;
+  uniform float uRoot;
+  uniform vec3 uWeave;
+  varying vec2 vUv;
+  varying float vTint;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  /** Coverage of a thread on every cell edge, faded once it is thinner than ~2 pixels. */
+  float thread(vec2 cell) {
+    vec2 width = fwidth(cell) + 1e-5;
+    vec2 cover = vec2(1.0) - smoothstep(vec2(0.1) - width, vec2(0.1) + width, abs(fract(cell + 0.5) - 0.5));
+    vec2 faded = cover * (vec2(1.0) - smoothstep(vec2(0.2), vec2(0.6), width));
+    return max(faded.x, faded.y);
+  }
+  void main() {
+    // Two-sided: the far side of a fold is lit by the same rule as the near side.
+    vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+    float rim = pow(1.0 - clamp(dot(normal, normalize(vView)), 0.0, 1.0), uRimPower);
+    float edge = smoothstep(0.45, 1.0, vUv.y * vUv.y);
+    float weave = uWeave.z * thread(vUv * uWeave.xy + vec2(0.0, uWeave.y * 0.5));
+    float alpha = clamp(uFill + uRim * rim + uEdge * edge + 0.3 * weave, 0.0, 1.0);
+    vec3 colour = mix(uDeep, uBright, clamp(0.3 * vTint + rim + edge + weave, 0.0, 1.0));
+    colour *= ${RADIANCE} * (1.0 + uRoot * pow(1.0 - vUv.x, 3.0));
+    gl_FragColor = vec4(colour * alpha, alpha);
+    ${OUTPUT}
+  }
+`;
+const SOFT_VERTEX = /* glsl */ `
+  #include <common>
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    ${SURFACE_VERTEX}
+    vNormal = transformedNormal;
+    vView = -mvPosition.xyz;
+  }
+`;
+const SOFT_FRAGMENT = /* glsl */ `
+  ${COLOUR_UNIFORMS}
+  uniform float uPower;
+  uniform float uOpacity;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  void main() {
+    float facing = clamp(dot(normalize(vNormal), normalize(vView)), 0.0, 1.0);
+    float alpha = pow(facing, uPower) * uOpacity;
+    vec3 colour = mix(uDeep, uBright, pow(facing, uPower * 0.5)) * ${RADIANCE};
+    gl_FragColor = vec4(colour * alpha, alpha);
+    ${OUTPUT}
+  }
+`;
+const STRAND_VERTEX = /* glsl */ `
+  attribute vec3 aTangent;
+  attribute float aSide;
+  attribute float aWidth;
+  attribute float aTint;
+  uniform float uRadius;
+  varying float vAcross;
+  varying float vWidth;
+  varying float vTint;
+  void main() {
+    vec4 centre = modelViewMatrix * vec4(position, 1.0);
+    vec3 tangent = normalize((modelViewMatrix * vec4(aTangent, 0.0)).xyz);
+    vec3 across = cross(tangent, centre.xyz);
+    float span = length(across);
+    // Seen end-on the cross product collapses; any unit vector across the view then does.
+    centre.xyz += (span > 1e-6 ? across / span : vec3(0.0, 1.0, 0.0)) * (aSide * uRadius);
+    gl_Position = projectionMatrix * centre;
+    vAcross = aSide;
+    vWidth = aWidth;
+    vTint = aTint;
+  }
+`;
+const STRAND_FRAGMENT = /* glsl */ `
+  ${COLOUR_UNIFORMS}
+  varying float vAcross;
+  varying float vWidth;
+  varying float vTint;
+  void main() {
+    float core = exp(-vAcross * vAcross * 16.0);
+    float alpha = (0.8 * core + 0.22 * exp(-vAcross * vAcross * 3.0)) * vWidth;
+    vec3 colour = mix(uDeep, uBright, clamp(core + 0.4 * vTint, 0.0, 1.0)) * ${RADIANCE};
+    gl_FragColor = vec4(colour * alpha, alpha);
+    ${OUTPUT}
+  }
+`;
+
+function glowMaterial(vertexShader: string, fragmentShader: string, uniforms: Record<string, IUniform>, side: Side): ShaderMaterial {
+  return new ShaderMaterial({
+    vertexShader,
+    fragmentShader,
+    uniforms,
+    side,
+    transparent: true,
+    depthWrite: false,
+    // Premultiplied alpha over whatever is behind: a fold replaces bright bedding with its own colour, and only adds light in a dark room.
+    blending: CustomBlending,
+    blendSrc: OneFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+  });
+}
+
+function glowUniforms(look: GlowLook, state: GlowState): Record<string, IUniform> {
+  return {
+    uDeep: { value: new Color(look.deep) },
+    uBright: { value: new Color(look.bright) },
+    uGain: { value: look.gain },
+    uEmit: { value: look.emit },
+    uBeat: { value: look.beat },
+    uGlow: state.glow,
+    uPulse: state.pulse,
+  };
+}
+
+/** An open translucent fold: fresnel rim, glowing edges, optional gauze threads. Two-sided, so the far side of a fold shows through the near one. */
+export function createSheet(look: GlowLook, state: GlowState, shape: SheetShape): ShaderMaterial {
+  return glowMaterial(SHEET_VERTEX, SHEET_FRAGMENT, {
+    ...glowUniforms(look, state),
+    uFill: { value: shape.fill },
+    uRim: { value: shape.rim },
+    uRimPower: { value: shape.rimPower },
+    uEdge: { value: shape.edge },
+    uRoot: { value: shape.root },
+    uWeave: { value: new Vector3(shape.weave[0], shape.weave[1], shape.weave[2]) },
+  }, DoubleSide);
+}
+
+/** A soft radiance shell, brightest where it faces the viewer and gone at its silhouette. */
+export function createSoftShell(look: GlowLook, state: GlowState, power: number, opacity: number): ShaderMaterial {
+  return glowMaterial(SOFT_VERTEX, SOFT_FRAGMENT, {
+    ...glowUniforms(look, state),
+    uPower: { value: power },
+    uOpacity: { value: opacity },
+  }, FrontSide);
+}
+
+/** A glowing strand extruded toward the camera: `aTangent` follows it, `aSide` (-1..1) and `aWidth` (its taper) give it width. */
+export function createStrand(look: GlowLook, state: GlowState, radius: number): ShaderMaterial {
+  return glowMaterial(STRAND_VERTEX, STRAND_FRAGMENT, { ...glowUniforms(look, state), uRadius: { value: radius } }, DoubleSide);
 }

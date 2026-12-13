@@ -13,9 +13,10 @@ function rule(id: string, value: number): Rule {
 describe('declarative rule evaluation', () => {
   it('overrides in order without changing base preferences', () => {
     const { state, runtime } = rig();
+    const base = state.agents[A].profile.preferences.illumination;
     state.agents[A].profile.rules = [rule('r1', 0.2), rule('r2', 0.9)];
     expect(effectivePreferences(state.agents[A].profile, { state, actorId: A }).illumination).toBe(0.9);
-    expect(state.agents[A].profile.preferences.illumination).toBe(0.5);
+    expect(state.agents[A].profile.preferences.illumination, 'the base is the body’s own starting inclination, untouched').toBe(base);
     runtime.dispose();
   });
   it('fires invitations once per condition activation, not per tick', () => {
@@ -67,6 +68,8 @@ describe('declarative rule evaluation', () => {
 describe('light on a surface', () => {
   it('senses the light another inhabitant sheds, fading with distance under the shared lamp', () => {
     const { state } = rig();
+    // On the far bed the surface lies open to the light; the lower berth is shaded and has its own case below.
+    state.agents[A].zoneId = 'far_bed';
     state.controls.ceiling_light = 0;
     expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0);
     state.agents[B].emitter = 0.8;
@@ -81,6 +84,15 @@ describe('light on a surface', () => {
     expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0.5);
     state.agents[A].emitter = 0.6;
     expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0.6);
+  });
+
+  it('lets the lower berth lie in the shade of the upper one', () => {
+    const { state } = rig();
+    state.controls.ceiling_light = 0.5;
+    expect(state.agents[A].zoneId).toBe('lower_bed');
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBeCloseTo(0.3, 3);
+    state.agents[A].zoneId = 'far_bed';
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0.5);
   });
 });
 
@@ -116,8 +128,10 @@ describe('private perception and bounded prompts', () => {
   });
   it('includes only other actors control changes after the last observed sequence', () => {
     const { state, host, events, runtime } = rig();
+    // The visitor starts out of reach of the door, then stands at its handle.
+    state.human.position = { x: 0.1, y: 0, z: 0.9 };
     const first = host.submit(HUMAN_ACTOR_ID, { action: 'SET_DOOR', target: 'door', value: 1 }, { }).event;
-    state.human.position = { x: 1.36, y: 0, z: 0.04 };
+    state.human.position = { x: 0.71, y: 0, z: 0.04 };
     const next = host.submit(HUMAN_ACTOR_ID, { action: 'SET_DOOR', target: 'door', value: 1 }, { }).event;
     expect(first.status).toBe('rejected');
     expect(next.status).toBe('accepted');
@@ -198,17 +212,36 @@ describe('applying a revision', () => {
 
 describe('seeded procedural cognition', () => {
   it('is byte-identical for the same seed and cycles light, spatial, body, WAIT', () => {
-    const { state, runtime } = rig(), observation = buildObservation(state, A, { physical: disabled });
+    // RESIDENT//02 keeps its distance, so its cycle is never cut short by asking a guest in.
+    const { state, runtime } = rig(), observation = buildObservation(state, B, { physical: disabled });
     const sequence = Array.from({ length: 8 }, (_, step) => proceduralRevision(observation, 57, step));
     expect(JSON.stringify(sequence)).toBe(JSON.stringify(Array.from({ length: 8 }, (_, step) => proceduralRevision(observation, 57, step))));
     expect(sequence[0].composition?.light).toBeDefined();
     expect(sequence[1].composition?.spatial?.anchor).toBeTypeOf('string');
     expect(sequence[2].preferences?.form).toBeGreaterThanOrEqual(0);
     expect(sequence[2].preferences?.form).toBeLessThanOrEqual(1);
-    expect(sequence[3]).toEqual({ waitSec: 36 });
+    // The fourth step follows what the room shows: at most one preference, moved by that body's own sign.
+    expect(sequence[3].waitSec).toBe(36);
+    expect(sequence[3].composition ?? null).toBeNull();
+    expect(Object.keys(sequence[3].preferences ?? {}).length).toBeLessThanOrEqual(1);
     expect(sequence.every((revision) => parseRevision(JSON.stringify(revision), false).ok)).toBe(true);
     expect(proceduralStartMs(A, 1000)).toBe(3000);
     expect(proceduralStartMs(B, 1000)).toBe(21_000);
+    runtime.dispose();
+  });
+  it('asks a guest in while it wants company, and stops after two guests were shown out', () => {
+    const { state, runtime } = rig(), social = buildObservation(state, A, { physical: disabled }), distant = buildObservation(state, B, { physical: disabled });
+    const cycle = (observation: typeof social): CognitiveRevision[] => Array.from({ length: 48 }, (_, step) => proceduralRevision(observation, 57, step));
+    expect(cycle(social).some((revision) => revision.invite)).toBe(true);
+    expect(cycle(social).filter((revision) => revision.invite).length, 'an invitation is occasional, not every turn').toBeLessThan(24);
+    // A body that keeps its distance never asks, and nobody asks while a guest is there.
+    expect(cycle(distant).some((revision) => revision.invite)).toBe(false);
+    const hosting = { ...social, others: social.others.map((other) => other.kind === 'resident' ? { ...other, kind: 'visitor' as const } : other) };
+    expect(hosting.others.some((other) => other.kind === 'visitor')).toBe(true);
+    expect(cycle(hosting).some((revision) => revision.invite)).toBe(false);
+    // Twice shown out by the resident it lives with: remembered, and it stops asking.
+    const shownOut = { ...social, profile: { ...social.profile, memory: ['VISITOR//01, my guest, was asked to leave by RESIDENT//02 at 236 s', 'VISITOR//02, my guest, was asked to leave by RESIDENT//02 at 380 s'] } };
+    expect(cycle(shownOut).some((revision) => revision.invite)).toBe(false);
     runtime.dispose();
   });
 });

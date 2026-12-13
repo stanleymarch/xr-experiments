@@ -293,10 +293,14 @@ describe('objects, visitors and sound lifecycle', () => {
     expect(state.agents['VISITOR//01'].motion).toEqual(pending);
     const commandSeq = state.nextSeq;
     const result = act(state, { action: 'SET_DOOR', target: 'door', value: 0 }, B);
-    expect(result.derived?.[0]).toMatchObject({ action: 'MOVE', derived: true, simulationTimeMs: state.simulationTimeMs });
-    expect(result.derived?.map((event) => event.seq)).toEqual([result.event.seq + 1, result.event.seq + 2]);
+    // The room answers first (the leaf dragging off the wood), then the visitor's route is cut, then it is released.
+    expect(result.derived?.map((event) => [event.action, event.causeSeq])).toEqual([
+      ['ACOUSTIC_EVENT', result.event.seq], ['BUNK_CONTACT', result.event.seq], ['BED_VIBRATION', result.event.seq], ['ACOUSTIC_EVENT', result.event.seq], ['MOVE', result.event.seq], ['LEAVE', result.event.seq],
+    ]);
+    expect(result.derived?.map((event) => event.seq)).toEqual([1, 2, 3, 4, 5, 6].map((offset) => result.event.seq + offset));
+    expect(result.derived?.find((event) => event.action === 'MOVE')).toMatchObject({ derived: true, simulationTimeMs: state.simulationTimeMs });
     expect(result.event.seq).toBe(commandSeq);
-    expect(state.nextSeq).toBe(commandSeq + 3);
+    expect(state.nextSeq).toBe(commandSeq + 7);
     expect(state.agents['VISITOR//01']).toBeUndefined();
     expect(zoneOccupancy(state, 'entrance_zone').reservations).toEqual([]);
   });
@@ -361,7 +365,7 @@ describe('dynamic path invalidation and replay-only clock', () => {
     expect(act(state, { action: 'MOVE', target: 'lower_bed' }, B).status).toBe('accepted');
     const result = act(state, { action: 'RESIZE_BODY', value: 1.4 });
     expect(result.status).toBe('accepted');
-    expect(result.derived?.[0]).toMatchObject({ actorId: B, action: 'MOVE', derived: true, simulationTimeMs: state.simulationTimeMs });
+    expect(result.derived?.find((event) => event.actorId === B)).toMatchObject({ action: 'MOVE', derived: true, simulationTimeMs: state.simulationTimeMs });
     expect(state.agents[B].motion).toBeNull();
     expect(state.agents[B].reservation).toBeNull();
   });

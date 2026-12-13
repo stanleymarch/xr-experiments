@@ -1,7 +1,7 @@
 import { LIMITS, HUMAN_ACTOR_ID } from '../simulation/types.js';
-import type { ActorId, AgentObservation, CognitiveRevision, GenerationResult, WorldEvent } from '../simulation/types.js';
+import type { ActorId, AgentObservation, CognitiveRevision, GenerationResult, Sensation, WorldEvent } from '../simulation/types.js';
 import type { AgentRuntime, AgentRuntimeOptions, BehaviourLogEntry, DecisionLogEntry, SalientReason } from '../runtime/contracts.js';
-import { BehaviourController } from './behaviour/controller.js';
+import { BehaviourController, TurnTaking } from './behaviour/controller.js';
 import { parseRevision } from './cognition/parse.js';
 import { proceduralRevision, proceduralStartMs, PROCEDURAL_INTERVAL_MS } from './cognition/procedural.js';
 import { buildObservation, stripPhysical } from './observation.js';
@@ -17,9 +17,12 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
   const timeoutMs = options.inferenceTimeoutMs ?? LIMITS.inferenceTimeoutMs;
   let running = false, paused = false, disposed = false, epoch = 0, flight: Flight | null = null;
   let lastBehaviourMs = -Infinity, lastRemoteMs = -Infinity, cohabitationMs = host.getState().simulationTimeMs;
+  /** The visitor's movement band as last seen; a change of it is something a mind looks at again. */
+  let physicalBand: string | null = null;
   let providerReady = provider?.getStatus().state === 'ready';
   const due = new Map<string, number>(), lastTurn = new Map<string, number>(), lastWake = new Map<string, number>(), lastObserved = new Map<string, number>();
   const controllers = new Map<string, BehaviourController>(), malformedRich = new Map<string, number>(), reducedActors = new Set<string>();
+  const turns = new TurnTaking();
   const events: WorldEvent[] = [], decisions: DecisionLogEntry[] = [], behaviour: BehaviourLogEntry[] = [];
   let decisionCounter = 0;
 
@@ -33,6 +36,8 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     if (behaviour.length > 300) behaviour.length = 300;
     options.log?.(entry);
   }
+  /** What the actor felt where it rested when it decided; carried only while a door change still fades. */
+  const felt = (input: AgentObservation): { sensations?: Sensation[] } => (input.sensations ? { sensations: input.sensations } : {});
   function wake(actorId: ActorId, _reason: SalientReason): void {
     if (procedural) return;
     const state = host.getState(), now = state.simulationTimeMs;
@@ -68,7 +73,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     lastObserved.set(actorId, observationSeq.get(observationInput) ?? -1);
     reducedActors.delete(actorId);
     malformedRich.set(actorId, 0);
-    logDecision({ id: decisionId, seq: result.events[0]?.seq ?? wait.event.seq, simulationTimeMs: now, actorId, status: 'accepted', revision, raw: details.raw, inferenceMs: details.inferenceMs, repairUsed: details.repairUsed, reducedSchema: details.reduced, modelId: details.modelId, provider: details.provider, note: revision.note });
+    logDecision({ id: decisionId, seq: result.events[0]?.seq ?? wait.event.seq, simulationTimeMs: now, actorId, status: 'accepted', revision, raw: details.raw, inferenceMs: details.inferenceMs, repairUsed: details.repairUsed, reducedSchema: details.reduced, modelId: details.modelId, provider: details.provider, ...felt(observationInput), note: revision.note });
     return null;
   }
   const observationSeq = new WeakMap<AgentObservation, number>();
@@ -80,7 +85,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     due.set(active.actorId, now + 10_000);
     lastTurn.set(active.actorId, now);
     lastObserved.set(active.actorId, observationSeq.get(input) ?? -1);
-    logDecision({ id, seq: wait.event.seq, simulationTimeMs: now, actorId: active.actorId, status: 'error', reason: error, reasonCode: error === 'Inference timed out.' ? 'TIMEOUT' : 'INVALID_DECISION', raw, repairUsed, reducedSchema: reduced, modelId, provider: provider?.id });
+    logDecision({ id, seq: wait.event.seq, simulationTimeMs: now, actorId: active.actorId, status: 'error', reason: error, reasonCode: error === 'Inference timed out.' ? 'TIMEOUT' : 'INVALID_DECISION', ...felt(input), raw, repairUsed, reducedSchema: reduced, modelId, provider: provider?.id });
   }
 
   async function generate(active: Flight, input: AgentObservation, reduced: boolean, repair?: { raw: string; error: string }): Promise<GenerationResult> {
@@ -137,7 +142,7 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
           if (count >= 2) reducedActors.add(active.actorId);
         }
         if (attempt === 1) { failTurn(active, input, error, raw, repairUsed, reduced, modelId); return; }
-        logDecision({ id: `cognition-${++decisionCounter}`, seq: host.getState().nextSeq - 1, simulationTimeMs: host.getState().simulationTimeMs, actorId: active.actorId, status: 'rejected', reason: error, reasonCode: 'INVALID_DECISION', raw, repairUsed: false, reducedSchema: reduced, modelId, provider: result.provider, inferenceMs: performance.now() - started });
+        logDecision({ id: `cognition-${++decisionCounter}`, seq: host.getState().nextSeq - 1, simulationTimeMs: host.getState().simulationTimeMs, actorId: active.actorId, status: 'rejected', reason: error, reasonCode: 'INVALID_DECISION', ...felt(input), raw, repairUsed: false, reducedSchema: reduced, modelId, provider: result.provider, inferenceMs: performance.now() - started });
         repair = { raw, error };
       }
     } catch (error) {
@@ -157,10 +162,17 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
     resume(): void { if (!disposed) { running = true; paused = false; } },
     tick(now): void {
       if (!running || paused || disposed) return;
+      const physical = host.getPhysical(HUMAN_ACTOR_ID);
+      const band = physical.status === 'enabled' ? physical.movementBand : 'still';
+      if (band !== physicalBand) {
+        const first = physicalBand === null;
+        physicalBand = band;
+        if (!first) wakeAll('human-physical');
+      }
       const state = host.getState(), actors = Object.values(state.agents).filter((actor) => actor.present).sort((a, b) => a.actorId.localeCompare(b.actorId));
       for (const [id] of controllers) if (!state.agents[id]?.present) { controllers.delete(id); due.delete(id); if (flight?.actorId === id) cancel(); }
       for (const actor of actors) {
-        if (!controllers.has(actor.actorId)) controllers.set(actor.actorId, new BehaviourController(actor.actorId, host, logBehaviour, wake));
+        if (!controllers.has(actor.actorId)) controllers.set(actor.actorId, new BehaviourController(actor.actorId, host, logBehaviour, wake, turns));
         if (!due.has(actor.actorId)) due.set(actor.actorId, procedural ? Math.max(actor.nextDueMs, proceduralStartMs(actor.actorId, cohabitationMs)) : actor.nextDueMs);
       }
       if (now - lastBehaviourMs >= LIMITS.behaviourTickMs) {

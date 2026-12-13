@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { COLLIDERS, HUMAN_START, ROOM, ROOM_ORIGIN_SCENE, UPPER_SEATED_ENVELOPE, VIEWPOINTS, ceilingY, layoutToWorld, worldToLayout } from '../../../src/environment/room-layout.js';
+import { COLLIDERS, HUMAN_START, ROOM, ROOM_ORIGIN_SCENE, UPPER_SEATED_ENVELOPE, VIEWPOINTS, ceilingY, exitLimits, layoutToWorld, worldToLayout } from '../../../src/environment/room-layout.js';
+import type { ZoneId } from '../../../src/simulation/types.js';
 
 const furniture = COLLIDERS.filter(collider => collider.floor);
 
@@ -42,5 +43,13 @@ describe('habitable room geometry', () => {
     expect(worldToLayout({ x: 0, y: 0, z: 0 })).toEqual(start);
     expect(ROOM_ORIGIN_SCENE.y).toBe(0);
     for (const { box } of furniture) expect(start.x < box.min.x || start.x > box.max.x || start.z < box.min.z || start.z > box.max.z).toBe(true);
+  });
+
+  it('says how big a body can be and still get down from every berth', () => {
+    // Only the ladder to the upper berth is narrower than a climb and lower than a body may grow.
+    expect(exitLimits('upper_bed')).toEqual({ radius: 0.26, height: 0.7 });
+    for (const zone of ['lower_bed', 'far_bed', 'window_zone', 'floor_zone_01', 'floor_zone_02', 'entrance_zone']) {
+      expect(exitLimits(zone as ZoneId), zone).toEqual({ radius: 0.3, height: Infinity });
+    }
   });
 });

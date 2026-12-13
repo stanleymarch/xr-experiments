@@ -3,7 +3,7 @@ import type { AppBridge, AppSnapshot } from '../runtime/contracts.js';
 import type { UiBinding } from './binding.js';
 import { noticeText, translate } from './i18n/index.js';
 import type { TranslationKey } from './i18n/index.js';
-import { formatTime, selectUiView, selectXrView } from './view-model.js';
+import { activeSensations, formatTime, journalLines, selectUiView, selectXrView } from './view-model.js';
 
 /** Scene-authored, world-space UI. Safety never goes through the world command bus. */
 export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding {
@@ -83,8 +83,11 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
         `${t('scheduler')}: ${records?.scheduler.inFlight ? records.scheduler.activeActor ?? '' : '-'}`,
         ...Object.entries(records?.scheduler.nextDueSec ?? {}).map(([actor, due]) => `${actor}: ${due.toFixed(1)} s`),
         `${t('agents')}: ${snapshot.world?.agents.filter((agent) => agent.present).length ?? 0}`,
+        ...activeSensations(snapshot),
         `${t('decisions')}: ${records?.decisions.length ?? 0}`,
         `${t('behaviour')}: ${records?.behaviour.length ?? 0}`,
+        `${t('journal')}:`,
+        ...(records ? journalLines(records.events, 6) : []),
         t('labDisclaimer'),
       ].join('\n') });
     }

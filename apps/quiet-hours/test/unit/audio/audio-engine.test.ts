@@ -224,7 +224,7 @@ describe('synthesis parameter bounds and household lifetime', () => {
     expect(squareSum / a.length).toBeLessThan(0.4);
   });
 
-  it.each(['click', 'creak', 'rustle', 'step'] as const)('%s one-shots clean up automatically even without a later sound', async (kind) => {
+  it.each(['click', 'creak', 'rustle', 'step', 'knock'] as const)('%s one-shots clean up automatically even without a later sound', async (kind) => {
     await start();
     const first = ctx.nodes.length;
     engine.playHousehold(kind, position);

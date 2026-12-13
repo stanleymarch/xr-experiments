@@ -33,7 +33,7 @@ test.describe('startup', () => {
     await expect(ui.feedback(page)).toHaveText(/(?:ещё загружается|still loading)/u);
     await expect(ui.session(page), 'the held Start runs once the room is in').toBeVisible({ timeout: 60_000 });
     await expect(ui.roomStatus(page), 'the progress line leaves once the room is in').toBeHidden();
-    expect(observed.requests.to(/puresky_512\.hdr/u), 'the SDK environment and the room share one download').toHaveLength(1);
+    expect(observed.requests.to(/puresky_1k\.hdr/u), 'the SDK environment and the room share one download').toHaveLength(1);
   });
 
   test('recovers when a room file fails once', async ({ page, observed }) => {
@@ -53,7 +53,7 @@ test.describe('startup', () => {
 
   test('recovers when the sky fails once, and the SDK environment is none the worse', async ({ page, observed }) => {
     let attempts = 0;
-    await observed.requests.stub(/puresky_512\.hdr/u, async (route) => {
+    await observed.requests.stub(/puresky_1k\.hdr/u, async (route) => {
       attempts += 1;
       if (attempts > 1) return 'continue';
       await route.abort('failed');

@@ -1,7 +1,7 @@
 import { Grabbed, VisibilityState, createSystem } from '@iwsdk/core';
 import type { Entity, World } from '@iwsdk/core';
 import type { AudioEngine, RoomAudioState } from '../audio/audio-engine.js';
-import { ANCHORS, ROOM, layoutToWorld, toScene } from '../environment/room-layout.js';
+import { ROOM, layoutToWorld, toScene } from '../environment/room-layout.js';
 import { createBodyView } from '../environment/bodies/index.js';
 import type { BodyView } from '../environment/bodies/index.js';
 import { createLooseProp } from '../environment/props/index.js';
@@ -9,6 +9,10 @@ import type { LoosePropView } from '../environment/props/index.js';
 import type { InteractionController } from '../interaction/index.js';
 import type { AppController } from '../runtime/app-controller.js';
 import { sampleActorPosition } from '../simulation/advance.js';
+import { createBunkMotion } from './bunk-motion.js';
+import { createControllerHaptics } from './haptics.js';
+import type { ConsequenceSpec } from '../simulation/consequences.js';
+import type { HouseholdKind } from '../audio/recipes.js';
 import type { AgentState, PropState, SharedControl, Vec3, WorldEvent } from '../simulation/types.js';
 import { LIMITS } from '../simulation/types.js';
 import { Inhabitant, QuietHoursState } from './components.js';
@@ -56,14 +60,8 @@ interface PropBinding { prop: PropState; entity: Entity; view: LoosePropView }
 const CONTROL_FIELDS = {
   ceiling_light: 'ceilingLight', curtain: 'curtain', window: 'window', door: 'door',
   laptop_lid: 'laptopLid', laptop_screen: 'laptopScreen',
+  wardrobe: 'wardrobe', drawer_a: 'drawerA', drawer_b: 'drawerB',
 } as const satisfies Record<SharedControl, keyof typeof QuietHoursState.schema>;
-const HOUSEHOLD: Record<string, { anchor: string; kind: 'click' | 'creak' | 'rustle' }> = {
-  SET_LIGHT: { anchor: 'light_switch', kind: 'click' },
-  SET_DOOR: { anchor: 'door_handle', kind: 'creak' },
-  SET_WINDOW: { anchor: 'window_latch', kind: 'creak' },
-  SET_CURTAIN: { anchor: 'curtain_pull', kind: 'rustle' },
-  SET_LAPTOP: { anchor: 'laptop', kind: 'click' },
-};
 
 /** Systems read the bus's current state; all view lifetime changes have a matching teardown. */
 export function registerAppSystems(deps: AppSystemDeps): AppSystems {
@@ -90,19 +88,29 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
         else audio.startAgentSound(change.actorId, change.sound, actor.position);
       }
       if (change.kind === 'control' || change.kind === 'actorBody' || change.kind === 'actorSpawn' || change.kind === 'actorRemove') roomDirty = true;
-      if (change.kind === 'actorZone' && event.derived) audio.playHousehold('step', change.position);
     }
     if (event.status === 'accepted') {
-      const sound = HOUSEHOLD[event.action];
-      if (sound) {
-        const anchor = ANCHORS.find((entry) => entry.id === sound.anchor);
-        if (anchor) audio.playHousehold(sound.kind, anchor.position);
+      // Every short sound is one `ACOUSTIC_EVENT`: the audio plays the record the agents hear, at the place it happened.
+      if (event.action === 'ACOUSTIC_EVENT') {
+        const sound = event.value as ConsequenceSpec['value'] | undefined;
+        // The knock waits for the leaf to reach the wood: the bunk motion times it with the swing.
+        if (event.target !== 'knock' && sound?.position && typeof sound.level === 'number') audio.playHousehold(event.target as HouseholdKind, sound.position, 0.6 + 0.6 * sound.level);
+      } else if (event.action === 'BUNK_CONTACT') {
+        const contact = event.value as { level?: number; before?: number; after?: number } | undefined;
+        bunk.doorChange(contact?.before ?? 0, contact?.after ?? 0, contact?.level ?? 0.5);
+      } else if (event.action === 'BED_VIBRATION' && (event.value as { source?: string } | undefined)?.source === 'body') {
+        bunk.berthActivity((event.value as { level?: number }).level ?? 0.25);
       }
       if (event.actorId === 'RESIDENT//00' && event.layer === 'human' && event.action !== 'WAIT') sensors.countInteraction();
     }
   };
   const unsubscribeEvent = controller.onSessionEvent(onEvent);
-  const unsubscribeReplaced = controller.onStateReplaced(() => { resync = true; audioResync = true; });
+  const unsubscribeReplaced = controller.onStateReplaced(() => { resync = true; audioResync = true; bunk.reset(); });
+  /** The bunk frame answers the door and the bodies on it; it never moves the camera. */
+  const bunk = createBunkMotion({
+    root: stage.room.root, audio, haptics: createControllerHaptics(world),
+    humanZone: () => controller.activeSession?.state.human.zoneId ?? null,
+  });
 
   function addBody(actor: AgentState): void {
     if (bodies.has(actor.actorId)) return;
@@ -195,6 +203,7 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
       const quality = snapshot.xrActive && mobile ? 'low' : 'high';
       if (stage.quality !== quality) {
         stage.setQuality(quality);
+        bunk.reset();
         resync = true;
       }
       if (session !== runtime) {
@@ -235,6 +244,7 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
         if (binding.entity.hasComponent(Grabbed)) continue;
         const point = layoutToWorld(binding.prop.position);
         binding.view.root.position.set(point.x, point.y, point.z);
+        bunk.displace(binding.view.root, binding.prop.position);
       }
       let first: BodyBinding | null = null, second: BodyBinding | null = null;
       for (const binding of bodies.values()) {
@@ -251,13 +261,15 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
         light.intensity = body.actor.emitter * 9;
       }
       stage.update(dt, time);
+      // A paused session keeps the frame where it is: nothing shakes or strikes until it runs again.
+      bunk.update(controller.getSnapshot().session?.paused === true ? 0 : dt);
     }
   }
 
   class AudioSyncSystem extends createSystem({}) {
     private paused = true;
     private readonly listener = { position: frame.pose.position, yaw: 0 };
-    private readonly roomState: RoomAudioState = { controls: { ceiling_light: 1, curtain: 1, window: 0, door: 0, laptop_lid: 1, laptop_screen: 0 }, bodies: [] };
+    private readonly roomState: RoomAudioState = { controls: { ceiling_light: 1, curtain: 1, window: 0, door: 0, laptop_lid: 1, laptop_screen: 0, wardrobe: 0, drawer_a: 0, drawer_b: 0 }, bodies: [] };
 
     update(): void {
       const runtime = controller.activeSession;

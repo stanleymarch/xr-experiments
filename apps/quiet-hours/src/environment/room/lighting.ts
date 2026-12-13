@@ -5,7 +5,7 @@
  */
 
 /**
- * Manifest id of the evening-overcast equirectangular sky (HDRTexture, 512x256). The id ends in
+ * Manifest id of the evening-overcast equirectangular sky (HDRTexture, 1024x512). The id ends in
  * `.hdr` on purpose: the SDK's environment chooses the HDR loader from the suffix of `src` before
  * it resolves a manifest key.
  */

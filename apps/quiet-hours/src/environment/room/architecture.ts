@@ -40,8 +40,8 @@ export function buildArchitecture(m: RoomMaterials): Architecture {
   }
   root.add(shell.finish('room-shell'));
   const trim = new GeometryBatch();
-  for (const x of [dx[0] - 0.028, dx[1] + 0.028]) trim.box({ x, y: ROOM.door.height / 2, z: 0.014 }, { x: 0.055, y: ROOM.door.height + 0.05, z: 0.035 }, m.trim);
-  trim.box({ x: (dx[0] + dx[1]) / 2, y: ROOM.door.height + 0.026, z: 0.014 }, { x: dx[1] - dx[0] + 0.11, y: 0.052, z: 0.035 }, m.trim);
+  for (const x of [dx[0] - 0.028, dx[1] + 0.028]) trim.box({ x, y: ROOM.door.height / 2, z: 0.014 }, { x: 0.055, y: ROOM.door.height + 0.05, z: 0.035 }, m.door);
+  trim.box({ x: (dx[0] + dx[1]) / 2, y: ROOM.door.height + 0.026, z: 0.014 }, { x: dx[1] - dx[0] + 0.11, y: 0.052, z: 0.035 }, m.door);
   for (const x of [0.018, w - 0.018]) trim.box({ x, y: 0.045, z: d / 2 }, { x: 0.035, y: 0.09, z: d }, m.wood);
   trim.box({ x: w / 2, y: 0.045, z: d - 0.018 }, { x: w, y: 0.09, z: 0.035 }, m.wood);
   const wy = win.openingY, wx = win.openingX;
@@ -49,13 +49,26 @@ export function buildArchitecture(m: RoomMaterials): Architecture {
   for (const y of [wy[0] + 0.025, wy[1] - 0.025]) trim.box({ x: (wx[0] + wx[1]) / 2, y, z: d + 0.008 }, { x: wx[1] - wx[0], y: 0.05, z: 0.1 }, m.trim);
   trim.box({ x: (wx[0] + wx[1]) / 2, y: win.sillY, z: d - 0.045 }, { x: wx[1] - wx[0] + 0.12, y: 0.035, z: 0.22 }, m.trim);
   root.add(trim.finish('room-joinery'));
+  // The leaf hangs from the hinge jamb toward the other one, whichever side of the opening that is.
   const door = new Group(); door.name = 'room-door-hinge'; door.position.set(ROOM.door.hingeX, 0, 0.012);
-  const leaf = placedBox('room-door-leaf', { x: (dx[1] - dx[0]) / 2, y: ROOM.door.height / 2, z: 0 }, { x: dx[1] - dx[0] - 0.012, y: ROOM.door.height - 0.008, z: ROOM.door.leafThickness }, m.trim); leaf.castShadow = true;
-  // Two panel fields a shade darker than the leaf: flat off-white in the doorway's shade read as a grey board.
-  for (const [centre, panelHeight] of [[0.64, 0.9], [1.52, 0.74]] as const) {
-    door.add(placedBox('room-door-panel', { x: (dx[1] - dx[0]) / 2, y: centre, z: ROOM.door.leafThickness / 2 + 0.002 }, { x: dx[1] - dx[0] - 0.22, y: panelHeight, z: 0.012 }, m.door));
+  const leafWidth = dx[1] - dx[0] - 0.008, side = ROOM.door.hingeX === dx[1] ? -1 : 1, lt = ROOM.door.leafThickness;
+  const leaf = placedBox('room-door-leaf', { x: side * leafWidth / 2, y: ROOM.door.height / 2, z: 0 }, { x: leafWidth, y: ROOM.door.height - 0.008, z: lt }, m.door); leaf.castShadow = true;
+  door.add(leaf);
+  // A steel door as in the room: one flat graphite leaf; a long stainless pull plate, and a lever
+  // over a key cylinder on each face. The room-side lever is the hold (local -z faces the room).
+  const far = leafWidth - 0.085, out = (face: number) => face * (lt / 2 + 0.006);
+  const lever = (face: number, name: string) => placedBox(name, { x: side * (far - 0.055), y: 1.02, z: face * (lt / 2 + 0.03) }, { x: 0.13, y: 0.02, z: 0.05 }, m.steel);
+  const faces = [-1, 1], levers = faces.map((face) => lever(face, face < 0 ? 'door_handle' : 'room-door-lever'));
+  const hardware = new GeometryBatch(), locks = new GeometryBatch();
+  hardware.box({ x: side * far, y: 1.38, z: out(-1) }, { x: 0.034, y: 0.3, z: 0.012 }, m.steel);
+  for (const [index, face] of faces.entries()) {
+    hardware.box({ x: side * far, y: 1.02, z: out(face) }, { x: 0.05, y: 0.05, z: 0.012 }, m.steel);
+    locks.box({ x: side * far, y: 0.93, z: out(face) }, { x: 0.028, y: 0.028, z: 0.012 }, m.brass);
+    if (face > 0) hardware.box({ x: side * (far - 0.055), y: 1.02, z: face * (lt / 2 + 0.03) }, { x: 0.13, y: 0.02, z: 0.05 }, m.steel);
+    else door.add(levers[index]);
   }
-  door.add(leaf); const handle = placedBox('door_handle', { x: dx[1] - dx[0] - 0.07, y: 1, z: 0.05 }, { x: 0.08, y: 0.018, z: 0.055 }, m.metal); door.add(handle); root.add(door);
+  door.add(hardware.finish('room-door-hardware')); door.add(locks.finish('room-door-locks')); root.add(door);
+  const handle = levers[0];
   const sash = new Group(); sash.name = 'room-window-sash'; const sp = toScene({ x: wx[0] + 0.05, y: wy[0] + 0.05, z: d }); sash.position.set(sp.x, sp.y, sp.z);
   const sw = wx[1] - wx[0] - 0.1, sh = wy[1] - wy[0] - 0.1;
   const sashBatch = new GeometryBatch();

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { buildScriptedDemo } from '../../../src/replay/index.js';
 import { DEMO_TITLE } from '../../../src/replay/scripted-demo.js';
-import { replayEvents, validateEnvelope } from '../../../src/simulation/replay.js';
+import { completeState, replayEvents, validateEnvelope } from '../../../src/simulation/replay.js';
 import type { RecordingDescriptor } from '../../../src/replay/index.js';
 import type { SessionEnvelope, WorldState } from '../../../src/simulation/types.js';
 
@@ -102,8 +102,14 @@ describe('authored offline demonstration', () => {
       // a replay keeps the initial pose, so everything else must reproduce the checkpoint.
       // A session shorter than the checkpoint interval ships none; its whole log must replay.
       const withoutPose = (state: WorldState): WorldState => ({ ...structuredClone(state), human: structuredClone(envelope.initialState.human) });
+      // A recording made before storage and the door's contact model replays onto its checkpoint once that
+      // checkpoint is completed; the aperture a history entry ended at is a sum there, so both sides drop it.
+      const withoutAperture = (state: WorldState): WorldState => ({ ...state, controlHistory: state.controlHistory.map(({ after: _after, ...entry }) => entry) });
       const last = envelope.checkpoints.at(-1);
-      if (last) expect(withoutPose(replayEvents(envelope.initialState, envelope.events.filter((event) => event.seq <= last.seq)))).toEqual(withoutPose(last.state));
+      if (last) {
+        const recorded = withoutAperture(withoutPose(completeState(structuredClone(last.state), envelope.initialState.controls)));
+        expect(withoutAperture(withoutPose(replayEvents(envelope.initialState, envelope.events.filter((event) => event.seq <= last.seq))))).toEqual(recorded);
+      }
       expect(replayEvents(envelope.initialState, envelope.events).nextSeq, 'the whole log replays').toBe(envelope.events.at(-1)!.seq + 1);
       expect(envelope.events.filter((event) => event.provenance?.provider === entry.provider).length, 'the cognitive decisions came from that provider').toBeGreaterThan(0);
     }

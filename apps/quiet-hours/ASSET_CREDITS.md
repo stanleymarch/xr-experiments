@@ -29,6 +29,12 @@
 
 Учёт `asset-credits.ts` отмечает export `--strict --scene`, метры, GLB Y-up и результат всех частей WT=ok, NM=0. Эти инварианты не измерялись заново при написании документации. Крышка ноутбука, клавиатура, экран и кабель собираются/артикулируются в TypeScript. Архитектура и мебель остаются параметрическими от room-layout; ткани, складки и нечеловеческие тела — авторская процедурная геометрия, не сторонние модели и не сгенерированные изображения людей.
 
+## Небо
+
+| Набор / источник | Автор | Права | Локальные файлы и байты | Изменения |
+|---|---|---|---|---|
+| [Kloppenheim 06 (Pure Sky)](https://polyhaven.com/a/kloppenheim_06_puresky) | Greg Zaal (original HDRI), Jarod Guest (sky edits) | [CC0-1.0](https://polyhaven.com/license) | `assets/hdri/kloppenheim_06_puresky_1k.hdr` — 1 173 154 | Поставляется как скачано: 1K Radiance HDR (1024×512, 32-bit RLE RGBE, значения выше 1 сохранены). Окно — единственный широкий вид комнаты, и в половинном размере его облака читаются как размытие: пасмурное вечернее небо с облаками и тёплым горизонтом. В приложении — фон сцены с интенсивностью 0,22 и environment IBL SDK с интенсивностью 0,06; оба компонента добавляются приложением после загрузки комнаты по ключу манифеста и повёрнуты на четверть оборота, чтобы окно смотрело на полосу облаков, а не на солнце. Воспроизводится [`tools/forma/bake-textures.mjs`](tools/forma/bake-textures.mjs). |
+
 ## Шрифты
 
 **Geologica**, copyright 2020 **The Geologisk Project Authors** ([проект](https://github.com/monokromskriftforlag/geologisk)), **SIL Open Font License 1.1**. Локальная лицензия: [`public/licenses/Geologica-OFL.txt`](public/licenses/Geologica-OFL.txt).

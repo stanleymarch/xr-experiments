@@ -1,8 +1,8 @@
 import type { ImportFailure } from '../runtime/contracts.js';
-import type { Change, Checkpoint, SessionEnvelope, WorldEvent, WorldState } from './types.js';
+import type { Change, Checkpoint, SessionEnvelope, SharedControls, WorldEvent, WorldState } from './types.js';
 import { HUMAN_ACTOR_ID, LIMITS } from './types.js';
 import { SessionEnvelopeSchema, WorldStateSchema, PersistedObservationSchema } from './schemas.js';
-import { applyChange, computeExtents } from './state.js';
+import { applyChange, computeExtents, createInitialState } from './state.js';
 
 /** Structural equality for plain domain data; independent of object key order. */
 export function equalData(a: unknown, b: unknown): boolean {
@@ -69,17 +69,42 @@ export function reduceRecordedEvent(state: WorldState, event: WorldEvent): void 
   state.simulationTimeMs = event.simulationTimeMs;
 }
 export function replayEvents(initialState: WorldState, events: readonly WorldEvent[], toSeq?: number): WorldState {
-  const state = structuredClone(initialState);
+  const state = completeState(structuredClone(initialState));
   for (const event of events) {
     if (toSeq !== undefined && event.seq > toSeq) break;
     reduceRecordedEvent(state, event);
   }
   return state;
 }
+/**
+ * A state saved before storage and the door's contact model gets what later
+ * code reads from every state: the closed storage it never had, and for each
+ * control-history entry the aperture it ended at, accumulated from the
+ * session's first controls. A state that already has both is returned as is.
+ */
+export function completeState<T extends WorldState>(state: T, initial?: Partial<SharedControls>): T {
+  const defaults = createInitialState().controls;
+  const controls = { ...defaults, ...state.controls } as SharedControls;
+  if (state.controlHistory.every((entry) => entry.after !== undefined)) return { ...state, controls };
+  const running = { ...defaults, ...initial };
+  const controlHistory = state.controlHistory.map((entry) => {
+    if (entry.after !== undefined) {
+      running[entry.target] = entry.after;
+      return entry;
+    }
+    const after = running[entry.target] + entry.delta;
+    running[entry.target] = after;
+    return { ...entry, after };
+  });
+  return { ...state, controls, controlHistory };
+}
+
 export function seekToTime(initialState: WorldState, checkpoints: readonly Checkpoint[], events: readonly WorldEvent[], simulationTimeMs: number): WorldState {
+  const first = completeState(initialState);
+  const saved = checkpoints.map((checkpoint) => ({ ...checkpoint, state: completeState(checkpoint.state, first.controls) }));
   let checkpoint: Checkpoint | undefined;
-  for (const candidate of checkpoints) if (candidate.simulationTimeMs <= simulationTimeMs && (!checkpoint || candidate.seq > checkpoint.seq)) checkpoint = candidate;
-  const state = structuredClone(checkpoint?.state ?? initialState);
+  for (const candidate of saved) if (candidate.simulationTimeMs <= simulationTimeMs && (!checkpoint || candidate.seq > checkpoint.seq)) checkpoint = candidate;
+  const state = structuredClone(checkpoint?.state ?? first);
   for (const event of events) {
     if (event.seq < state.nextSeq) continue;
     if (event.simulationTimeMs > simulationTimeMs) break;
@@ -93,7 +118,12 @@ function checkpointMatches(live: WorldState, checkpoint: Checkpoint): boolean {
   // Tracking is ephemeral, not an event stream. A checkpoint clock may be
   // later than its last event; advance it without deriving new events.
   const comparable = { ...live, human: checkpoint.state.human, simulationTimeMs: checkpoint.simulationTimeMs };
-  return checkpoint.state.nextSeq === checkpoint.seq + 1 && checkpoint.state.simulationTimeMs === checkpoint.simulationTimeMs && checkpoint.simulationTimeMs >= live.simulationTimeMs && equalData(comparable, checkpoint.state);
+  // The aperture a history entry ended at is completed for old recordings by adding deltas, which
+  // carries rounding: a checkpoint must prove the recorded change, not that sum.
+  const withoutAperture = (state: WorldState) => state.controlHistory.map(({ after: _after, ...entry }) => entry);
+  comparable.controlHistory = withoutAperture(comparable);
+  const recorded = { ...checkpoint.state, controlHistory: withoutAperture(checkpoint.state) };
+  return checkpoint.state.nextSeq === checkpoint.seq + 1 && checkpoint.state.simulationTimeMs === checkpoint.simulationTimeMs && checkpoint.simulationTimeMs >= live.simulationTimeMs && equalData(comparable, recorded);
 }
 
 /** Structural invariants only: replay never re-plans against current geometry. */
@@ -128,6 +158,9 @@ export function validateEnvelope(envelope: unknown, expectedLayoutVersion: numbe
   const parsed = SessionEnvelopeSchema.safeParse(envelope);
   if (!parsed.success) return { ok: false, failure: 'invalid', detail: parsed.error.issues[0]?.message ?? 'Invalid session envelope.' };
   const data = parsed.data as SessionEnvelope;
+  // A recording made before storage and the door's contact model is completed here, once, for every check below.
+  data.initialState = completeState(data.initialState);
+  data.checkpoints = data.checkpoints.map((checkpoint) => ({ ...checkpoint, state: completeState(checkpoint.state, data.initialState.controls) }));
   if (data.initialState.layoutVersion !== expectedLayoutVersion || data.session.layoutVersion !== expectedLayoutVersion || data.checkpoints.some((checkpoint) => checkpoint.state.layoutVersion !== expectedLayoutVersion)) return { ok: false, failure: 'layout-mismatch', detail: 'Session uses a different room layout.' };
   const invalid = (detail: string): Validation => ({ ok: false, failure: 'invalid', detail });
   const initialProblem = stateProblem(data.initialState);

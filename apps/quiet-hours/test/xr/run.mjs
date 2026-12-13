@@ -196,7 +196,7 @@ const press = async (name, moveToDistance) => {
   const select = xr('select', { device: 'controller-right', duration: 0.25 });
   return look.ok === true && select.ok === true;
 };
-/** The hand starts on the door side of the switch: arriving from the ladder side, its ray passes the bunk. */
+/** The hand starts on the wall above the switch, beside the door frame on the wardrobe's side, then flies the last 0.4 m. */
 const handAtDoorSide = () => xr('set-transform', { device: 'controller-right', position: { x: -0.35, y: 1.25, z: 0.25 } });
 const signals = () => {
   const state = runStep('signals.mjs');

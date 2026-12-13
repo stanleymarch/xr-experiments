@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HUMAN_ACTOR_ID, LIMITS } from '../../src/simulation/types.js';
-import { isValidPropPosition } from '../../src/simulation/spatial.js';
+import { findFreeSpot, isValidPropPosition, planPath } from '../../src/simulation/spatial.js';
 import { ZONES } from '../../src/environment/room-layout.js';
 import { A, B, MockProvider, rig } from '../unit/agents/fixtures.js';
 import type { AgentRig } from '../unit/agents/fixtures.js';
@@ -179,7 +179,7 @@ describe('hybrid scheduling and cancellation', () => {
   it('resumes after stop with a fresh actor observation and ignores duplicate notifications', async () => {
     const provider = new MockProvider(), test = setup(provider);
     test.state.agents[B].nextDueMs = 100_000;
-    test.state.human.position = { x: 1.56, y: 0, z: 0.1 };
+    test.state.human.position = { x: 0.44, y: 0, z: 0.1 };
     const result = test.host.submit(HUMAN_ACTOR_ID, { action: 'SET_LIGHT', target: 'ceiling_light', value: 0.1 });
     expect(result.status).toBe('accepted');
     test.runtime.notify(result.event);
@@ -273,8 +273,10 @@ describe('embodied realization through the shared executor', () => {
   });
   it('drops an intention after three real spatial rejections and logs recovery', async () => {
     const test = setup();
-    test.state.agents[A].position.x = 2.08;
-    test.state.agents[A].profile.preferences.form = 1;
+    test.state.agents[A].position.x = 2.12;
+    // Only the body matters here: every other inclination is held indifferent, so no drive comes before it.
+    // A porous body at scale 1.16 is what the form asks for; at the far edge of the berth it does not fit.
+    Object.assign(test.state.agents[A].profile.preferences, { illumination: 0.5, acousticActivity: 0.5, novelty: 0.5, space: 0.5, density: 0.5, contact: 0.5, stability: 0.5, form: 0.7 });
     await test.tick(0);
     await test.tick(1500);
     await test.tick(3000);
@@ -282,6 +284,45 @@ describe('embodied realization through the shared executor', () => {
     expect(test.runtime.getLab().behaviour.some((entry) => entry.action === 'DROP_INTENTION' && entry.motive === 'recovery:form')).toBe(true);
     await test.tick(4500);
     expect(test.events.filter((event) => event.actorId === A && event.action === 'RESIZE_BODY')).toHaveLength(3);
+  });
+  it('never grows past the ladder while it rests on the upper berth', async () => {
+    const test = setup();
+    const otherStart = { position: test.state.agents[B].position, zoneId: test.state.agents[B].zoneId };
+    const spot = findFreeSpot(test.state, 'upper_bed', test.state.agents[A].body.extents, A);
+    expect(spot).not.toBeNull();
+    Object.assign(test.state.agents[A], { zoneId: 'upper_bed', position: spot });
+    Object.assign(test.state.agents[A].profile.preferences, { illumination: 0.5, acousticActivity: 0.5, novelty: 0.5, space: 0.5, density: 0.5, contact: 0.5, stability: 0.5, form: 0.7 });
+    await test.tick(0);
+    await test.tick(1500);
+    await test.tick(1500);
+    // The other body is set back where it started, at rest: only the ladder is in question here.
+    Object.assign(test.state.agents[B], { motion: null, position: { ...otherStart.position }, zoneId: otherStart.zoneId, reservation: null });
+    // A porous body 1.155 times its size is the most the ladder takes in width; the form asks for 1.16.
+    expect(test.state.agents[A].body.scale).toBeLessThanOrEqual(1.155);
+    expect(test.events.some((event) => event.actorId === A && event.action === 'RESIZE_BODY' && event.status === 'accepted')).toBe(true);
+    expect(test.state.agents[A].zoneId).toBe('upper_bed');
+    expect(planPath(test.state, A, 'floor_zone_02'), 'the way down the ladder stays open').toMatchObject({ ok: true });
+  });
+  it('lights itself when it has been shut out of the switch for thirty seconds, and then leaves the light alone', async () => {
+    const test = setup(new MockProvider('local', () => '{"waitSec":600}'));
+    // RESIDENT//02 wants the room bright and is content with its body as it is; nobody here revises anything.
+    Object.assign(test.state.agents[B].profile.preferences, { illumination: 0.8, form: 0.5 });
+    // A dark room, and RESIDENT//01 kept indifferent where it stands at the near edge of the cabinet zone: with the visitor by the door there is no place left from which to reach the switch.
+    test.state.controls.ceiling_light = 0;
+    Object.assign(test.state.agents[A], { zoneId: 'cabinet_zone', position: { x: 0.93, y: 0, z: 0.66 } });
+    Object.assign(test.state.agents[A].profile.preferences, { illumination: 0.5, acousticActivity: 0.5, novelty: 0.5, space: 0.5, density: 0.5, contact: 0.5, stability: 0.5, form: 0.5 });
+    expect(planPath(test.state, B, 'entrance_zone'), 'the bright-loving body cannot get to the switch').toMatchObject({ ok: false, reason: 'OCCUPIED' });
+    const ownLight = (): number => test.events.filter((event) => event.actorId === B && event.action === 'SET_LOCAL_LIGHT').length;
+    await test.tick(0);
+    await test.tick(20_000);
+    expect(ownLight(), 'not at once: the corner may clear').toBe(0);
+    await test.tick(35_000);
+    expect(test.events.find((event) => event.actorId === B && event.action === 'SET_LOCAL_LIGHT')).toMatchObject({ status: 'accepted', motive: 'drive:strategy:own-light' });
+    expect(test.state.agents[B].emitter).toBeGreaterThan(0.05);
+    // Its own light is not adjusted to and fro: the light is left alone for a while, and the body is free to do other things.
+    await test.tick(75_000);
+    expect(ownLight()).toBe(1);
+    expect(test.events.filter((event) => event.actorId === B && event.action === 'SET_LIGHT')).toHaveLength(0);
   });
   it('answers a short sound from notified history after the source has already expired', async () => {
     const test = setup();
@@ -297,6 +338,8 @@ describe('embodied realization through the shared executor', () => {
   });
   it('renews a long-period hum before its thirty-second source expires', async () => {
     const test = setup();
+    // The light is nobody's business here: nothing pre-empts the hum to go and change it.
+    test.state.agents[B].profile.preferences.illumination = 0.5;
     test.host.applyRevision(A, { composition: { audience: 'self', acoustic: { principle: 'hum', gain: 0.06, frequencyHz: 180, periodSec: 60 } }, waitSec: 60 });
     await test.tick(0);
     await test.tick(10_000);

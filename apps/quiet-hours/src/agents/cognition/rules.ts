@@ -31,6 +31,8 @@ export function evaluateRule(rule: Pick<Rule, 'when'>, ctx: RuleContext): boolea
       const at = ctx.events?.find((event) => event.seq === composition.seq)?.simulationTimeMs ?? 0;
       return at <= now && now - at <= condition.withinSec * 1000;
     });
+    // A short sound made by someone else within the window: heard from the log, not from intent.
+    case 'soundHeard': return (ctx.events ?? []).some((event) => event.action === 'ACOUSTIC_EVENT' && event.status === 'accepted' && matches(event.actorId, condition.actor) && event.simulationTimeMs <= now && now - event.simulationTimeMs <= condition.withinSec * 1000);
   }
 }
 

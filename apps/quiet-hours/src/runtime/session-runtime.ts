@@ -11,10 +11,12 @@ import { advanceWorld, sampleActorPosition } from '../simulation/advance.js';
 import { applyAction, applyRevision } from '../simulation/apply-action.js';
 import { computeMetrics } from '../simulation/metrics.js';
 import { reduceRecordedEvent, seekToTime } from '../simulation/replay.js';
+import { arrivalSpecs, consequenceSpecs, echoedConsequence } from '../simulation/consequences.js';
 import {
   HUMAN_ACTOR_ID,
   LIMITS,
   type ActionContext,
+  type MotionState,
   type ActionCommand,
   type ActorId,
   type ActionResult,
@@ -56,6 +58,9 @@ const SHARED_CONTROLS: readonly string[] = [
   'door',
   'laptop_lid',
   'laptop_screen',
+  'wardrobe',
+  'drawer_a',
+  'drawer_b',
 ];
 
 function isSharedControlChange(event: WorldEvent): boolean {
@@ -83,6 +88,8 @@ export class SessionRuntime {
   private recorded: WorldEvent[] | null = null;
   /** Index of the next recorded event to apply while replaying. */
   private replayCursor = 0;
+  /** A recording made before the room answered out loud has no consequence events: playback answers for it, by the same rule. */
+  private echoConsequences = false;
   private pending: WorldEvent[] = [];
   private store: SessionStore | null = null;
   private metricsCache: SessionMetrics | null = null;
@@ -162,6 +169,7 @@ export class SessionRuntime {
   /** Replays load their recording here before the first tick. */
   loadRecording(events: WorldEvent[], checkpoints: Checkpoint[] = []): void {
     this.recorded = [...events];
+    this.echoConsequences = !events.some((event) => event.action === 'ACOUSTIC_EVENT');
     this.checkpoints = [...checkpoints];
     this.replayCursor = 0;
     this.events.length = 0;
@@ -190,7 +198,18 @@ export class SessionRuntime {
       reduceRecordedEvent(this.state, event);
       this.replayCursor += 1;
       this.afterApplied(event);
+      if (this.echoConsequences) this.echo(event);
     }
+  }
+
+  /** The room's answer to a recorded act: heard by the view, never written to the log. */
+  private echo(event: WorldEvent): void {
+    if (event.status !== 'accepted') return;
+    const arrival = event.derived ? event.changes.find((change) => change.kind === 'actorZone') : undefined;
+    const specs = arrival?.kind === 'actorZone'
+      ? arrivalSpecs(event.actorId, arrival.position, arrival.after, event.action as MotionState['kind'])
+      : consequenceSpecs(event, this.state);
+    for (const spec of specs) this.onEvent?.(echoedConsequence(event, spec));
   }
 
   private afterApplied(event: WorldEvent): void {

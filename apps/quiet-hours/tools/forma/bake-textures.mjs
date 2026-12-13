@@ -24,14 +24,14 @@ const sets = ['wood_floor', 'white_plaster_02', 'dark_wood'];
 /**
  * The sky stays a Radiance HDR: the scene reads it as its background and as its IBL source, and
  * the SDK only reads HDR as light. A featureless overcast panorama read as a blank panel in the
- * window; this partly cloudy evening sky keeps clouds and a warm horizon. Each side is halved: the
- * sky stays, most of the bytes go.
+ * window; this partly cloudy evening sky keeps clouds and a warm horizon. It ships at its 1K
+ * size: the window is the room's one wide view, and at half that its clouds read as blur.
  */
 const SKY = {
   source: '.tmp/sky/kloppenheim_06_puresky_1k.hdr',
   url: 'https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/kloppenheim_06_puresky_1k.hdr',
-  factor: 2,
-  target: 'public/assets/hdri/kloppenheim_06_puresky_512.hdr',
+  factor: 1,
+  target: 'public/assets/hdri/kloppenheim_06_puresky_1k.hdr',
 };
 if (process.argv.includes('--download')) {
   await mkdir('.tmp/textures', { recursive: true }); await mkdir('.tmp/fabric', { recursive: true });
@@ -207,6 +207,7 @@ function encodeSky({ width, height, linear }) {
 }
 
 await mkdir('public/assets/hdri', { recursive: true });
-const sky = resampleSky(readSky(await readFile(SKY.source)), SKY.factor);
-await writeFile(SKY.target, encodeSky(sky));
-console.log(SKY.target, (await stat(SKY.target)).size, `${sky.width}x${sky.height}`);
+const skySource = await readFile(SKY.source);
+const sky = SKY.factor === 1 ? null : resampleSky(readSky(skySource), SKY.factor);
+await writeFile(SKY.target, sky ? encodeSky(sky) : skySource);
+console.log(SKY.target, (await stat(SKY.target)).size, sky ? `${sky.width}x${sky.height}` : 'as downloaded');

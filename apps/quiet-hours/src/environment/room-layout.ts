@@ -9,7 +9,7 @@
  *
  * This module is pure data and pure functions: no Three, IWSDK or DOM.
  */
-import type { AABB, Vec3, ZoneId } from '../simulation/types.js';
+import type { AABB, SharedControls, Vec3, ZoneId } from '../simulation/types.js';
 
 export const LAYOUT_VERSION = 1;
 
@@ -46,12 +46,15 @@ export type ControlId =
   | 'window'
   | 'curtain'
   | 'laptop_lid'
-  | 'laptop_screen';
+  | 'laptop_screen'
+  | 'wardrobe'
+  | 'drawer_a'
+  | 'drawer_b';
 
 export interface AnchorDef {
   id: string;
   control: ControlId;
-  /** Layout-space point a hand or ray must reach (<= LIMITS.reach). */
+  /** Layout-space point a hand or ray must reach: within `LIMITS.reach` for an inhabitant, `LIMITS.humanReach` for the visitor. */
   position: Vec3;
   /** Interaction origin the human stands/sits at to use it. */
   approachZones: ZoneId[];
@@ -95,8 +98,8 @@ export interface ViewpointDef {
  * Shared controls (`WorldState.controls`) are all apertures on 0..1 with the
  * same meaning: 1 = fully open, 0 = closed. `curtain` 1 = pulled aside,
  * 0 = drawn across the window; `window` 1 = open sash; `door` 1 = open leaf
- * (opens outward); `laptop_lid` 1 = fully open. `ceiling_light` and
- * `laptop_screen` are levels on 0..1.
+ * (hinged by the bunk: it opens into the room along the bunk's aisle face);
+ * `laptop_lid` 1 = fully open. `ceiling_light` and `laptop_screen` are levels on 0..1.
  *
  * The window opening tops out at 2.20 so its header stays under the soffit
  * edge (2.25); the cornice and the curtain rail hang below the soffit.
@@ -105,12 +108,22 @@ export const ROOM = {
   interior: { width: 2.3, depth: 3.35, height: 2.55 },
   wallThickness: 0.12,
   door: {
-    openingX: [0.65, 1.43] as [number, number],
+    openingX: [0.56, 1.28] as [number, number],
     height: 2.02,
-    hingeX: 0.65,
-    /** Opens outward so the leaf never covers the start position. */
-    swing: 'outward' as const,
-    leafThickness: 0.04,
+    /**
+     * Hinged on the bunk's side, as in the room: the leaf opens into the room
+     * along the bunk's aisle face, and the swing ends with that face on the
+     * frame, so every full opening is felt on both berths (the meeting is
+     * `doorContact` in simulation/sensations.ts). The sweep clears the
+     * wardrobe's corner and never covers the start position.
+     */
+    hingeX: 1.28,
+    /** Layout depth of the hinge axis, the leaf's centre plane, inside the wall opening. */
+    hingeZ: 0.012,
+    swing: 'inward' as const,
+    leafThickness: 0.045,
+    /** Leaf rotation about the hinge at aperture 1. */
+    maxSwingRad: Math.PI / 2,
   },
   window: {
     openingX: [0.65, 1.65] as [number, number],
@@ -179,7 +192,7 @@ export const ROOM = {
     /** Lid angle in radians at value=1 (about 105 degrees). */
     openAngle: 1.83,
   },
-  switch: { x: 1.56, y: 1.2, z: 0 },
+  switch: { x: 0.44, y: 1, z: 0 },
   curtain: { railY: 2.16, x: [0.58, 1.72] as [number, number], z: 3.27 },
 } as const;
 
@@ -199,8 +212,8 @@ const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const AISLE_X: [number, number] = [0.6, 1.26];
 
 export const ZONES: readonly ZoneDef[] = [
-  // A step aside toward the switch by the door, so the first control is within reach from the first moment.
-  { id: 'entrance_zone', kind: 'floor', rect: { x: AISLE_X, z: [0.06, 0.58] }, y: 0, capacity: 2, hostCollider: null, stand: v(1.08, 0, 0.32) },
+  // A step aside toward the switch by the door (it hangs on the wardrobe's side of the frame), so the first control is within reach.
+  { id: 'entrance_zone', kind: 'floor', rect: { x: AISLE_X, z: [0.06, 0.58] }, y: 0, capacity: 2, hostCollider: null, stand: v(0.76, 0, 0.26) },
   { id: 'cabinet_zone', kind: 'floor', rect: { x: AISLE_X, z: [0.64, 1.14] }, y: 0, capacity: 1, hostCollider: null },
   { id: 'floor_zone_01', kind: 'floor', rect: { x: AISLE_X, z: [1.2, 1.72] }, y: 0, capacity: 1, hostCollider: null },
   { id: 'floor_zone_02', kind: 'floor', rect: { x: AISLE_X, z: [1.8, 2.12] }, y: 0, capacity: 1, hostCollider: null },
@@ -224,13 +237,125 @@ export const PROP_SURFACES: readonly SurfaceDef[] = [
 ];
 
 export const ANCHORS: readonly AnchorDef[] = [
-  { id: 'light_switch', control: 'ceiling_light', position: v(1.56, 1.2, 0.03), approachZones: ['entrance_zone'] },
-  { id: 'door_handle', control: 'door', position: v(1.36, 1.0, 0.04), approachZones: ['entrance_zone'] },
+  { id: 'light_switch', control: 'ceiling_light', position: v(0.44, 1, 0.03), approachZones: ['entrance_zone'] },
+  { id: 'door_handle', control: 'door', position: v(0.71, 1.02, 0.04), approachZones: ['entrance_zone'] },
   { id: 'window_latch', control: 'window', position: v(1.15, 1.14, 3.32), approachZones: ['window_zone', 'far_bed'] },
   { id: 'curtain_pull', control: 'curtain', position: v(0.72, 1.3, 3.29), approachZones: ['window_zone', 'far_bed'] },
   { id: 'laptop', control: 'laptop_lid', position: v(1.66, 1.47, 0.9), approachZones: ['upper_bed', 'floor_zone_01', 'lower_bed'] },
   { id: 'laptop_screen', control: 'laptop_screen', position: v(1.66, 1.55, 0.9), approachZones: ['upper_bed', 'floor_zone_01', 'lower_bed'] },
+  // Storage everybody shares: the wardrobe's two leaves and one drawer in each nightstand.
+  { id: 'wardrobe_handle', control: 'wardrobe', position: v(0.56, 1, 0.68), approachZones: ['cabinet_zone'] },
+  { id: 'drawer_a_handle', control: 'drawer_a', position: v(0.48, 0.42, 1.45), approachZones: ['cabinet_zone', 'floor_zone_01'] },
+  { id: 'drawer_b_handle', control: 'drawer_b', position: v(0.48, 0.42, 2.05), approachZones: ['floor_zone_02'] },
 ];
+
+// ---------------------------------------------------------------------------
+// Storage (wardrobe leaves, nightstand drawers)
+// ---------------------------------------------------------------------------
+
+export const STORAGE = {
+  /** Apertures 0..1: 1 = both leaves open, a drawer pulled fully out. */
+  controls: ['wardrobe', 'drawer_a', 'drawer_b'] as const,
+  wardrobe: {
+    /** Each leaf hangs on the wardrobe's front face at one outer Z end; closed, it reaches `toward` the middle. */
+    leaves: [{ hingeZ: 0.3, toward: 1 }, { hingeZ: 1.06, toward: -1 }] as const,
+    leafDepth: 0.375,
+    leafThickness: 0.016,
+    /** Leaf rotation about its hinge at aperture 1, in radians, swinging toward the aisle (+X). */
+    openAngleRad: Math.PI * 0.53,
+    /** Height range of the leaves above the floor. */
+    y: [0.13, 1.81] as [number, number],
+    /** The handle: its height and how far its centre sits from the leaf's free end. */
+    handleY: 0.99,
+    handleInset: 0.045,
+  },
+  drawer: {
+    /** Travel of the drawer front toward the aisle at aperture 1, in metres. */
+    travel: 0.26,
+    /** The drawer box below the nightstand top: front panel height range and thickness, and the box's depth behind it. */
+    front: { y: [0.11, 0.53] as [number, number], thickness: 0.018 },
+    boxDepth: 0.34,
+  },
+  /** From this aperture a leaf counts as open and a drawer as out. */
+  openThreshold: 0.5,
+} as const;
+
+/** Where each leaf's handle is at aperture `aperture`: it swings with its leaf, from the front face out into the aisle. */
+export function wardrobeHandles(aperture: number): Vec3[] {
+  const front = ROOM.wardrobe.x[1] + 0.006, config = STORAGE.wardrobe, angle = aperture * config.openAngleRad, along = config.leafDepth - config.handleInset;
+  return config.leaves.map((leaf) => v(front + along * Math.sin(angle), config.handleY, leaf.hingeZ + leaf.toward * along * Math.cos(angle)));
+}
+
+/** The reach point of a storage control at the current apertures, for a body at `from`: the handle its hand would take. */
+export function storageHandle(control: 'wardrobe' | 'drawer_a' | 'drawer_b', controls: Partial<SharedControls>, from?: Vec3): Vec3 {
+  const anchor = ANCHORS.find((entry) => entry.control === control)!;
+  if (control === 'wardrobe' && (controls.wardrobe ?? 0) >= STORAGE.openThreshold) {
+    const handles = wardrobeHandles(1);
+    return from ? handles.reduce((best, handle) => (dist(handle, from) < dist(best, from) ? handle : best)) : handles[0];
+  }
+  return anchor.position;
+}
+
+/** Floor space the open storage occupies: each open leaf, each pulled-out drawer. A body's path must go around, or wait. */
+export function storageObstacles(controls: Partial<SharedControls>): AABB[] {
+  const front = ROOM.wardrobe.x[1], config = STORAGE.wardrobe, out: AABB[] = [];
+  if ((controls.wardrobe ?? 0) >= STORAGE.openThreshold) {
+    const reach = config.leafDepth * Math.sin(config.openAngleRad), fold = config.leafDepth * Math.abs(Math.cos(config.openAngleRad));
+    for (const leaf of config.leaves) {
+      const end = leaf.hingeZ - leaf.toward * fold;
+      out.push(box(front, config.y[0], Math.min(leaf.hingeZ, end) - config.leafThickness, front + reach, config.y[1], Math.max(leaf.hingeZ, end) + config.leafThickness));
+    }
+  }
+  const drawer = STORAGE.drawer;
+  for (const [control, stand] of [['drawer_a', ROOM.nightstandA], ['drawer_b', ROOM.nightstandB]] as const) {
+    if ((controls[control] ?? 0) < STORAGE.openThreshold) continue;
+    out.push(box(stand.x[1], drawer.front.y[0], stand.z[0] + 0.015, stand.x[1] + drawer.travel + drawer.front.thickness, drawer.front.y[1], stand.z[1] - 0.015));
+  }
+  return out;
+}
+
+/** A leaf is this much wider than its swing, in angle: its own thickness and a hand's clearance. */
+const LEAF_CLEARANCE_RAD = 0.14;
+
+/**
+ * Whether a body of footprint radius `radius` standing at `point` is where
+ * `control` would pass while it opens to `aperture`: inside the quarter-circle
+ * a leaf sweeps out from the wardrobe's face, or on the track a drawer runs
+ * along. A body the leaf would pass through is in the way; one it merely
+ * nears is not.
+ */
+export function inStorageSweep(control: 'wardrobe' | 'drawer_a' | 'drawer_b', aperture: number, point: Vec3, radius: number): boolean {
+  if (control === 'wardrobe') {
+    const front = ROOM.wardrobe.x[1], config = STORAGE.wardrobe, sweep = aperture * config.openAngleRad + LEAF_CLEARANCE_RAD;
+    return config.leaves.some((leaf) => {
+      const out = point.x - front, along = (point.z - leaf.hingeZ) * leaf.toward;
+      // Measured from the closed leaf, lying along the face, round to the open one. Behind the face nothing can be struck.
+      return out > -radius && Math.atan2(out, along) <= sweep && Math.hypot(out, along) - radius <= config.leafDepth;
+    });
+  }
+  const stand = control === 'drawer_a' ? ROOM.nightstandA : ROOM.nightstandB, drawer = STORAGE.drawer;
+  const run = (drawer.travel + drawer.front.thickness) * aperture;
+  return point.x + radius > stand.x[1] && point.x - radius < stand.x[1] + run
+    && point.z + radius > stand.z[0] && point.z - radius < stand.z[1];
+}
+
+/** One of the three parts that open: the wardrobe's leaves together, or one nightstand's drawer. */
+export type StorageControl = 'wardrobe' | 'drawer_a' | 'drawer_b';
+
+/** The box a body of `extents` occupies standing at `point`, its origin on the supporting surface. */
+const standingBox = (point: Vec3, extents: Vec3): AABB => ({ min: v(point.x - extents.x / 2, point.y, point.z - extents.z / 2), max: v(point.x + extents.x / 2, point.y + extents.y, point.z + extents.z / 2) });
+const overlaps = (a: AABB, b: AABB): boolean => (['x', 'y', 'z'] as const).every((axis) => Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]) > 1e-8);
+
+/**
+ * Whether a body standing at `point` is in the way of `control` opening to
+ * `aperture`: on the quarter-circle a leaf sweeps out, judged by the circle
+ * inscribed in its footprint, or where the part comes to rest, judged by its
+ * box. One test settles both where a body may rest and whether a part may open.
+ */
+export function storageStruck(control: StorageControl, aperture: number, point: Vec3, extents: Vec3): boolean {
+  const box = standingBox(point, extents);
+  return storageObstacles({ [control]: aperture }).some((obstacle) => overlaps(box, obstacle)) || inStorageSweep(control, aperture, point, Math.min(extents.x, extents.z) / 2);
+}
 
 // ---------------------------------------------------------------------------
 // Colliders and navigation
@@ -253,6 +378,20 @@ export const COLLIDERS: readonly ColliderDef[] = [
   { id: 'wall_x_min', box: box(-0.12, 0, -0.12, 0, 2.55, 3.47), floor: false, occluder: true },
   { id: 'wall_x_max', box: box(2.3, 0, -0.12, 2.42, 2.55, 3.47), floor: false, occluder: true },
 ];
+
+/** The widest body footprint radius that can take every climb between the floor and the beds; the ladder to the upper berth is narrower still. */
+export const TRANSFER_RADIUS = 0.3;
+
+/**
+ * How big a body can be and still get down from the berth it rests on: the
+ * narrowest of the climbs and the ladder out of it. On the floor nothing it
+ * does to itself can trap it, since every climb takes `TRANSFER_RADIUS`.
+ */
+export function exitLimits(zoneId: ZoneId): { radius: number; height: number } {
+  if ((zoneById(zoneId)?.y ?? 0) <= 0) return { radius: TRANSFER_RADIUS, height: Infinity };
+  const ways = NAV_EDGES.filter((edge) => (edge.kind === 'climb' || edge.kind === 'ladder') && (edge.a === zoneId || edge.b === zoneId));
+  return ways.reduce((narrowest, edge) => ({ radius: Math.min(narrowest.radius, edge.maxBodyRadius ?? Infinity), height: Math.min(narrowest.height, edge.maxBodyHeight ?? Infinity) }), { radius: TRANSFER_RADIUS, height: Infinity });
+}
 
 export const NAV_EDGES: readonly NavEdgeDef[] = [
   { id: 'entrance-cabinet', a: 'entrance_zone', b: 'cabinet_zone', kind: 'walk', waypoints: [v(0.93, 0, 0.58), v(0.93, 0, 0.64)] },
@@ -299,8 +438,8 @@ export const NAV_EDGES: readonly NavEdgeDef[] = [
     maxBodyRadius: 0.26,
   },
   { id: 'window-far', a: 'window_zone', b: 'far_bed', kind: 'walk', waypoints: [v(1.3, 0.45, 2.86), v(1.6, 0.45, 2.86)] },
-  { id: 'entrance-outside', a: 'entrance_zone', b: 'outside', kind: 'door', waypoints: [v(0.93, 0, 0.32), v(1.04, 0, 0.14), v(1.04, 0, -0.6)] },
-  { id: 'outside-entrance', a: 'outside', b: 'entrance_zone', kind: 'door', waypoints: [v(1.04, 0, -0.6), v(1.04, 0, 0.14), v(0.93, 0, 0.32)] },
+  { id: 'entrance-outside', a: 'entrance_zone', b: 'outside', kind: 'door', waypoints: [v(0.93, 0, 0.32), v(0.92, 0, 0.14), v(0.92, 0, -0.6)] },
+  { id: 'outside-entrance', a: 'outside', b: 'entrance_zone', kind: 'door', waypoints: [v(0.92, 0, -0.6), v(0.92, 0, 0.14), v(0.93, 0, 0.32)] },
 ];
 
 // ---------------------------------------------------------------------------
@@ -337,7 +476,7 @@ export const INITIAL_AGENTS = {
 } as const;
 
 export const VISITOR_ENTRY = { zoneId: 'entrance_zone', position: v(0.93, 0, 0.36), perception: 'neutral' };
-export const VISITOR_OUTSIDE_POSITION = v(1.04, 0, -0.6);
+export const VISITOR_OUTSIDE_POSITION = v(0.92, 0, -0.6);
 
 // ---------------------------------------------------------------------------
 // Pure helpers

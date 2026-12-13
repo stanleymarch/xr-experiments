@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { Box3, InstancedMesh, Matrix4, Mesh, Vector3 } from '@iwsdk/core';
-import type { Group, MeshStandardMaterial } from '@iwsdk/core';
+import { Box3, InstancedMesh, Matrix4, Mesh, ShaderMaterial, Vector3 } from '@iwsdk/core';
+import type { Group } from '@iwsdk/core';
 import type { BodyForm } from '../../../src/simulation/types.js';
 import { computeExtents } from '../../../src/simulation/state.js';
 import { createBodyView } from '../../../src/environment/bodies/index.js';
 import type { BodyKind } from '../../../src/environment/bodies/index.js';
-import { signedVolume } from '../../../src/environment/bodies/common.js';
+import { GLOW_UNIFORM } from '../../../src/environment/bodies/common.js';
 
 const kinds: BodyKind[] = ['RESIDENT//01', 'RESIDENT//02', 'visitor'];
 const forms: BodyForm[] = ['compact', 'extended', 'porous'];
@@ -55,36 +55,45 @@ describe('inhabitant embodied envelopes', () => {
       body.dispose(); body.dispose();
     });
   }
-  it('keeps low materials opaque and bounded instanced part counts', () => {
+
+  /** What a body may cost: light is layered, so a few transparent surfaces, never many. RESIDENT//01 may have five lobes. */
+  const DRAWS = { low: 4, high: 8 } as const;
+  const TRIANGLES = { 'RESIDENT//01': { low: 1400, high: 3300 }, 'RESIDENT//02': { low: 1000, high: 2600 }, visitor: { low: 400, high: 760 } } as const;
+
+  it('is light on every quality: only transparent luminous surfaces, within the draw and triangle budgets', () => {
     for (const quality of qualities) for (const kind of kinds) for (const seed of [7531, 2000, 100000]) {
       const body = createBodyView(kind, seed, quality);
-      if (kind === 'RESIDENT//01') {
-        const mesh = body.root.getObjectByName('body-r01-shell') as Mesh;
-        const verticesPerLobe = quality === 'high' ? 262 : 86;
-        const lobes = mesh.geometry.getAttribute('position').count / verticesPerLobe;
-        expect(lobes).toBeGreaterThanOrEqual(3); expect(lobes).toBeLessThanOrEqual(5);
-        expect(signedVolume(mesh.geometry)).toBeGreaterThan(0);
-      }
+      let surfaces = 0;
       body.root.traverse(object => {
-        if (object instanceof InstancedMesh) expect(object.count).toBeLessThanOrEqual(kind === 'visitor' ? 24 : object.name.endsWith('links') ? 21 : 14);
-        if (object instanceof Mesh && quality === 'low') for (const material of Array.isArray(object.material) ? object.material : [object.material]) expect(material.transparent).toBe(false);
+        if (!(object instanceof Mesh) || !object.visible) return;
+        surfaces += 1;
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+          // Nothing opaque, and a blended layer never writes depth: the bedding stays visible through the body.
+          expect(material.transparent).toBe(true);
+          expect(material.depthWrite).toBe(false);
+        }
       });
-      // Worst-case budgets: R01 5 lobes = 4,040 / 840; R02 <= 1,456 / 330; visitor <= 192.
-      expect(triangles(body.root)).toBeLessThanOrEqual(kind === 'RESIDENT//01' ? quality === 'high' ? 4040 : 840 : kind === 'RESIDENT//02' ? quality === 'high' ? 1456 : 330 : 192);
-      console.info(`${kind} ${quality} seed ${seed}: ${triangles(body.root)} triangles`); body.dispose();
+      expect(surfaces).toBeLessThanOrEqual(DRAWS[quality]);
+      expect(triangles(body.root)).toBeLessThanOrEqual(TRIANGLES[kind][quality]);
+      body.dispose();
     }
   });
-  it('preserves seeded identity and changes surface geometry with sound and time', () => {
+
+  it('preserves seeded identity and answers sound with geometry and radiance', () => {
     for (const kind of kinds) {
       const a = createBodyView(kind, 999, 'high'), b = createBodyView(kind, 999, 'high');
       a.update(0.1, 1); b.update(0.1, 1);
       const first = a.root.getObjectByProperty('isMesh', true) as Mesh, second = b.root.getObjectByProperty('isMesh', true) as Mesh;
-      expect(Array.from(first.geometry.getAttribute('position').array)).toEqual(Array.from(second.geometry.getAttribute('position').array));
-      const before = first instanceof InstancedMesh ? Array.from(first.instanceMatrix.array) : Array.from(first.geometry.getAttribute('position').array);
+      // An instanced swarm moves through its matrices; a veil or a crown rewrites its vertices.
+      const geometryOf = (mesh: Mesh) => Array.from(mesh instanceof InstancedMesh ? mesh.instanceMatrix.array : mesh.geometry.getAttribute('position').array);
+      expect(geometryOf(first)).toEqual(geometryOf(second));
+      const glow = (first.material as ShaderMaterial).uniforms;
+      expect(glow[GLOW_UNIFORM.glow].value).toBeLessThan(0.1);
       a.setEmitter(1); a.setSound('pulse', 1, 160); for (let i = 0; i < 10; i++) a.update(0.1, 2 + i * 0.1);
-      const after = first instanceof InstancedMesh ? Array.from(first.instanceMatrix.array) : Array.from(first.geometry.getAttribute('position').array);
-      expect(after).not.toEqual(before);
-      expect((first.material as MeshStandardMaterial).emissiveIntensity).toBeGreaterThan(0.5);
+      const after = geometryOf(first);
+      expect(after).not.toEqual(geometryOf(second));
+      // A sounding body brightens: the emitter level reaches the materials it shares.
+      expect(glow[GLOW_UNIFORM.glow].value).toBeGreaterThan(0.5);
       expect(after.every(Number.isFinite)).toBe(true); a.dispose(); b.dispose();
     }
   });

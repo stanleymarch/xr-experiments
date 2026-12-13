@@ -1,8 +1,33 @@
-import { zoneById } from '../environment/room-layout.js';
+import { ZONES, rectContains, zoneById } from '../environment/room-layout.js';
 import { listAffordances } from '../simulation/apply-action.js';
 import { sampleActorPosition } from '../simulation/advance.js';
+import { bunkSensations } from '../simulation/sensations.js';
 import { HUMAN_ACTOR_ID, LIMITS } from '../simulation/types.js';
-import type { ActorId, AgentObservation, ExperienceMode, FreqBand, ObservationChange, ObservationOther, PhysicalFeatures, WorldEvent, WorldState } from '../simulation/types.js';
+import type { ActorId, AgentObservation, ExperienceMode, FreqBand, HeardSound, ObservationChange, ObservationOther, PhysicalFeatures, Vec3, WorldEvent, WorldState } from '../simulation/types.js';
+
+const round3 = (value: number): number => Math.round(value * 1000) / 1000;
+
+/**
+ * The short sounds a body at `position` still hears: every accepted
+ * `ACOUSTIC_EVENT` within the hearing window, quieter with distance, newest
+ * last. A spatially fine sense also knows how far each one was.
+ */
+export function heardSounds(position: Vec3, now: number, events: readonly WorldEvent[] | undefined, fine: boolean): HeardSound[] {
+  const heard: HeardSound[] = [];
+  for (let index = (events?.length ?? 0) - 1; index >= 0 && heard.length < LIMITS.heard; index -= 1) {
+    const event = events![index], ageMs = now - event.simulationTimeMs;
+    if (ageMs > LIMITS.hearingSec * 1000) break;
+    if (event.action !== 'ACOUSTIC_EVENT' || event.status !== 'accepted' || ageMs < 0) continue;
+    const value = event.value as { by?: string; level?: number; position?: Vec3 } | undefined;
+    if (!value?.position || typeof value.level !== 'number') continue;
+    const distance = Math.hypot(value.position.x - position.x, value.position.y - position.y, value.position.z - position.z);
+    heard.unshift({
+      kind: event.target ?? 'sound', by: value.by ?? event.actorId, level: round3(value.level / (1 + distance)),
+      ...(fine ? { distanceM: round3(distance) } : {}), ageSec: Math.round(ageMs) / 1000, seq: event.seq, causeSeq: event.causeSeq ?? event.seq,
+    });
+  }
+  return heard;
+}
 
 /** How far an inhabitant's emitter reaches onto someone else's surface, in metres. */
 export const EMITTER_REACH_M = 2;
@@ -22,7 +47,8 @@ export function perceivedLight(state: WorldState, actorId: ActorId, now: number)
     const point = sampleActorPosition(state, other.actorId, now);
     light = Math.max(light, other.emitter * Math.max(0, 1 - Math.hypot(point.x - position.x, point.z - position.z) / EMITTER_REACH_M));
   }
-  return light;
+  // The lower berth lies under the upper one: less of the lamp's light reaches it.
+  return actor.zoneId === 'lower_bed' ? Math.round(light * 0.6 * 1000) / 1000 : light;
 }
 
 export interface ObservationOptions {
@@ -50,12 +76,24 @@ export function buildObservation(state: WorldState, actorId: ActorId, options: O
     if (event.status !== 'accepted' || event.actorId === actorId || event.seq <= (options.sinceSeq ?? -1) || event.simulationTimeMs > now) continue;
     for (const change of event.changes) if (change.kind === 'control') changes.push({ seq: event.seq, by: event.actorId, target: change.target, before: change.before, after: change.after, agoSec: (now - event.simulationTimeMs) / 1000 });
   }
+  const sensations = bunkSensations(state, agent.zoneId, now, options.events);
+  const heard = heardSounds(position, now, options.events, spatial);
   return {
     actorId, revision: state.revision, simTimeSec: now / 1000, mode: options.mode ?? 'C',
     self: { zone: agent.zoneId, scale: agent.body.scale, form: agent.body.form, emitter: agent.emitter, sound: agent.sound ? { preset: agent.sound.preset, gain: agent.sound.gain, frequencyHz: agent.sound.frequencyHz } : null, moving: agent.motion !== null, reservedZone: agent.reservation },
     profile: { preferences: { ...agent.profile.preferences }, rules: structuredClone(agent.profile.rules), composition: structuredClone(agent.profile.composition), memory: agent.profile.memory.map((note) => note.text) },
-    world: { ceilingLight: spatial ? Math.round(state.controls.ceiling_light * 4) / 4 : state.controls.ceiling_light, curtain: state.controls.curtain, window: state.controls.window, door: state.controls.door, laptop: { lid: state.controls.laptop_lid, screen: state.controls.laptop_screen }, localEmitters: Object.values(state.agents).filter((other) => other.present && other.emitter > 0).length, looseProps: Object.keys(state.props).length },
+    world: {
+      ceilingLight: spatial ? Math.round(state.controls.ceiling_light * 4) / 4 : state.controls.ceiling_light, curtain: state.controls.curtain, window: state.controls.window, door: state.controls.door,
+      laptop: { lid: state.controls.laptop_lid, screen: state.controls.laptop_screen }, localEmitters: Object.values(state.agents).filter((other) => other.present && other.emitter > 0).length, looseProps: Object.keys(state.props).length,
+      storage: { wardrobe: state.controls.wardrobe, drawer_a: state.controls.drawer_a, drawer_b: state.controls.drawer_b },
+      props: Object.values(state.props).map((prop) => ({
+        id: prop.id, by: prop.ownerId,
+        zone: ZONES.find((zone) => rectContains(zone.rect, prop.position.x, prop.position.z) && Math.abs(zone.y - prop.position.y) < 0.06)?.id ?? 'floor',
+      })),
+    },
     others, visitorsPresent: others.filter((other) => other.kind === 'visitor').length, changes: changes.slice(-12),
+    ...(sensations ? { sensations } : {}),
+    ...(heard.length ? { heard } : {}),
     dedications: Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId && other.profile.composition?.audience === actorId).map((other) => {
       const composition = other.profile.composition!, at = options.events?.find((event) => event.seq === composition.seq)?.simulationTimeMs ?? 0;
       return { from: other.actorId, summary: [composition.spatial?.principle, composition.light?.principle, composition.acoustic?.principle].filter(Boolean).join(', '), agoSec: Math.max(0, now - at) / 1000 };

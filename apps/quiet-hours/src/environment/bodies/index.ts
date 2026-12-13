@@ -21,7 +21,11 @@ export interface BodyView {
   dispose(): void;
 }
 
-/** Geometry budgets per view, counting instances rather than draw calls. */
+/**
+ * Elements per view, counting parts rather than draw calls: RESIDENT//01's
+ * glow lobes (fewest, most), RESIDENT//02's petals and filaments, and the
+ * visitor's motes.
+ */
 export const BODY_BUDGETS = { lobes: [3, 5], modules: 14, links: 21, fragments: 24 } as const;
 
 /** Animation only: all movement, form and volume decisions remain in simulation. */

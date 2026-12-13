@@ -2,6 +2,7 @@ import type { ActorId, AgentState, Vec3, WorldEvent, WorldState } from './types.
 import { LIMITS, OUTSIDE_ZONE_ID } from './types.js';
 import { exitCascadeChanges, newDerivedEvent } from './state.js';
 import { createMotion, planRoute, sampleMotion } from './spatial.js';
+import { arrivalSpecs, consequenceEvents } from './consequences.js';
 
 export function sampleActorPosition(state: WorldState, actorId: ActorId, simulationTimeMs: number): Vec3 {
   const actor = state.agents[actorId];
@@ -50,15 +51,17 @@ export function advanceWorld(state: WorldState, simulationTimeMs: number, option
       const motion = actor.motion;
       if (!motion || motion.startTimeMs + motion.durationMs > item.time) continue;
       if (motion.reservedZone === OUTSIDE_ZONE_ID && actor.kind === 'visitor') {
-        const event = newDerivedEvent(state, actor.actorId, 'LEAVE', item.time, exitCascadeChanges(state, actor.actorId, actor.zoneId, motion.to));
+        const event = newDerivedEvent(state, actor.actorId, 'LEAVE', item.time, exitCascadeChanges(state, actor.actorId, actor.zoneId, motion.to), undefined, { seq: motion.eventSeq });
         options.onDerived?.(event);
         continue;
       }
       const event = newDerivedEvent(state, actor.actorId, actor.exiting ? 'LEAVE' : motion.kind, item.time, [
         { kind: 'actorZone', actorId: actor.actorId, before: actor.zoneId, after: motion.reservedZone, position: motion.to },
         { kind: 'actorMotion', actorId: actor.actorId, motion: null },
-      ]);
+      ], undefined, { seq: motion.eventSeq });
       options.onDerived?.(event);
+      // A body arriving is heard in the room, and felt on the frame when it settles on a berth.
+      for (const consequence of consequenceEvents(state, event, arrivalSpecs(actor.actorId, motion.to, motion.reservedZone, motion.kind))) options.onDerived?.(consequence);
       if (actor.exiting && actor.kind === 'visitor' && actor.zoneId === 'entrance_zone') due.push({ time: item.time, actorId: actor.actorId, kind: 'exit' });
     } else {
       const exit = continueExit(state, actor, item.time);

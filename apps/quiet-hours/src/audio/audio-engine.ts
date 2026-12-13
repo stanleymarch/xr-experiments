@@ -79,8 +79,8 @@ export interface AudioEngine {
   updateListener(pose: ListenerPose): void;
   /** Room state for the per-source filter mapping. */
   setRoom(room: RoomAudioState): void;
-  /** Short domestic sound at a layout position. */
-  playHousehold(kind: HouseholdKind, position: Vec3): void;
+  /** Short domestic sound at a layout position; `gain` scales it, 1 by default. */
+  playHousehold(kind: HouseholdKind, position: Vec3, gain?: number): void;
   /** Continuous agent voice; false when refused (not started/paused/cap). */
   startAgentSound(
     actorId: ActorId,
@@ -316,12 +316,12 @@ class AudioEngineImpl implements AudioEngine {
     }
   }
 
-  playHousehold(kind: HouseholdKind, position: Vec3): void {
+  playHousehold(kind: HouseholdKind, position: Vec3, gain = 1): void {
     const ctx = this.ctx;
     const chain = this.chain;
     if (!ctx || !chain || this.paused || !isFiniteVec3(position)) return;
     const out = ctx.createGain();
-    out.gain.value = 1;
+    out.gain.value = clampGain(gain);
     const panner = this.createPanner(position);
     out.connect(panner);
     panner.connect(chain.input);

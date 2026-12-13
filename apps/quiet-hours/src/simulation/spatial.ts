@@ -1,6 +1,6 @@
 import {
-  ANCHORS, COLLIDERS, NAV_EDGES, PROP_SURFACES, ROOM, VISITOR_OUTSIDE_POSITION,
-  ZONES, ceilingY, dist, rectContains, zoneById,
+  ANCHORS, COLLIDERS, NAV_EDGES, PROP_SURFACES, ROOM, STORAGE, VISITOR_OUTSIDE_POSITION,
+  ZONES, ceilingY, dist, rectContains, storageObstacles, storageStruck, wardrobeHandles, zoneById,
 } from '../environment/room-layout.js';
 import type { Rect } from '../environment/room-layout.js';
 import type { AABB, ActorId, AgentState, MotionState, ReasonCode, Vec3, WorldState, ZoneId } from './types.js';
@@ -88,26 +88,43 @@ export function sweepHitsBox(a: Vec3, b: Vec3, sweep: BodySweep, box: AABB): boo
   const q = { x: a.x + (b.x - a.x) * hi, y: 0, z: a.z + (b.z - a.z) * hi };
   return segmentRectDistance(p, q, { x: [box.min.x, box.max.x], z: [box.min.z, box.max.z] }) < sweep.radius - EPS;
 }
-function segmentClear(state: WorldState, a: Vec3, b: Vec3, sweep: BodySweep, allowed: Set<string>): boolean {
-  if (pointSegmentDistanceXZ(state.human.position, a, b) < LIMITS.headSafetyRadius - EPS) return false;
-  return !COLLIDERS.some((collider) => collider.floor && !allowed.has(collider.id) && sweepHitsBox(a, b, sweep, collider.box));
+function segmentClear(state: WorldState, a: Vec3, b: Vec3, sweep: BodySweep, allowed: Set<string>, doorway = false): boolean {
+  // A body never crosses the circle around the visitor on its way. The doorway
+  // is the one way in and out: a guest may pass the visitor who stands in it,
+  // and from inside the circle a body may only walk out of it.
+  const radius = LIMITS.headSafetyRadius - EPS;
+  if (!doorway && Math.hypot(a.x - state.human.position.x, a.z - state.human.position.z) >= radius && pointSegmentDistanceXZ(state.human.position, a, b) < radius) return false;
+  if (COLLIDERS.some((collider) => collider.floor && !allowed.has(collider.id) && sweepHitsBox(a, b, sweep, collider.box))) return false;
+  // An open leaf and a pulled-out drawer are furniture for as long as they stand that way.
+  return !storageObstacles(state.controls).some((box) => sweepHitsBox(a, b, sweep, box));
 }
 export function actorCanReach(state: WorldState, actorId: ActorId, point: Vec3): boolean {
   const actor = state.agents[actorId];
   if (!actor?.present || !finiteVec(point)) return false;
   const anchor = ANCHORS.find((item) => dist(item.position, point) < EPS);
+  // The wardrobe's handles travel with its leaves: once open, they are the wardrobe's reach point.
+  const openHandle = state.controls.wardrobe >= STORAGE.openThreshold && wardrobeHandles(1).some((handle) => dist(handle, point) < 0.01);
+  if ((anchor || openHandle) && ANCHORS.find((item) => item.control === 'wardrobe')?.approachZones.includes(actor.zoneId)) return true;
   if (anchor?.approachZones.includes(actor.zoneId)) return true;
   return pointBoxDistance(point, bodyBox(actor.position, actor.body.extents)) <= LIMITS.reach + EPS;
 }
-export function humanCanReach(_state: WorldState, origin: Vec3, point: Vec3): boolean {
-  if (!finiteVec(origin) || !finiteVec(point) || dist(origin, point) > LIMITS.reach + EPS) return false;
-  return !COLLIDERS.some((collider) => {
-    if (!collider.occluder) return false;
+export function humanCanReach(state: WorldState, origin: Vec3, point: Vec3): boolean {
+  if (!finiteVec(origin) || !finiteVec(point) || dist(origin, point) > LIMITS.humanReach + EPS) return false;
+  const occluders = [
+    ...COLLIDERS.filter((collider) => collider.occluder).map((collider) => collider.box),
+    ...storageObstacles(state.controls),
+  ];
+  return !occluders.some((box) => {
     // Coarse furniture boxes contain their own controls; reaching a control
     // ends on that furniture rather than being occluded by its host.
-    if (pointBoxDistance(point, collider.box) < EPS || pointBoxDistance(origin, collider.box) < EPS) return false;
-    return segmentIntersectsBox(origin, point, collider.box);
+    if (pointBoxDistance(point, box) < EPS || pointBoxDistance(origin, box) < EPS) return false;
+    return segmentIntersectsBox(origin, point, box);
   });
+}
+/** Whether a body with these extents would stand inside storage that is open. */
+export function intersectsStorage(state: WorldState, position: Vec3, extents: Vec3): boolean {
+  const box = bodyBox(position, extents);
+  return storageObstacles(state.controls).some((obstacle) => boxesOverlap(box, obstacle));
 }
 export function zoneOccupancy(state: WorldState, zoneId: ZoneId): ZoneOccupancy {
   const actors = Object.values(state.agents).filter((actor) => actor.present);
@@ -120,6 +137,7 @@ export function bodyFits(state: WorldState, actor: { actorId: ActorId; zoneId: Z
   if (actor.zoneId !== OUTSIDE_ZONE_ID) {
     if (box.min.x < -EPS || box.max.x > ROOM.interior.width + EPS || box.min.z < -EPS || box.max.z > ROOM.interior.depth + EPS || box.min.y < -EPS) return 'OUT_OF_BOUNDS';
     if (COLLIDERS.some((collider) => collider.id !== zone?.hostCollider && boxesOverlap(box, collider.box))) return 'OUT_OF_BOUNDS';
+    if (intersectsStorage(state, actor.position, extents)) return 'OUT_OF_BOUNDS';
     for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) if (box.max.y + CEILING_MARGIN > ceilingY(x, z) + EPS) return 'OUT_OF_BOUNDS';
     if (actor.zoneId === 'lower_bed' && box.max.y > LOWER_BERTH_CLEARANCE + EPS) return 'OUT_OF_BOUNDS';
   }
@@ -138,7 +156,8 @@ function freeSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: Ac
   const zone = zoneById(zoneId);
   if (!zone) return [];
   const ix = zone.kind === 'surface' ? extents.x / 2 : 0, iz = zone.kind === 'surface' ? extents.z / 2 : 0;
-  const points: { p: Vec3; score: number; centre: number }[] = [];
+  // A body rests where nothing that can open would pass through it, even while everything is shut.
+  const points: { p: Vec3; score: number; centre: number; safe: boolean }[] = [];
   for (const x of gridAxis(zone.rect.x[0] + ix, zone.rect.x[1] - ix, 0.05)) {
     for (const z of gridAxis(zone.rect.z[0] + iz, zone.rect.z[1] - iz, 0.05)) {
       const p = { x, y: zone.y, z };
@@ -146,10 +165,10 @@ function freeSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: Ac
       if (Object.values(state.agents).some((other) => other.actorId !== actorId && other.motion && boxesOverlap(bodyBox(p, extents), bodyBox(other.motion.to, other.body.extents)))) continue;
       const distance = Math.hypot(x - state.human.position.x, z - state.human.position.z);
       if (distance < LIMITS.headSafetyRadius - EPS) continue;
-      points.push({ p, score: Math.min(1, distance), centre: Math.hypot(x - (zone.rect.x[0] + zone.rect.x[1]) / 2, z - (zone.rect.z[0] + zone.rect.z[1]) / 2) });
+      points.push({ p, score: Math.min(1, distance), centre: Math.hypot(x - (zone.rect.x[0] + zone.rect.x[1]) / 2, z - (zone.rect.z[0] + zone.rect.z[1]) / 2), safe: !STORAGE.controls.some((control) => storageStruck(control, 1, p, extents)) });
     }
   }
-  points.sort((a, b) => b.score - a.score || a.centre - b.centre);
+  points.sort((a, b) => Number(b.safe) - Number(a.safe) || b.score - a.score || a.centre - b.centre);
   return points.map((item) => item.p);
 }
 export function findFreeSpot(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): Vec3 | null {
@@ -161,6 +180,7 @@ export function isValidPropPosition(state: WorldState, position: Vec3, size: num
   if (!support) return false;
   const box = bodyBox({ ...position, y: position.y - size / 2 }, { x: size, y: size, z: size });
   if (COLLIDERS.some((collider) => collider.id !== support.hostCollider && boxesOverlap(box, collider.box))) return false;
+  if (storageObstacles(state.controls).some((obstacle) => boxesOverlap(box, obstacle))) return false;
   if (Object.values(state.agents).some((actor) => actor.present && boxesOverlap(box, bodyBox(actor.motion?.to ?? actor.position, actor.body.extents)))) return false;
   if (Object.values(state.props).some((prop) => prop.id !== ignorePropId && boxesOverlap(box, bodyBox({ ...prop.position, y: prop.position.y - prop.size / 2 }, { x: prop.size, y: prop.size, z: prop.size })))) return false;
   return support.id !== 'floor' || Math.hypot(position.x - state.human.position.x, position.z - state.human.position.z) >= LIMITS.headSafetyRadius - EPS;
@@ -187,14 +207,14 @@ function hosts(...zoneIds: string[]): Set<string> {
 export function someoneInTransit(state: WorldState, exceptId?: ActorId): boolean {
   return Object.values(state.agents).some((actor) => actor.present && actor.actorId !== exceptId && actor.motion !== null);
 }
-interface RouteNode { zone: ZoneId; point: Vec3; parent?: RouteNode; via?: readonly Vec3[] }
+interface RouteNode { zone: ZoneId; point: Vec3; parent?: RouteNode; via?: readonly Vec3[]; door?: boolean }
 function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodySweep, spots: Vec3[]): Vec3[] | null {
   const queue: RouteNode[] = [{ zone: actor.zoneId, point: actor.position }];
   const seen = new Set<string>();
   for (let cursor = 0; cursor < queue.length; cursor += 1) {
     const current = queue[cursor];
     if (current.zone === to) {
-      const target = spots.find((spot) => segmentClear(state, current.point, spot, sweep, hosts(to)));
+      const target = spots.find((spot) => segmentClear(state, current.point, spot, sweep, hosts(to), current.door));
       if (target) {
         const chain: RouteNode[] = [];
         for (let node = current; node.parent; node = node.parent) chain.push(node);
@@ -219,13 +239,13 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
       const internal = edge.kind === 'walk' ? new Set<string>() : hosts(edge.a, edge.b);
       const connector = hosts(current.zone);
       for (const host of internal) connector.add(host);
-      if (!segmentClear(state, current.point, waypoints[0], sweep, connector)) continue;
-      if (waypoints.some((point, index) => index > 0 && !segmentClear(state, waypoints[index - 1], point, sweep, internal))) continue;
+      if (!segmentClear(state, current.point, waypoints[0], sweep, connector, edge.kind === 'door')) continue;
+      if (waypoints.some((point, index) => index > 0 && !segmentClear(state, waypoints[index - 1], point, sweep, internal, edge.kind === 'door'))) continue;
       // Arrival waypoint belongs to the search state: distinct entries to a
       // zone can have different clear connectors. A failed shortest connector
       // must not suppress a valid route through another edge.
       seen.add(key);
-      queue.push({ zone: next, point: end, parent: current, via: waypoints });
+      queue.push({ zone: next, point: end, parent: current, via: waypoints, door: edge.kind === 'door' });
     }
   }
   return null;

@@ -26,7 +26,7 @@ import type {
 
 /** Largest linear envelope peak any agent voice produces (pre bus sum). */
 export const AGENT_VOICE_PEAK = 0.4;
-export type HouseholdKind = 'click' | 'creak' | 'rustle' | 'step';
+export type HouseholdKind = 'click' | 'creak' | 'rustle' | 'step' | 'knock' | 'drawer';
 
 export type AgentPreset = 'pulse' | 'hum' | 'rustle';
 
@@ -285,6 +285,57 @@ export function playStep(ctx: AudioContextLike, out: AudioNodeLike, when: number
   };
 }
 
+/**
+ * Wooden `knock`: the door leaf taking the bunk frame with it. A tone that
+ * drops in pitch over a band-limited crack of contact, then two fainter
+ * rebounds as the frame settles.
+ */
+export function playKnock(ctx: AudioContextLike, out: AudioNodeLike, when: number): OneShot {
+  const gain = ctx.createGain();
+  gain.connect(out);
+  const knock = ctx.createOscillator();
+  knock.type = 'triangle';
+  knock.frequency.setValueAtTime(190, when);
+  knock.frequency.setTargetAtTime(82, when, 0.02);
+  knock.connect(gain);
+  const crack = ctx.createBiquadFilter();
+  crack.type = 'bandpass';
+  crack.frequency.value = 1500;
+  crack.Q.value = 1.2;
+  const crackSource = ctx.createBufferSource();
+  crackSource.buffer = sharedNoise(ctx);
+  crackSource.loop = true;
+  const crackGain = ctx.createGain();
+  crackGain.gain.setValueAtTime(0.0001, when);
+  crackGain.gain.setTargetAtTime(0.2, when, 0.002);
+  crackGain.gain.setTargetAtTime(0, when + 0.012, 0.012);
+  crackSource.connect(crack);
+  crack.connect(crackGain);
+  crackGain.connect(gain);
+  // The frame answers twice more, each weaker and later than the last.
+  gain.gain.setValueAtTime(0.0001, when);
+  for (const [offset, level] of [[0, 1], [0.11, 0.5], [0.2, 0.28]] as const) {
+    gain.gain.setValueAtTime(0.0001, when + offset);
+    gain.gain.setTargetAtTime(level, when + offset, 0.003);
+    gain.gain.setTargetAtTime(0.0001, when + offset + 0.014, 0.022);
+  }
+  const end = when + 0.34;
+  knock.start(when);
+  crackSource.start(when);
+  knock.stop(end);
+  crackSource.stop(end);
+  return {
+    gain,
+    sources: [knock, crackSource],
+    nodes: [gain, knock, crack, crackSource, crackGain],
+    stop: (t) => {
+      knock.stop(t);
+      crackSource.stop(t);
+    },
+    endsAt: end + 0.02,
+  };
+}
+
 export function playHouseholdOneShot(
   ctx: AudioContextLike,
   kind: HouseholdKind,
@@ -300,6 +351,10 @@ export function playHouseholdOneShot(
       return playRustleOneShot(ctx, out, when);
     case 'step':
       return playStep(ctx, out, when);
+    case 'knock':
+      return playKnock(ctx, out, when);
+    case 'drawer':
+      return playRustleOneShot(ctx, out, when);
   }
 }
 

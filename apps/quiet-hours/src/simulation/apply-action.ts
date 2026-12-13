@@ -1,6 +1,7 @@
 import {
   INITIAL_AGENTS, VISITOR_OUTSIDE_POSITION, ZONES, adjacentZones, anchorByControl, dist, zoneById,
 } from '../environment/room-layout.js';
+import { STORAGE, storageHandle, storageObstacles, storageStruck } from '../environment/room-layout.js';
 import type { ControlId } from '../environment/room-layout.js';
 import {
   CognitiveRevisionSchema, CompositionInputSchema, RuleInputSchema,
@@ -11,8 +12,10 @@ import type {
   Vec3, WorldEvent, WorldState,
 } from './types.js';
 import { HUMAN_ACTOR_ID, LIMITS, OUTSIDE_ZONE_ID, PREFERENCE_KEYS } from './types.js';
+import { consequenceEvents, consequenceSpecs } from './consequences.js';
+import { initialPreferences } from './profiles.js';
 import {
-  commitEvent, computeExtents, defaultPreferences, exitCascadeChanges, newDerivedEvent, stableHash, toJsonData,
+  commitEvent, computeExtents, exitCascadeChanges, newDerivedEvent, stableHash, toJsonData,
 } from './state.js';
 import { planMemory } from './memory.js';
 import {
@@ -28,8 +31,11 @@ const ACTIONS: Record<ActionType, true> = {
   MODULATE_SOUND: true, PLACE_OBJECT: true, MOVE_OBJECT: true, REMOVE_OWN_OBJECT: true,
   INVITE_VISITOR: true, INVITE_INTENT: true, REQUEST_VISITOR_LEAVE: true,
   UPDATE_PREFERENCE: true, UPDATE_MEMORY: true, SET_RULES: true, SET_COMPOSITION: true,
-  BEGIN_COHABITATION: true,
+  BEGIN_COHABITATION: true, SET_STORAGE: true,
 };
+
+/** A standing visitor at the shoulders: what a leaf or a drawer front would push through. */
+const HUMAN_EXTENTS: Vec3 = { x: 0.4, y: 1.7, z: 0.3 };
 const PROP_SIZES = { token: 0.06, cloth: 0.16, container: 0.1 } as const;
 /** Invitation failures that consume the intention (a later revision may raise a new one). */
 const TERMINAL_INVITE: Partial<Record<ReasonCode, true>> = { BLOCKED: true, LIMIT_VISITORS: true, DOOR_CLOSED: true, BUSY: true, CAPACITY: true };
@@ -89,7 +95,7 @@ function spawnAgent(actorId: string, now: number, invitedBy?: string): AgentStat
     zoneId: resident?.zoneId ?? OUTSIDE_ZONE_ID, position: { ...(resident?.position ?? VISITOR_OUTSIDE_POSITION) },
     body: { scale: 1, form: 'compact', extents: computeExtents(actorId, 1, 'compact') },
     motion: null, reservation: null, emitter: 0, sound: null,
-    profile: { preferences: defaultPreferences(), rules: [], composition: null, memory: [], inviteIntent: false },
+    profile: { preferences: initialPreferences(actorId), rules: [], composition: null, memory: [], inviteIntent: false },
     perception: resident?.perception ?? 'neutral', visualSeed: stableHash(actorId), recentOutcomes: [],
     nextDueMs: now + (resident ? actorId === 'RESIDENT//01' ? 1500 : 4500 : 3000),
     intention: null, ...(invitedBy ? { invitedBy } : {}), leaveRequestedBy: null, exiting: false,
@@ -168,6 +174,24 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       if (Math.abs(state.controls.laptop_screen - value) < 0.01) reject('NO_CHANGE');
       requireReach(state, actorId, 'laptop_screen', ctx);
       return [{ kind: 'control', target: 'laptop_screen', before: state.controls.laptop_screen, after: value }];
+    }
+    case 'SET_STORAGE': {
+      // The wardrobe's leaves and the nightstands' drawers: one aperture each, taken at the handle a hand would hold.
+      const value = numeric(command.value, 0, 1), before = state.controls[command.target];
+      if (Math.abs(value - before) < 0.01) reject('NO_CHANGE');
+      const agent = human ? undefined : state.agents[actorId];
+      if (!canReach(state, actorId, storageHandle(command.target, state.controls, human ? ctx.humanOrigin : agent?.position), ctx)) reject('OUT_OF_REACH');
+      if (before < STORAGE.openThreshold && value >= STORAGE.openThreshold) {
+        // Nothing opens through a body, neither on the way nor where the part comes to rest.
+        const struck = (point: Vec3, extents: Vec3): boolean => storageStruck(command.target, value, point, extents);
+        const others = Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId);
+        const inTheWay = others.some((other) => (other.motion ? [other.position, other.motion.to] : [other.position]).some((point) => struck(point, other.body.extents)))
+          || (!human && struck(state.human.position, HUMAN_EXTENTS));
+        if (inTheWay) reject('OCCUPIED', 'A body stands where it would open.');
+        // Whoever opens it must have room to stand beside what opens.
+        if (agent && struck(agent.position, agent.body.extents)) reject('OCCUPIED', 'No room to stand beside what opens.');
+      }
+      return [{ kind: 'control', target: command.target, before, after: value }];
     }
     case 'PLAY_SOUND': case 'STOP_SOUND': case 'MODULATE_SOUND': {
       const agent = profileActor(state, actorId);
@@ -316,23 +340,30 @@ export function applyAction(state: WorldState, actorId: ActorId, command: Action
     }
     return { status: 'rejected', event };
   }
-  const derived: WorldEvent[] = [];
+  // What the room does with the act comes first in the log, each answer linked to the act by `causeSeq`.
+  const derived: WorldEvent[] = consequenceEvents(state, event, consequenceSpecs(event, state));
   const changedBody = command.action === 'RESIZE_BODY' || command.action === 'RECONFIGURE_BODY' ? state.agents[actorId] : undefined;
   const closedDoor = command.action === 'SET_DOOR' && command.value < LIMITS.doorOpenThreshold;
-  if (changedBody || closedDoor) {
+  // Storage that has just opened is furniture now: a route plotted before it existed may run through it.
+  const openedStorage = command.action === 'SET_STORAGE' && command.value >= STORAGE.openThreshold
+    && event.changes.some((change) => change.kind === 'control' && change.before < STORAGE.openThreshold);
+  if (changedBody || closedDoor || openedStorage) {
     for (const other of Object.values(state.agents).sort((a, b) => a.actorId.localeCompare(b.actorId))) {
       if (!other.motion) continue;
       const remaining = remainingPath(other.motion, state.simulationTimeMs);
       // A body's own transfer was validated for its old dimensions. Stop at
       // its last supported waypoint rather than carrying new bounds onward.
-      const blocked = changedBody ? other.actorId === changedBody.actorId || pathHitsBox(remaining, { radius: footprintRadius(other.body.extents), height: other.body.extents.y }, bodyBox(changedBody.position, changedBody.body.extents)) : pathCrossesDoor(remaining);
+      const sweep = { radius: footprintRadius(other.body.extents), height: other.body.extents.y };
+      const blocked = changedBody ? other.actorId === changedBody.actorId || pathHitsBox(remaining, sweep, bodyBox(changedBody.position, changedBody.body.extents))
+        : pathCrossesDoor(remaining) || (openedStorage && storageObstacles(state.controls).some((box) => pathHitsBox(remaining, sweep, box)));
       if (!blocked) continue;
       const rest = lastRestingWaypoint(other.motion, state.simulationTimeMs, other.zoneId);
+      const cause = { seq: event.seq, decisionId: event.decisionId };
       derived.push(newDerivedEvent(state, other.actorId, 'MOVE', state.simulationTimeMs, [
         { kind: 'actorMotion', actorId: other.actorId, motion: null },
         { kind: 'actorZone', actorId: other.actorId, before: other.zoneId, after: rest.zone, position: rest.point },
-      ]));
-      if (other.kind === 'visitor' && rest.zone === OUTSIDE_ZONE_ID) derived.push(newDerivedEvent(state, other.actorId, 'LEAVE', state.simulationTimeMs, exitCascadeChanges(state, other.actorId, rest.zone, rest.point)));
+      ], undefined, cause));
+      if (other.kind === 'visitor' && rest.zone === OUTSIDE_ZONE_ID) derived.push(newDerivedEvent(state, other.actorId, 'LEAVE', state.simulationTimeMs, exitCascadeChanges(state, other.actorId, rest.zone, rest.point), undefined, cause));
     }
   }
   return derived.length ? { status: 'accepted', event, derived } : { status: 'accepted', event };
@@ -410,6 +441,7 @@ export function listAffordances(state: WorldState, actorId: ActorId, humanOrigin
   probe({ action: 'SET_WINDOW', target: 'window', value: state.controls.window > 0.5 ? 0 : 1 });
   probe({ action: 'SET_DOOR', target: 'door', value: state.controls.door > 0.5 ? 0 : 1 });
   probe({ action: 'SET_LAPTOP', target: 'laptop', value: state.controls.laptop_lid > 0.5 ? 0 : 1 });
+  for (const target of STORAGE.controls) probe({ action: 'SET_STORAGE', target, value: state.controls[target] > 0.5 ? 0 : 1 });
   for (const zone of ZONES) probe({ action: 'PLACE_OBJECT', target: zone.id, value: { kind: 'token' } }, ['token', 'cloth', 'container']);
   for (const prop of Object.values(state.props)) {
     const reachable = canReach(state, actorId, prop.position, context);

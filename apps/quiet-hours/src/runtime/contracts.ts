@@ -20,6 +20,7 @@ import type {
   ProvenanceInfo,
   ProviderStatus,
   RevisionResult,
+  Sensation,
   SessionMetadata,
   SessionMetrics,
   SessionSummary,
@@ -76,6 +77,8 @@ export interface DecisionLogEntry {
   modelId?: string;
   provider?: string;
   note?: string;
+  /** Door vibration still fading where the actor rested when it decided; absent when it felt none. */
+  sensations?: Sensation[];
 }
 
 export interface BehaviourLogEntry {
@@ -157,6 +160,8 @@ export interface AgentView {
   kind: 'resident' | 'visitor';
   present: boolean;
   zoneId: string;
+  /** Body origin in layout metres. */
+  position: Vec3;
   scale: number;
   form: string;
   emitter: number;
@@ -169,14 +174,16 @@ export interface AgentView {
   compositionAudience: 'self' | ActorId;
   memoryCount: number;
   intention: string | null;
+  /** Door vibration the body takes through the bunk it rests on; absent off the bunk or once faded. */
+  sensations?: Sensation[];
 }
 
 export interface WorldView {
   controls: SharedControls;
   agents: AgentView[];
   humanStance: 'floor' | 'lower_bed' | 'upper_bed';
-  /** Where the visitor's body is in the room, in layout metres, and the zone that holds it. */
-  human: { position: Vec3; zoneId: string | null };
+  /** Where the visitor's body is in the room, in layout metres, the zone that holds it and, on a berth, the door vibration it takes. */
+  human: { position: Vec3; zoneId: string | null; sensations?: Sensation[] };
   looseProps: number;
   visitors: number;
 }
@@ -379,6 +386,7 @@ export type SalientReason =
   | 'visitor-left'
   | 'leave-requested'
   | 'intention-failed'
+  | 'human-physical'
   | 'provider-ready';
 
 export interface AgentRuntime {

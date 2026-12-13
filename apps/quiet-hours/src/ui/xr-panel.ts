@@ -40,14 +40,15 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
   const latestNotice = safety.requireElementById<UIKit.Text>('safety-notice');
   const veil = safety.requireElementById<UIKit.Text>('veil-text');
   const labText = lab.requireElementById<UIKit.Text>('lab-text');
+  const labJournal = lab.requireElementById<UIKit.Text>('lab-journal');
   /** Labels that change only with the language. */
   const labels = [
     [safety.requireElementById<UIKit.Text>('exit-label'), 'exit'],
     [safety.requireElementById<UIKit.Text>('lab-label'), 'lab'],
-    [safety.requireElementById<UIKit.Text>('floor-return-label'), 'floorReturn'],
-    [safety.requireElementById<UIKit.Text>('upper-label'), 'upper'],
-    [safety.requireElementById<UIKit.Text>('window-bed-label'), 'windowBed'],
-    [safety.requireElementById<UIKit.Text>('reseat-label'), 'reseat'],
+    [safety.requireElementById<UIKit.Text>('floor-return-label'), 'xrFloor'],
+    [safety.requireElementById<UIKit.Text>('upper-label'), 'xrUpper'],
+    [safety.requireElementById<UIKit.Text>('window-bed-label'), 'xrWindowBed'],
+    [safety.requireElementById<UIKit.Text>('reseat-label'), 'xrReseat'],
     [safety.requireElementById<UIKit.Text>('cohabitation-label'), 'cohabitation'],
     [lab.requireElementById<UIKit.Text>('lab-close-label'), 'close'],
   ] as const satisfies readonly (readonly [UIKit.Text, TranslationKey])[];
@@ -66,7 +67,7 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
       previousLanguage = snapshot.language;
     }
     pause.setProperties({ text: t(view.pauseKey) });
-    mute.setProperties({ text: t(view.muteKey) });
+    mute.setProperties({ text: t(view.muteKey === 'unmute' ? 'xrSoundOn' : 'xrSoundOff') });
     status.setProperties({ text: `${snapshot.session?.mode ?? ''} / ${snapshot.session?.provenance ?? ''}\nr${snapshot.session?.revision ?? 0} / ${formatTime(snapshot.session?.simulationTimeMs ?? 0)}` });
     const notice = snapshot.notices[snapshot.notices.length - 1];
     latestNotice.setProperties({ text: notice ? noticeText(snapshot.language, notice) : '', display: notice ? 'flex' : 'none' });
@@ -83,11 +84,14 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
         `${t('scheduler')}: ${records?.scheduler.inFlight ? records.scheduler.activeActor ?? '' : '-'}`,
         ...Object.entries(records?.scheduler.nextDueSec ?? {}).map(([actor, due]) => `${actor}: ${due.toFixed(1)} s`),
         `${t('agents')}: ${snapshot.world?.agents.filter((agent) => agent.present).length ?? 0}`,
-        ...activeSensations(snapshot),
+        ...activeSensations(snapshot).slice(0, 3),
         `${t('decisions')}: ${records?.decisions.length ?? 0}`,
         `${t('behaviour')}: ${records?.behaviour.length ?? 0}`,
+      ].join('\n') });
+      labJournal.setProperties({ text: [
         `${t('journal')}:`,
-        ...(records ? journalLines(records.events, 6) : []),
+        ...(records ? journalLines(records.events, 5) : []),
+        '',
         t('labDisclaimer'),
       ].join('\n') });
     }

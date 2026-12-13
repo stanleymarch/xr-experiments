@@ -28,10 +28,13 @@ export function createMaterials(textures: RoomTextures): RoomMaterials {
       texture.needsUpdate = true;
     }
   }
+  // Furniture veneer is finer than the 2 m tile the parts are mapped with: four repeats keep the
+  // grain a texture rather than stripes.
+  for (const texture of Object.values(textures.wood)) texture.repeat.set(4, 4);
   return {
     floor: new MeshStandardMaterial({ map: textures.floor.color, normalMap: textures.floor.normal, roughnessMap: textures.floor.roughness, roughness: 0.9, normalScale: new Vector2(0.35, 0.35) }),
     plaster: new MeshStandardMaterial({ map: textures.plaster.color, normalMap: textures.plaster.normal, roughnessMap: textures.plaster.roughness, roughness: 1, normalScale: new Vector2(0.16, 0.16) }),
-    wood: new MeshStandardMaterial({ map: textures.wood.color, normalMap: textures.wood.normal, roughnessMap: textures.wood.roughness, color: 0xb5b0a7, roughness: 0.88, normalScale: new Vector2(0.25, 0.25) }),
+    wood: new MeshStandardMaterial({ map: textures.wood.color, normalMap: textures.wood.normal, roughnessMap: textures.wood.roughness, color: 0xb5b0a7, roughness: 1, normalScale: new Vector2(0.1, 0.1) }),
     trim: new MeshStandardMaterial({ color: 0xf0efe8, roughness: 0.55 }),
     door: new MeshStandardMaterial({ color: 0x45494c, metalness: 0.3, roughness: 0.52 }),
     steel: new MeshStandardMaterial({ color: 0xc2c7cb, metalness: 0.9, roughness: 0.24 }),

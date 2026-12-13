@@ -98,7 +98,10 @@ it cannot be authored in scenes.
 
 **Import Three.js from `@iwsdk/core`, never from `three`.** `@iwsdk/core`
 re-exports all of Three; importing `three` directly creates a duplicate instance
-and subtle breakage. Exception: `import type { GLTF } from 'three/addons/...'`.
+and subtle breakage. Exceptions: `import type { GLTF } from 'three/addons/...'`
+and the one addon the SDK does not re-export, `LightProbeGrid`
+(`src/environment/room/indirect.ts`): the app's `three` alias is the SDK's own
+module, so it is the same instance.
 
 ## Traps that produce silent failures
 
@@ -115,6 +118,10 @@ and subtle breakage. Exception: `import type { GLTF } from 'three/addons/...'`.
 | `DomeTexture`/`IBLTexture` authored in the scene file with a room file as `src` | the SDK loads it once, on its own 30-second attempt, outside the room's timeout and retries: on a slow link, console errors and no image-based light | add them in `createStage` after the room's load, with the manifest key as `src` (`installSkyEnvironment`); the key must end in `.hdr` |
 | An opaque background on `#ui-root`, or any other full-viewport layer        | the room is invisible behind the interface in every state, while the console is clean and every DOM test passes | `#ui-root` stays transparent; only the start screen and the boot cover are opaque. Prove a session with pixels (`browser screenshot`, or the e2e test "the 3D view") |
 | `ScreenSpace` given numbers                                    | clamped with a console warning                                           | it takes CSS strings: `'400px'`, `'25vw'`                                             |
+| Baked bounce read from the live scene | the probe volume doubles the direct light: the bulb, the sky background, panels and bodies are captured as light sources | bake only from the stand-in in `indirect.ts` (albedo of the opaque parts, its own copies of the real-time lights, no background); re-bake when a light-shaping control settles, never per frame |
+| Shadow maps re-rendered every frame in a static room | a shadow pass per frame for nothing | `shadow.autoUpdate = false` on both casters; `room-view.ts` sets `needsUpdate` only while a casting part moves or the caster changes |
+| A world panel sized by centimetres alone | text under 1 degree and buttons under 2.5 degrees at the room's real viewing distances (1.5–1.8 m) | size by distance, as `public/ui/*.uikitml` does: text of at least 3 cm and buttons of 7 cm at the scene's 0.9 scale, 12 mm between targets, a border of at least 3:1 |
+| Image-based light from the sky HDR indoors | blue daylight sheen on metal in a lamp-lit room | `IBLGradient` with the room's own tones (`roomIbl`), updated once per settled lamp state |
 
 ## Verify before you claim it works
 

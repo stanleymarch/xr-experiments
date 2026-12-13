@@ -1,9 +1,10 @@
-import { AssetManager, DomeTexture, IBLTexture, Texture } from '@iwsdk/core';
+import { AssetManager, ContactShadow, DomeTexture, Group, IBLGradient, Texture } from '@iwsdk/core';
 import type { Entity, Object3D, World } from '@iwsdk/core';
 import { createBedding, createCurtain, createDayClothes } from '../environment/soft-goods/index.js';
 import type { BeddingView, CurtainView } from '../environment/soft-goods/index.js';
+import { COLLIDERS, toScene } from '../environment/room-layout.js';
 import {
-  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_SKY_ROTATION_Y, ROOM_TEXTURE_IDS, SKY_IBL_INTENSITY, SKY_INTENSITY,
+  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_SKY_ROTATION_Y, ROOM_TEXTURE_IDS, SKY_INTENSITY, roomIbl,
 } from '../environment/room/room-view.js';
 import type { QualityPreset, RoomTextures, RoomView } from '../environment/room/room-view.js';
 import { createInitialState } from '../simulation/state.js';
@@ -13,9 +14,13 @@ export type StageQuality = QualityPreset;
 
 export interface Stage {
   readonly room: RoomView;
+  /** The baked bounce: whether it lights the room, its probe count, and the bakes so far. */
+  readonly indirect: { active: boolean; probes: number; bakes: number; lastMs: number };
   readonly entity: Entity;
   readonly quality: StageQuality;
   setQuality(preset: StageQuality): void;
+  /** Baked bounce on (a flat session) or off (an immersive session keeps the analytic fill). */
+  setBakedLight(on: boolean): void;
   setControls(controls: SharedControls): void;
   update(dt: number, time: number): void;
   dispose(): void;
@@ -32,15 +37,27 @@ interface SoftGoods {
  * The SDK's environment reads its sky by `src` once, on a single 30-second attempt of its own. So
  * the sky is not in the scene file: it is added here, once the room's load has put it in the asset
  * cache, and it is named by manifest key. The SDK then finds it cached and can neither fail nor
- * download it a second time, whatever the link did.
+ * download it a second time, whatever the link did. The image-based light is not that sky: a
+ * room-toned `IBLGradient` gives metal something indoor to reflect, and follows the lamp.
  */
-function installSkyEnvironment(world: World): void {
+function installSkyEnvironment(world: World): (lamp: number, aperture: number, colours: boolean) => void {
   const levelRoot = world.activeLevel.value;
-  const rotation = [0, ROOM_SKY_ROTATION_Y, 0];
-  levelRoot.addComponent(IBLTexture, { src: ROOM_SKY_ID, intensity: SKY_IBL_INTENSITY });
-  levelRoot.getVectorView(IBLTexture, 'rotation').set(rotation);
   levelRoot.addComponent(DomeTexture, { src: ROOM_SKY_ID, intensity: SKY_INTENSITY });
-  levelRoot.getVectorView(DomeTexture, 'rotation').set(rotation);
+  levelRoot.getVectorView(DomeTexture, 'rotation').set([0, ROOM_SKY_ROTATION_Y, 0]);
+  const first = roomIbl(0, 0);
+  levelRoot.addComponent(IBLGradient, { sky: first.sky, equator: first.equator, ground: first.ground, intensity: first.intensity });
+  // Edits apply next frame. A colour change rebuilds the PMREM target, so this runs once per
+  // settled lamp state, never per frame of a fade.
+  return (lamp, aperture, colours) => {
+    const next = roomIbl(lamp, aperture);
+    // A colour change rebuilds the PMREM target; an immersive session only moves the intensity.
+    if (colours) {
+      levelRoot.getVectorView(IBLGradient, 'sky').set(next.sky);
+      levelRoot.getVectorView(IBLGradient, 'equator').set(next.equator);
+      levelRoot.getVectorView(IBLGradient, 'ground').set(next.ground);
+    }
+    levelRoot.setValue(IBLGradient, 'intensity', next.intensity);
+  };
 }
 
 /** The room's origin already carries ROOM_ORIGIN_SCENE; soft goods use toScene locally. */
@@ -60,14 +77,35 @@ export function createStage(world: World): Stage {
   const sky = AssetManager.getAsset(ROOM_SKY_ID);
   if (!(sky instanceof Texture)) throw new Error(`Room sky not preloaded: ${ROOM_SKY_ID}`);
   let quality: StageQuality = 'high';
-  const room = createRoomView({ quality, textures, sky, camera: world.camera });
-  installSkyEnvironment(world);
+  const room = createRoomView({ quality, textures, sky, camera: world.camera, renderer: world.renderer });
+  const setRoomIbl = installSkyEnvironment(world);
   const entity = world.createTransformEntity(room.root, world.requireSceneEntity('room-root'));
   const oldCurtain = room.root.getObjectByName('room-curtain-folded-panel');
   if (oldCurtain) oldCurtain.visible = false;
+  // A soft blob where each floor-standing piece meets the floor: the contact cue that neither the
+  // baked bounce nor the single shadow map carries. One transparent quad per piece, no light.
+  const contactEntities = COLLIDERS.filter((collider) => collider.floor).map((collider) => {
+    const node = new Group();
+    const center = toScene({ x: (collider.box.min.x + collider.box.max.x) / 2, y: 0, z: (collider.box.min.z + collider.box.max.z) / 2 });
+    node.position.set(center.x, 0.004, center.z);
+    const shadow = world.createTransformEntity(node, entity);
+    shadow.addComponent(ContactShadow, {
+      size: [collider.box.max.x - collider.box.min.x + 0.14, collider.box.max.z - collider.box.min.z + 0.14],
+      opacity: 0.4,
+      color: [0.2, 0.14, 0.1, 1],
+    });
+    return shadow;
+  });
+  const indirect = { active: false, probes: room.probeCount, bakes: 0, lastMs: 0 };
+  let bakedLight = true;
   const controls = createInitialState().controls;
   let curtainOpen = controls.curtain;
   let soft = makeSoftGoods(quality);
+  room.setIndirectExtras(() => [soft.bedding.root, soft.clothes.root, soft.curtain.root]);
+  room.onIndirectSettle(() => {
+    indirect.bakes += 1; indirect.lastMs = Math.round(room.lastBakeSeconds * 1000); indirect.active = room.indirect;
+    setRoomIbl(controls.ceiling_light, controls.window * controls.curtain, bakedLight);
+  });
   let disposed = false;
 
   function makeSoftGoods(preset: StageQuality): SoftGoods {
@@ -94,8 +132,9 @@ export function createStage(world: World): Stage {
 
   for (const target of Object.keys(controls) as SharedControl[]) room.setControl(target, controls[target]);
   room.update(1, 0);
+  room.bakeIndirect();
   return {
-    room, entity,
+    room, entity, indirect,
     get quality() { return quality; },
     setQuality(preset) {
       if (quality === preset) return;
@@ -103,6 +142,12 @@ export function createStage(world: World): Stage {
       room.setQuality(preset);
       releaseSoftGoods();
       soft = makeSoftGoods(preset);
+      room.bakeIndirect();
+    },
+    setBakedLight(on) {
+      if (on === bakedLight) return;
+      bakedLight = on;
+      room.setIndirectEnabled(on);
     },
     setControls(next) {
       for (const target of Object.keys(controls) as SharedControl[]) {
@@ -122,6 +167,7 @@ export function createStage(world: World): Stage {
       if (disposed) return;
       disposed = true;
       releaseSoftGoods();
+      for (const shadow of contactEntities) shadow.destroy();
       entity.destroy();
       room.dispose();
     },

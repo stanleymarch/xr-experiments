@@ -1,20 +1,30 @@
 <meta preferred-color-scheme="dark" />
 <!--
-  World-space LAB counterpart on the Horizon kit. Literal text is ASCII only
-  (see safety.uikitml); the runtime LAB lines are written into #lab-text by
-  src/ui/xr-panel.ts.
+  World-space LAB counterpart on the Horizon kit: two columns, the room's state and the causal
+  journal, so the record stays legible (text of at least 1 degree at 1.5-1.8 m) without growing
+  taller than the wall above the beds. Sizes are centimetres at entity scale 1; the scene scales
+  the panel by 0.9. The panel faces +Z. Its action is a plain button (see safety.uikitml).
+  Literal text is ASCII only (see safety.uikitml); the runtime LAB lines are written into
+  #lab-text and #lab-journal by src/ui/xr-panel.ts.
 -->
 <style>
   @font-face { font-family: 'Geologica'; src: url('../assets/fonts/Geologica-Regular.ttf'); font-weight: 400; }
   @font-face { font-family: 'Unbounded'; src: url('../assets/fonts/unbounded-bold-latin.ttf'); font-weight: 700; }
-  .qh-lab-panel { width: 76; flex-direction: column; gap: 1.6; padding-top: 2.6; padding-right: 2.6; padding-bottom: 2.6; padding-left: 2.6; background-color: #1c1f24; color: #f2f3f5; border-color: #434a54; border-width: 0.08; border-radius: 4; }
-  .qh-lab-title { font-family: 'Unbounded'; font-weight: 700; font-size: 1.8; line-height: 1.2; color: #f2f3f5; }
-  .qh-lab-body { width: 70.8; font-family: 'Geologica'; font-weight: 400; font-size: 1.6; line-height: 1.45; color: #d3d7dd; white-space: pre-line; }
-  .qh-lab-close { height: 5.2; width: 26; justify-content: center; align-items: center; }
-  .qh-lab-label { font-family: 'Geologica'; font-weight: 400; font-size: 1.9; line-height: 1.2; width: 100%; text-align: center; }
+  .qh-lab-panel { width: 88; flex-direction: column; gap: 1.4; padding-top: 2.8; padding-right: 2.8; padding-bottom: 2.8; padding-left: 2.8; background-color: #1c1f24; color: #f2f3f5; border-color: #7c8591; border-width: 0.1; border-radius: 3; }
+  .qh-lab-title { font-family: 'Unbounded'; font-weight: 700; font-size: 3.4; line-height: 1.2; color: #f2f3f5; }
+  .qh-lab-columns { flex-direction: row; gap: 2.4; }
+  .qh-lab-body { width: 40; font-family: 'Geologica'; font-weight: 400; font-size: 2.9; line-height: 1.4; color: #d3d7dd; white-space: pre-line; }
+  .qh-lab-close { height: 8; width: 82.4; min-width: 0; padding-top: 0; padding-right: 0; padding-bottom: 0; padding-left: 0; justify-content: center; align-items: center; }
+  .qh-lab-action { background-color: #2b3037; border-color: #7c8591; border-width: 0.06; border-radius: 1.2; cursor: pointer; }
+  .qh-lab-action:hover { background-color: #3a414a; }
+  .qh-lab-action:active { background-color: #4a525d; }
+  .qh-lab-label { font-family: 'Geologica'; font-weight: 400; font-size: 3.2; line-height: 1.15; width: 100%; text-align: center; }
 </style>
 <Panel id="qh-lab" class="qh-lab-panel">
   <span class="qh-lab-title">LAB / QUIET HOURS</span>
-  <span id="lab-text" class="qh-lab-body">Generated record, not access to internal computation.</span>
-  <Button id="lab-close-button" class="qh-lab-close" variant="secondary"><ButtonLabel id="lab-close-label" class="qh-lab-label">Close</ButtonLabel></Button>
+  <div class="qh-lab-columns">
+    <span id="lab-text" class="qh-lab-body">Generated record, not access to internal computation.</span>
+    <span id="lab-journal" class="qh-lab-body">Generated record, not access to internal computation.</span>
+  </div>
+  <button id="lab-close-button" class="qh-lab-close qh-lab-action"><span id="lab-close-label" class="qh-lab-label">Close</span></button>
 </Panel>

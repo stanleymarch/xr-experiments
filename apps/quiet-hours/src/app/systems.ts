@@ -34,6 +34,15 @@ export function createLiveFrame(): LiveFrame {
   return { pose: { position: { x: 0.95, y: 1.6, z: 0.18 }, zoneId: 'entrance_zone', stance: 'floor', eyesY: 1.6, yaw: 0, received: false } };
 }
 
+/**
+ * `?quality=low|high` pins the quality preset, so a headset can be talked into the baked bounce
+ * for a device check; without it the device decides (mobile XR runs the low preset).
+ */
+const QUALITY_OVERRIDE = ((): 'low' | 'high' | null => {
+  const value = new URLSearchParams(typeof location === 'undefined' ? '' : location.search).get('quality');
+  return value === 'low' || value === 'high' ? value : null;
+})();
+
 export interface AppSystemDeps {
   world: World;
   controller: AppController;
@@ -72,6 +81,7 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
   let resync = true;
   let audioResync = true;
   let roomDirty = true;
+  let bakedLight = true;
   let session = controller.activeSession;
   const onEvent = (event: WorldEvent): void => {
     for (const change of event.changes) {
@@ -200,11 +210,17 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
       const runtime = controller.activeSession;
       const snapshot = controller.getSnapshot();
       const mobile = navigator.hardwareConcurrency <= 8 || devicePixelRatio > 2;
-      const quality = snapshot.xrActive && mobile ? 'low' : 'high';
+      const quality = QUALITY_OVERRIDE ?? (snapshot.xrActive && mobile ? 'low' : 'high');
       if (stage.quality !== quality) {
         stage.setQuality(quality);
         bunk.reset();
         resync = true;
+      }
+      // The baked bounce belongs to flat sessions: an immersive session keeps the analytic fill, so a
+      // bake's render-target switches never touch a headset frame (they cost FFR and MSAA).
+      if (bakedLight === snapshot.xrActive) {
+        bakedLight = !snapshot.xrActive;
+        stage.setBakedLight(bakedLight);
       }
       if (session !== runtime) {
         session = runtime;

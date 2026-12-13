@@ -282,9 +282,14 @@ try {
     const entry = captures.find((item) => item.name === name);
     return entry.image.window.clippedHigh <= 0.03 && entry.image.window.mean > entry.image.room.mean;
   }), ['entrance-lamp-off', 'entrance-lamp-full'].map((name) => { const entry = captures.find((item) => item.name === name); return [name, Number(entry.image.window.mean.toFixed(3)), Number(entry.image.window.clippedHigh.toFixed(4)), Number(entry.image.room.mean.toFixed(3))]; }));
-  // The sky is also the room's image-based light. The SDK takes it by manifest key once the room's
-  // own load has cached it, so it is there on every link, not only on a fast one.
-  check('the sky is the room\'s image-based light, faint and present in every state', captures.every((entry) => entry.state.ibl === 0.06), [...new Set(captures.map((entry) => String(entry.state.ibl)))]);
+  // The image-based light is the room's own: a gradient that follows the lamp (a lamp-off room keeps
+  // just enough to stay readable, the sky through the window adds its share), never the sky itself.
+  const iblOf = (name) => captures.find((entry) => entry.name === name)?.state.ibl ?? null;
+  check('the room\'s image-based light is present in every state and follows the lamp',
+    captures.every((entry) => entry.state.ibl !== null && entry.state.ibl >= 0.2 && entry.state.ibl <= 0.6)
+      && iblOf('entrance-lamp-full') > iblOf('entrance-lamp-half') && iblOf('entrance-lamp-half') > iblOf('entrance-lamp-off')
+      && iblOf('window-sky-only') > iblOf('window-night-sash-shut'),
+    ['off', 'half', 'full'].map((suffix) => [suffix, iblOf(`entrance-lamp-${suffix}`)]).concat([['night', iblOf('window-night-sash-shut')], ['sky', iblOf('window-sky-only')]]));
   for (const suffix of ['off', 'half', 'full']) {
     const entrance = captures.find((entry) => entry.name === `entrance-lamp-${suffix}`);
     const upper = captures.find((entry) => entry.name === `upper-lamp-${suffix}`);

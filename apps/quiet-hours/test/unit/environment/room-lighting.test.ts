@@ -2,13 +2,19 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  INDIRECT,
+  INDIRECT_CONTROLS,
+  ROOM_IBL,
   ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
-  SKY_IBL_INTENSITY,
   SKY_INTENSITY,
+  ceilingPool,
   glareIntensity,
   glareTextureData,
+  indirectLevels,
   lampOutput,
+  lampPoolData,
+  roomIbl,
   windowLight,
 } from '../../../src/environment/room/lighting.js';
 import { ROOM, VIEWPOINTS, dist } from '../../../src/environment/room-layout.js';
@@ -112,9 +118,21 @@ describe('evening overcast sky', () => {
     expect(ROOM_SKY_ROTATION_Y).toBeCloseTo(Math.PI / 2, 12);
     expect(SKY_INTENSITY).toBeGreaterThan(0);
     expect(SKY_INTENSITY).toBeLessThan(0.5);
-    // The image-based light is a faint bounce from outside, never a second lamp.
-    expect(SKY_IBL_INTENSITY).toBeGreaterThan(0);
-    expect(SKY_IBL_INTENSITY).toBeLessThan(SKY_INTENSITY);
+  });
+
+  it('gives metal an indoor room to reflect, one that follows the lamp', () => {
+    const off = roomIbl(0, 0), on = roomIbl(1, 0), open = roomIbl(0, 1);
+    // A lamp-off room stays dark, just readable: under half of the lit room's image-based light.
+    expect(off.intensity).toBeLessThan(on.intensity / 2);
+    expect(open.intensity).toBeGreaterThan(off.intensity);
+    expect(open.intensity).toBeLessThan(on.intensity);
+    for (const band of ['sky', 'equator', 'ground'] as const) {
+      expect(off[band][0]).toBeLessThan(on[band][0]);
+      expect(off[band][3]).toBe(1);
+    }
+    // The ceiling band is the warm one.
+    expect(on.sky[0]).toBeGreaterThan(on.sky[2]);
+    expect(roomIbl(Number.NaN, Number.NaN).intensity).toBe(ROOM_IBL.intensity.off);
   });
 
   it('lets the sky in only through an open sash and an open curtain', () => {
@@ -148,5 +166,54 @@ describe('evening overcast sky', () => {
     };
     const environment = Object.keys(scene.components ?? {}).filter((name) => /DomeTexture|IBLTexture/u.test(name));
     expect(environment).toEqual([]);
+  });
+});
+
+describe('baked indirect light', () => {
+  it('keeps every probe at least 5 cm inside the walls, centred in the room', () => {
+    const { width, height, depth } = ROOM.interior;
+    expect(width - INDIRECT.size.x).toBeGreaterThanOrEqual(0.1 - 1e-9);
+    expect(height - INDIRECT.size.y).toBeGreaterThanOrEqual(0.1 - 1e-9);
+    expect(depth - INDIRECT.size.z).toBeGreaterThanOrEqual(0.1 - 1e-9);
+    expect(INDIRECT.center).toEqual({ x: width / 2, y: height / 2, z: depth / 2 });
+  });
+
+  it('re-bakes only for controls that change how light bounces', () => {
+    expect([...INDIRECT_CONTROLS].sort()).toEqual(['ceiling_light', 'curtain', 'door', 'window']);
+  });
+
+  it('carries the real-time intensities into the stand-in, plus a far softer ceiling pool', () => {
+    expect(indirectLevels(1, 0)).toEqual({ lamp: lampOutput(1).light, ceiling: 1, daylight: 0 });
+    expect(indirectLevels(0.5, 0).lamp).toBe(18);
+    expect(indirectLevels(0, 1).daylight).toBe(windowLight(1).daylight);
+    expect(indirectLevels(1, 0).ceiling).toBeLessThan(indirectLevels(1, 0).lamp / 10);
+    expect(indirectLevels(Number.NaN, Number.NaN)).toEqual({ lamp: 0, ceiling: 0, daylight: 0 });
+  });
+
+  it('draws the ceiling pool only while the lamp is on', () => {
+    expect(ceilingPool(0)).toBe(0);
+    expect(ceilingPool(1)).toBe(INDIRECT.poolOpacity);
+    expect(ceilingPool(2)).toBe(INDIRECT.poolOpacity);
+    expect(ceilingPool(Number.NaN)).toBe(0);
+  });
+
+  it('fades the pool from a bright centre to nothing at the rim, with the cage bars as soft shadows', () => {
+    const { data, size } = lampPoolData(64, 10);
+    const texel = (x: number, y: number): number[] => { const i = (y * size + x) * 4; return [data[i], data[i + 1], data[i + 2], data[i + 3]]; };
+    const half = (size - 1) / 2;
+    const centre = texel(Math.round(half), Math.round(half));
+    // Opaque alpha everywhere (the material's opacity scales the pool), warm white, zero past the rim.
+    expect(centre[3]).toBe(255);
+    expect(centre[0]).toBeGreaterThan(240);
+    expect(texel(0, 0).slice(0, 3)).toEqual([0, 0, 0]);
+    for (let i = 0; i < data.length; i += 4) {
+      expect(data[i]).toBeGreaterThanOrEqual(data[i + 1]);
+      expect(data[i + 1]).toBeGreaterThanOrEqual(data[i + 2]);
+      expect(data[i + 3]).toBe(255);
+    }
+    // Half-way out, a texel on a bar is darker than one between two bars.
+    const onBar = texel(Math.round(half + half / 2), Math.round(half));
+    const betweenBars = texel(Math.round(half + (half / 2) * Math.cos(Math.PI / 10)), Math.round(half + (half / 2) * Math.sin(Math.PI / 10)));
+    expect(onBar[0]).toBeLessThan(betweenBars[0] * 0.8);
   });
 });

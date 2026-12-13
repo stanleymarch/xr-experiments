@@ -11,29 +11,39 @@ import {
   MeshBasicMaterial,
   PerspectiveCamera,
   PointLight,
+  PlaneGeometry,
   RGBAFormat,
   Scene,
   SphereGeometry,
   SpotLight,
+  SRGBColorSpace,
   Sprite,
   SpriteMaterial,
   Texture,
   UnsignedByteType,
   Vector3,
 } from '@iwsdk/core';
-import type { BufferGeometry, Material, Object3D } from '@iwsdk/core';
-import type { SharedControl } from '../../simulation/types.js';
+import type { BufferGeometry, Material, Object3D, WebGLRenderer } from '@iwsdk/core';
+import type { SharedControl, Vec3 } from '../../simulation/types.js';
 import { ROOM, ROOM_ORIGIN_SCENE, toScene } from '../room-layout.js';
 import { buildArchitecture } from './architecture.js';
 import { buildFurniture } from './furniture.js';
 import { buildFixtures } from './fixtures.js';
 import {
+  INDIRECT,
+  INDIRECT_CONTROLS,
+  LAMP_COLOR,
   SKY_INTENSITY,
+  ceilingPool,
   glareIntensity,
   glareTextureData,
+  indirectLevels,
   lampOutput,
+  lampPoolData,
   windowLight,
 } from './lighting.js';
+import { RoomIndirect } from './indirect.js';
+import type { IndirectSource } from './indirect.js';
 import { createMaterials } from './materials.js';
 import type { QualityPreset, RoomTextures } from './materials.js';
 
@@ -41,10 +51,11 @@ export type { RoomTextures, QualityPreset } from './materials.js';
 export { ROOM_TEXTURE_IDS } from './materials.js';
 export { ROOM_MODEL_IDS } from './fixtures.js';
 export {
+  ROOM_IBL,
   ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
   SKY_INTENSITY,
-  SKY_IBL_INTENSITY,
+  roomIbl,
 } from './lighting.js';
 /** Pooled native scene-space lights, parented to root. Position via toScene(). */
 export type LocalLight = PointLight;
@@ -56,6 +67,19 @@ export interface RoomView {
   localLights: LocalLight[];
   setVeil(active: boolean): void;
   update(dt: number, time: number): void;
+  /** True while the baked irradiance volume lights the room; it replaces the analytic hemisphere fill. */
+  readonly indirect: boolean;
+  /** Probes in the baked volume and the seconds the last bake took. */
+  readonly probeCount: number;
+  readonly lastBakeSeconds: number;
+  /** Soft goods that bounce light and live outside the root: the next bake copies them. */
+  setIndirectExtras(roots: () => readonly Object3D[]): void;
+  /** Switches the baked bounce on or off: flat sessions bake, an immersive session keeps the analytic fill. */
+  setIndirectEnabled(on: boolean): void;
+  /** Re-bakes the room's bounce from its current state. */
+  bakeIndirect(): void;
+  /** Runs after every bake: image-based light and status follow the settled room. */
+  onIndirectSettle(listener: () => void): void;
   interactionMeshes: Record<string, Object3D>;
   /** The ladder's rails and rungs as parentless meshes in root-local coordinates: the interaction layer gives each its own grab hold. */
   climbMeshes: Mesh[];
@@ -63,6 +87,9 @@ export interface RoomView {
 }
 
 const CONTROL_KEYS: SharedControl[] = ['ceiling_light', 'curtain', 'window', 'door', 'laptop_lid', 'laptop_screen', 'wardrobe', 'drawer_a', 'drawer_b'];
+
+/** Controls that move a part which casts into the shadow map; a level change alone does not. */
+const CASTING_MOVES: SharedControl[] = ['door', 'laptop_lid', 'wardrobe', 'drawer_a', 'drawer_b'];
 
 /**
  * Requires the twelve ROOM_TEXTURE_IDS, five ROOM_MODEL_IDS and the
@@ -75,6 +102,7 @@ export function createRoomView(options: {
   quality: QualityPreset;
   textures: RoomTextures;
   sky?: Texture;
+  renderer?: WebGLRenderer;
   camera?: PerspectiveCamera;
 }): RoomView {
   const root = new Group(); root.name = 'room'; root.position.set(ROOM_ORIGIN_SCENE.x, ROOM_ORIGIN_SCENE.y, ROOM_ORIGIN_SCENE.z);
@@ -82,8 +110,8 @@ export function createRoomView(options: {
   const architecture = buildArchitecture(materials), fixtures = buildFixtures(materials), furniture = buildFurniture(materials);
   root.add(architecture.root, furniture.root, fixtures.root);
   architecture.curtain.add(fixtures.detail);
-  // Approximately 3200 K source chromaticity; intensities come from lampOutput.
-  const ceiling = new SpotLight(0xffc58f, 0, 6, 1.5, 1, 2);
+  // Approximately 3500 K source chromaticity; intensities come from lampOutput.
+  const ceiling = new SpotLight(LAMP_COLOR, 0, 6, 1.5, 1, 2);
   ceiling.name = 'room-ceiling-light';
   const p = toScene({ x: ROOM.ceilingLamp.x, y: ROOM.ceilingLamp.y - 0.13, z: ROOM.ceilingLamp.z });
   ceiling.position.set(p.x, p.y, p.z);
@@ -104,6 +132,9 @@ export function createRoomView(options: {
   daylight.shadow.bias = -0.00008; daylight.shadow.normalBias = 0.006; daylight.shadow.radius = 4;
   daylight.shadow.camera.updateProjectionMatrix();
   root.add(daylight, daylight.target);
+  // The room is static between control changes: a shadow map is re-rendered only while a part
+  // that casts moves or the caster changes, never every frame.
+  ceiling.shadow.autoUpdate = false; daylight.shadow.autoUpdate = false;
   // Sky colour lights upward faces; the warm ground term is what lifts the ceiling.
   const fill = new HemisphereLight(0xf0eeea, 0xd8c9b4, 1); fill.name = 'room-diffuse-bounce'; root.add(fill);
   const corridorLight = new PointLight(0xe4d6ba, 0.25, 2.8, 2);
@@ -119,6 +150,53 @@ export function createRoomView(options: {
   const glare = new Sprite(glareMaterial); glare.name = 'room-lamp-glare';
   const bulbScene = toScene({ x: ROOM.ceilingLamp.x, y: ROOM.ceilingLamp.y - 0.075, z: ROOM.ceilingLamp.z });
   glare.position.set(bulbScene.x, bulbScene.y, bulbScene.z);
+  // The bulb's own light pooling on the ceiling: an additive decal under the cage, no extra light.
+  const poolData = lampPoolData();
+  const poolTexture = new DataTexture(poolData.data, poolData.size, poolData.size, RGBAFormat, UnsignedByteType);
+  poolTexture.colorSpace = SRGBColorSpace; poolTexture.needsUpdate = true;
+  const poolMaterial = new MeshBasicMaterial({ map: poolTexture, transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending, toneMapped: false });
+  const pool = new Mesh(new PlaneGeometry(INDIRECT.poolSize, INDIRECT.poolSize), poolMaterial);
+  pool.name = 'room-ceiling-pool'; pool.position.set(p.x, ROOM.ceilingLamp.y - 0.004, p.z); pool.rotation.x = Math.PI / 2;
+  root.add(pool);
+  // Bounced light: one irradiance volume, re-baked from a stand-in of the room (see indirect.ts).
+  const indirect = new RoomIndirect({
+    mount: root, center: toScene(INDIRECT.center), door: architecture.door,
+    // The leaf is proxied on its own pivot; the sash and the curtain are too thin to bounce.
+    skip: [architecture.door, architecture.sash, architecture.curtain],
+  });
+  let indirectExtras: () => readonly Object3D[] = () => [];
+  let indirectPending = false, indirectQuiet = 0, indirectSince = Infinity, indirectSeconds = 0, shadowDirty = true;
+  let indirectWanted = true, quality: QualityPreset = options.quality;
+  const settleListeners: (() => void)[] = [];
+  const at = (object: Object3D): Vec3 => ({ x: object.position.x, y: object.position.y, z: object.position.z });
+  const indirectSources = (): IndirectSource[] => {
+    const levels = indirectLevels(values.ceiling_light, values.window * values.curtain);
+    const sources: IndirectSource[] = [
+      { kind: 'spot', color: LAMP_COLOR, intensity: levels.lamp, position: at(ceiling), target: at(ceiling.target), angle: ceiling.angle, penumbra: ceiling.penumbra, decay: ceiling.decay, distance: ceiling.distance },
+      // A source half a metre under the ceiling gives the same soft pool the decal draws.
+      { kind: 'spot', color: LAMP_COLOR, intensity: levels.ceiling, position: { x: p.x, y: ROOM.ceilingLamp.y - 0.5, z: p.z }, target: { x: p.x, y: ROOM.ceilingLamp.y + 1, z: p.z }, angle: 1.2, penumbra: 1, decay: 2 },
+    ];
+    if (levels.daylight > 0) sources.push({ kind: 'directional', color: daylight.color.getHex(), intensity: levels.daylight, position: at(daylight), target: at(daylight.target) });
+    return sources;
+  };
+  /** Applies the settled room: a bake when the baked bounce is on, then everything that follows it. */
+  function bakeIndirect(): void {
+    if (disposed) return;
+    indirectPending = false; indirectQuiet = 0; indirectSince = 0;
+    if (options.renderer && indirect.enabled) {
+      indirectSeconds = indirect.bake(options.renderer, indirectSources(), architecture.door.rotation.y, indirectExtras());
+      shadowDirty = true;
+    }
+    for (const listener of settleListeners) listener();
+  }
+  function syncIndirect(): void {
+    const next = indirectWanted && Boolean(options.renderer) && quality === 'high';
+    if (next === indirect.enabled) return;
+    indirect.setEnabled(next);
+    shadowDirty = true;
+    // A room that comes back to the baked bounce is baked at once, never lit by a stale volume.
+    if (next) bakeIndirect();
+  }
   glare.renderOrder = 999; glare.visible = false; root.add(glare);
   const bulbWorld = new Vector3(bulbScene.x + ROOM_ORIGIN_SCENE.x, bulbScene.y, bulbScene.z + ROOM_ORIGIN_SCENE.z);
   const cameraWorld = new Vector3();
@@ -143,6 +221,8 @@ export function createRoomView(options: {
     }
     fixtures.detail.visible = preset === 'high';
     architecture.curtainPanel.geometry = architecture.curtainGeometries[preset];
+    quality = preset;
+    syncIndirect();
   }
   function update(dt: number, _time: number): void {
     if (disposed) return;
@@ -166,9 +246,22 @@ export function createRoomView(options: {
     // Exactly one shadow map is active: the lamp owns it whenever it is on,
     // the sky through the window only in a room without the lamp.
     const daylightShadows = values.ceiling_light <= 0 && throughWindow.daylight > 0;
+    const lampShadows = !daylightShadows && values.ceiling_light > 0;
+    if (daylight.castShadow !== daylightShadows || ceiling.castShadow !== lampShadows) shadowDirty = true;
     daylight.castShadow = daylightShadows;
-    ceiling.castShadow = !daylightShadows && values.ceiling_light > 0;
-    fill.intensity = lamp.ambient + throughWindow.fill;
+    ceiling.castShadow = lampShadows;
+    // Under the baked bounce the hemisphere is off; only a room without a bake keeps the analytic fill.
+    fill.intensity = indirect.active ? 0 : lamp.ambient + throughWindow.fill;
+    poolMaterial.opacity = ceilingPool(values.ceiling_light);
+    // The one active caster re-renders its map only while a moving part is in flight.
+    const caster = lampShadows ? ceiling : daylightShadows ? daylight : null;
+    if (caster && (shadowDirty || CASTING_MOVES.some((key) => elapsed[key] < 1))) caster.shadow.needsUpdate = true;
+    shadowDirty = false;
+    // Re-bake once the room has been quiet: a fade never costs a bake per frame.
+    if (indirectPending) {
+      indirectQuiet += step; indirectSince += step;
+      if (indirectQuiet >= INDIRECT.settleSeconds && indirectSince >= INDIRECT.minIntervalSeconds) bakeIndirect();
+    } else indirectSince += step;
     if (options.sky) {
       if (!scene) scene = findScene();
       if (scene && scene.background !== options.sky) {
@@ -192,12 +285,20 @@ export function createRoomView(options: {
   setQuality(options.quality); update(0, 0);
   return {
     root, localLights, setQuality, update,
+    get indirect() { return indirect.active; },
+    get probeCount() { return indirect.probeCount; },
+    get lastBakeSeconds() { return indirectSeconds; },
+    bakeIndirect,
+    setIndirectEnabled(on) { if (on === indirectWanted) return; indirectWanted = on; syncIndirect(); },
+    setIndirectExtras(roots) { indirectExtras = roots; },
+    onIndirectSettle(listener) { settleListeners.push(listener); },
     interactionMeshes: { ...architecture.interactions, ...fixtures.interactions },
     climbMeshes: furniture.ladder,
     setControl(target, value) {
       const next = Math.max(0, Math.min(1, value));
       if (next === targets[target]) return;
       starts[target] = values[target]; elapsed[target] = 0; targets[target] = next;
+      if ((INDIRECT_CONTROLS as readonly SharedControl[]).includes(target)) { indirectPending = true; indirectQuiet = 0; }
     },
     setCamera(next) { camera = next; },
     setVeil(active) { veilTarget = active ? 1 : 0; },
@@ -214,6 +315,7 @@ export function createRoomView(options: {
       ceiling.dispose(); daylight.dispose(); corridorLight.dispose();
       for (const light of localLights) light.dispose();
       glareMaterial.dispose(); glareTexture.dispose(); root.removeFromParent();
+      indirect.dispose(); poolMaterial.dispose(); poolTexture.dispose();
     },
   };
 }

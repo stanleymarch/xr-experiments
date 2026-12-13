@@ -507,7 +507,15 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     replayTransport.hidden = !view.replay; inputs.hidden = view.replay;
     veil.hidden = !view.veil;
     session.classList.toggle('qh-veiled', view.veil);
-    writeText(status, view.status);
+    // Two lines, one meaning: the mode with its provenance, then provider, revision and time. The
+    // separator between them is kept out of sight, so the text still reads as one sentence.
+    const statusParts = view.status.split(' · ');
+    status.replaceChildren();
+    if (statusParts.length >= 3) {
+      writeText(element('span', status, 'qh-status-mode'), statusParts.slice(0, 2).join(' · '));
+      writeText(element('span', status, 'qh-sr'), ' · ');
+      writeText(element('span', status, 'qh-status-rest'), statusParts.slice(2).join(' · '));
+    } else writeText(status, view.status);
     writeText(pauseLabel, t(view.pauseKey)); writeText(muteLabel, t(view.muteKey));
     pauseIcon?.set(view.pauseKey === 'resume' ? 'play' : 'pause');
     muteIcon?.set(snapshot.muted ? 'volumeOff' : 'volume');

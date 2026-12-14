@@ -66,6 +66,8 @@ export function createInteractionController(world: World, host: InteractionHost)
     private disposed = false;
     private stance: 'floor' | 'lower_bed' | 'upper_bed' = 'floor';
     private desktopView: ViewpointId = 'floor_standing';
+    /** Why the walking keys did nothing last time, so the reason is said once per stop. */
+    private stillness: 'paused' | 'seated' | null = null;
     private desktopPitch = 0;
     private rightDrag = false;
     private readonly targets = new Map<Entity, Target>();
@@ -212,14 +214,31 @@ export function createInteractionController(world: World, host: InteractionHost)
       if (free) turn?.play(); else turn?.stop();
       if (turn && turn.config.turningMethod.peek() !== TurningMethod.SnapTurn) turn.config.turningMethod.value = TurningMethod.SnapTurn;
     }
+    /** A field has the keyboard: the walking keys are the visitor's text, not a step. */
+    private typing(): boolean {
+      const focused = document.activeElement;
+      return focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement || (focused instanceof HTMLElement && focused.isContentEditable);
+    }
+    /**
+     * The walking keys do nothing on a bed or during a pause. A visitor who presses them there
+     * is told why, once per stop, instead of being left with keys that seem broken.
+     */
+    private explainStillness(): void {
+      if (this.typing()) return;
+      const down = (code: string): boolean => this.input.keyboard.getKeyPressed(code);
+      if (!['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some(down)) return;
+      const reason = host.isPaused() ? 'paused' : this.stance === 'floor' ? null : 'seated';
+      if (reason === null || this.stillness === reason) return;
+      this.stillness = reason;
+      host.onNotice(reason === 'paused' ? 'walk.paused' : 'walk.seated');
+    }
     /**
      * Desktop walking (WASD and arrow keys, by physical key code so the layout
      * does not matter) against the room's own geometry. The origin stays on the
      * floor and inside the room.
      */
     private walk(delta: number): void {
-      const focused = document.activeElement;
-      if (focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement || focused instanceof HTMLSelectElement || (focused instanceof HTMLElement && focused.isContentEditable)) return;
+      if (this.typing()) return;
       const pressed = (code: string): number => (this.input.keyboard.getKeyPressed(code) ? 1 : 0);
       const forward = pressed('KeyW') + pressed('ArrowUp') - pressed('KeyS') - pressed('ArrowDown');
       const side = pressed('KeyD') + pressed('ArrowRight') - pressed('KeyA') - pressed('ArrowLeft');
@@ -639,7 +658,8 @@ export function createInteractionController(world: World, host: InteractionHost)
       (this.isDesktop() ? this.camera : this.player.head).getWorldQuaternion(this.rotation);
       this.angles.setFromQuaternion(this.rotation, 'YXZ');
       // Walking moves the origin first; the pose reports where the eyes ended up.
-      if (this.isDesktop() && this.stance === 'floor' && !host.isPaused() && !this.climbing) this.walk(delta);
+      if (this.isDesktop() && this.stance === 'floor' && !host.isPaused() && !this.climbing) { this.walk(delta); this.stillness = null; }
+      else if (this.isDesktop()) this.explainStillness();
       this.updateClimb(delta);
       const position = this.readEyes();
       // Seated on a bed the eyes sit below standing height; only eyes under

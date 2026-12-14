@@ -73,8 +73,9 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     const svg = doc.createElementNS(SVG_NS, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.setAttribute('aria-hidden', 'true');
-    const paths = ICONS[name].map(() => {
+    const paths = ICONS[name].map((d) => {
       const path = doc.createElementNS(SVG_NS, 'path');
+      path.setAttribute('d', d);
       svg.append(path);
       return path;
     });

@@ -1,7 +1,7 @@
 {
   "version": "iwsdk.scene.v1",
   "units": "meters",
-  "environment": { "toneMapping": "aces", "exposure": 1.25, "shadows": true, "shadowMapType": "pcf" },
+  "environment": { "toneMapping": "aces", "exposure": 0.9, "shadows": true, "shadowMapType": "pcf" },
   "resources": {},
   "authoring": {
     "views": [

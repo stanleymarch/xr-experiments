@@ -30,7 +30,7 @@
  * The replay moments come from public/replays/recorded-free-router-03.json.
  * Three.js light units are relative (candela-like with inverse-square decay),
  * not calibrated lux: the ratios are physical, the absolute levels are
- * art-directed. Tone mapping is the scene's (ACES, exposure 1.25).
+ * art-directed. Tone mapping is the scene's (ACES, exposure 0.9).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

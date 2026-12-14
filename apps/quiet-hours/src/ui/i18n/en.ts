@@ -44,6 +44,7 @@ export const en = {
   'notice.intervention.disabled': 'Human intervention is off in this mode.',
   'notice.action.rejected': 'The action was rejected. {detail}',
   'notice.locomotion.initializing': 'Locomotion is still initialising.',
+  'notice.walk.paused': 'Paused: press Resume to walk again.', 'notice.walk.seated': 'You are on a bed: walking works on the floor only. Choose “Floor standing” under “Viewpoint”.',
   'notice.sessionResumed': 'Previous session restored, paused.',
   'notice.memoryOnly': 'Memory-only session. Export before reloading or closing.',
   'notice.storageBlocked': 'Local storage unavailable. Export remains available.',

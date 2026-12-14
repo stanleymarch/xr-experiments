@@ -64,9 +64,17 @@ describe('climb limits', () => {
     expect(humanFits(target)).toBe(true);
     expect(rectContains(CLIMB.footprint, target.x, target.z)).toBe(true);
     expect(target.y).toBe(0);
-    expect(target.x).toBeCloseTo(LADDER_X - 0.18);
+    expect(target.x).toBeCloseTo(ROOM.bunk.x[0] - 0.21);
     // Each release gets its own copy: nothing can edit the one authored spot through it.
     expect(releaseTarget()).not.toBe(releaseTarget());
+  });
+
+  it('stands the ladder in the plane of the aisle guard rails, inside the posts, so it reads as part of the frame', () => {
+    const [rail] = ladderParts();
+    expect(rail.position.x).toBe(ROOM.bunk.x[0] + 0.035);
+    expect(rail.position.x - rail.size.x / 2).toBeGreaterThanOrEqual(ROOM.bunk.x[0]);
+    expect(rail.position.x + rail.size.x / 2).toBeLessThanOrEqual(ROOM.bunk.x[0] + ROOM.bunk.postSize);
+    expect(rail.position.y + rail.size.y / 2).toBeGreaterThanOrEqual(ROOM.bunk.railY);
   });
 });
 

@@ -122,8 +122,9 @@ describe('evening overcast sky', () => {
 
   it('gives metal an indoor room to reflect, one that follows the lamp', () => {
     const off = roomIbl(0, 0), on = roomIbl(1, 0), open = roomIbl(0, 1);
-    // A lamp-off room stays dark, just readable: under half of the lit room's image-based light.
-    expect(off.intensity).toBeLessThan(on.intensity / 2);
+    // A lamp-off room keeps just enough to stay readable; the lamp adds a clear share, never a flood.
+    expect(on.intensity - off.intensity).toBeGreaterThanOrEqual(0.12);
+    expect(on.intensity - off.intensity).toBeLessThanOrEqual(0.2);
     expect(open.intensity).toBeGreaterThan(off.intensity);
     expect(open.intensity).toBeLessThan(on.intensity);
     for (const band of ['sky', 'equator', 'ground'] as const) {

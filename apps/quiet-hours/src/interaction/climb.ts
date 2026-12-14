@@ -50,8 +50,11 @@ export const CLIMB = {
    * must not decide whether the pull-up fires.
    */
   topSlack: 0.002,
-  /** Standing spot at the ladder foot, on its approach side, that a release eases back to. */
-  foot: { x: LADDER_X - 0.18, y: 0, z: (ladder.z[0] + ladder.z[1]) / 2 } as Vec3,
+  /**
+   * Standing spot at the ladder foot, on its approach side, that a release eases back to: 21 cm
+   * off the bunk's aisle face, so the body clears the frame wherever the ladder's plane is.
+   */
+  foot: { x: ROOM.bunk.x[0] - 0.21, y: 0, z: (ladder.z[0] + ladder.z[1]) / 2 } as Vec3,
   /** The origin counts as off the floor above this height (m): the grounded origin itself rests a centimetre up. */
   offFloor: 0.05,
   /** Per-frame origin travel cap (m), on top of `maxSpeed`: a tracking jump cannot throw the visitor across the room on a long frame. */

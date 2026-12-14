@@ -67,6 +67,7 @@ function layoutFacts() {
   const clipped = [];
   const tinyText = [];
   let textCount = 0;
+  const undrawnIcons = [];
   for (const element of document.querySelectorAll('#ui-root, #ui-root *')) {
     if (!seen(element)) continue;
     // Text for the screen reader only is clipped to a pixel and is never seen.
@@ -99,7 +100,12 @@ function layoutFacts() {
     }
     if (element.scrollWidth > element.clientWidth + 1 && !element.matches('pre, .qh-file-list') && getComputedStyle(element).overflowX === 'visible') clipped.push(`${describe(element)} scrollWidth ${element.scrollWidth} > ${element.clientWidth}`);
   }
-  return { textCount, lowContrast, smallTargets, clipped, tinyText };
+  // An icon whose paths carry no outline is an empty slot before a label, or a blank close button.
+  for (const svg of document.querySelectorAll('#ui-root svg')) {
+    const paths = [...svg.querySelectorAll('path')];
+    if (paths.length === 0 || paths.some((path) => !path.getAttribute('d'))) undrawnIcons.push(describe(svg));
+  }
+  return { textCount, lowContrast, smallTargets, clipped, tinyText, undrawnIcons };
 }
 
 const sessionOf = async (page) => {
@@ -156,6 +162,7 @@ async function inspect(page, label) {
   check(`${label}: text contrast (4.5:1, large 3:1) over ${facts.textCount} text elements`, facts.lowContrast.length === 0, facts.lowContrast);
   check(`${label}: control targets at least 44 x 44 px`, facts.smallTargets.length === 0, facts.smallTargets);
   check(`${label}: nothing is clipped horizontally`, facts.clipped.length === 0, facts.clipped);
+  check(`${label}: every icon is drawn`, facts.undrawnIcons.length === 0, facts.undrawnIcons);
   check(`${label}: no text smaller than 14 px`, facts.tinyText.length === 0, facts.tinyText);
 }
 

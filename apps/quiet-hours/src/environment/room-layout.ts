@@ -146,13 +146,13 @@ export const ROOM = {
     postSize: 0.07,
     frameThickness: 0.06,
     /**
-     * Two rails at `z`, rungs between them, hung on the bunk's aisle side by
-     * the window end, where a climber in the aisle takes them. `x` is the
-     * mounted plane: the rails stand 2.5 mm off the aisle face of the posts,
-     * so no two faces share one plane (see buildFurniture); the climb volume
-     * uses this plane.
+     * Two rails at `z`, rungs between them, built into the bunk's aisle side by
+     * the window end, where a climber in the aisle takes them: the rails stand
+     * in the plane of the aisle guard rails, between the posts, so the ladder
+     * reads as part of the frame. `x` is that plane (buildFurniture puts the
+     * aisle rails at `x[0] + 0.035` too); the climb volume uses it.
      */
-    ladder: { z: [1.86, 2.08] as [number, number], x: 1.27, rungs: 4 },
+    ladder: { z: [1.83, 2.13] as [number, number], x: 1.335, rungs: 4 },
   },
   farBed: {
     x: [0.15, 2.15] as [number, number],

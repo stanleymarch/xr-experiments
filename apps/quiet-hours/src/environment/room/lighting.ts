@@ -32,7 +32,7 @@ export const ROOM_IBL = {
   equator: { off: [0.3, 0.29, 0.27], on: [0.72, 0.65, 0.55] },
   ground: { off: [0.2, 0.17, 0.14], on: [0.5, 0.36, 0.25] },
   /** Scene `environmentIntensity`: lamp off, what the lamp adds, what an open window adds. */
-  intensity: { off: 0.2, lamp: 0.34, window: 0.12 },
+  intensity: { off: 0.26, lamp: 0.18, window: 0.12 },
 } as const;
 
 export const clamp01 = (value: number): number =>

@@ -16,15 +16,17 @@ export interface LadderPart {
 
 const ladder = ROOM.bunk.ladder;
 /**
- * Where the ladder is mounted: the plane of its rails and rungs. They stand
- * 2.5 mm off the aisle face of the bunk's posts, clear of the mattresses and
- * the boards inside them, where a climber in the aisle takes the rungs. The
- * rails rise past the upper mattress to the guard rail's height: the handhold
- * where the body crosses onto the berth.
+ * Where the ladder is mounted: the plane of its rails and rungs is the plane of
+ * the bunk's aisle guard rails (`buildFurniture` puts them at the same x), so
+ * the ladder continues the frame's line down to the floor. The rungs sit a
+ * little inside the posts' faces; the rails rise past the upper mattress to the
+ * guard rail's height: the handhold where the body crosses onto the berth.
  */
 export const LADDER_X = ladder.x;
-const RAIL = { height: 1.8, width: 0.045, depth: 0.055 };
-const RUNG = { first: 0.28, pitch: 0.31, height: 0.045, depth: 0.065 };
+/** Width of one rail across its face: the aisle guard rails end against it. */
+export const LADDER_RAIL_WIDTH = 0.06;
+const RAIL = { height: 1.8, width: LADDER_RAIL_WIDTH, depth: 0.045 };
+const RUNG = { first: 0.28, pitch: 0.31, height: 0.045, depth: 0.05 };
 
 /** Rails first (at `ROOM.bunk.ladder.z`, low z first), then the rungs from the floor up. */
 export function ladderParts(): LadderPart[] {

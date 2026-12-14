@@ -84,14 +84,18 @@ export function installXrLifecycle(
   for (const id in stage.room.interactionMeshes) interaction.registerControl(id, stage.room.interactionMeshes[id]);
   for (const mesh of stage.room.climbMeshes) interaction.registerClimbable(mesh, stage.entity);
   const markerEntities: Entity[] = [];
+  const markerMeshes: Mesh[] = [];
   const markerGeometry = new RingGeometry(0.075, 0.1, 24);
-  const markerMaterial = new MeshBasicMaterial({ color: 0x719b92, transparent: true, opacity: 0.4, side: DoubleSide, depthWrite: false });
+  // Drawn at 0.4 opacity inside an immersive session only: a desktop visitor walks and never sees the rings. They stay
+  // visible objects, because the emulated runtime lists its ray targets when the session starts, visible or faded.
+  const markerMaterial = new MeshBasicMaterial({ color: 0x719b92, transparent: true, opacity: 0, side: DoubleSide, depthWrite: false });
   for (const target of TELEPORT_TARGETS) {
     const marker = new Mesh(markerGeometry, markerMaterial);
     marker.name = `floor-marker:${target.zoneId}`;
     const point = layoutToWorld(target.position);
     marker.position.set(point.x, 0.006, point.z);
     marker.rotation.x = -Math.PI / 2;
+    markerMeshes.push(marker);
     markerEntities.push(world.createTransformEntity(marker));
     interaction.registerTeleportAnchor(target.zoneId, marker);
   }
@@ -102,6 +106,7 @@ export function installXrLifecycle(
   const ui = createXrSafetyPanel(world, bridge);
   const unsubscribe = world.visibilityState.subscribe((visibility) => {
     controller.setXrActive(visibility !== VisibilityState.NonImmersive);
+    for (const mesh of markerMeshes) (mesh.material as MeshBasicMaterial).opacity = visibility === VisibilityState.NonImmersive ? 0 : 0.4;
     if (visibility === VisibilityState.Hidden || visibility === VisibilityState.VisibleBlurred) controller.onHidden();
   });
   const hidden = (): void => {

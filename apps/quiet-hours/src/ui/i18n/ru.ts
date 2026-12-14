@@ -46,6 +46,7 @@ export const ru: Record<keyof typeof en, string> = {
   'notice.intervention.disabled': 'В этом режиме вмешательство человека отключено.',
   'notice.action.rejected': 'Действие отклонено. {detail}',
   'notice.locomotion.initializing': 'Локомоция ещё инициализируется.',
+  'notice.walk.paused': 'Пауза: чтобы ходить, нажмите «Продолжить».', 'notice.walk.seated': 'Вы на кровати: ходьба работает только на полу. «Пол: стоя» — в «Точке обзора».',
   'notice.sessionResumed': 'Прежняя сессия восстановлена на паузе.',
   'notice.memoryOnly': 'Сессия только в памяти. Экспортируйте перед перезагрузкой или закрытием.',
   'notice.storageBlocked': 'Локальное хранилище недоступно. Экспорт работает.',

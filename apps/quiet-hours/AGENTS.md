@@ -122,6 +122,9 @@ module, so it is the same instance.
 | Shadow maps re-rendered every frame in a static room | a shadow pass per frame for nothing | `shadow.autoUpdate = false` on both casters; `room-view.ts` sets `needsUpdate` only while a casting part moves or the caster changes |
 | A world panel sized by centimetres alone | text under 1 degree and buttons under 2.5 degrees at the room's real viewing distances (1.5–1.8 m) | size by distance, as `public/ui/*.uikitml` does: text of at least 3 cm and buttons of 7 cm at the scene's 0.9 scale, 12 mm between targets, a border of at least 3:1 |
 | Image-based light from the sky HDR indoors | blue daylight sheen on metal in a lamp-lit room | `IBLGradient` with the room's own tones (`roomIbl`), updated once per settled lamp state |
+| An icon whose `<path>` is created without its outline | a blank 24 px slot before a label or an empty close button, while every DOM test passes: only the icons that toggle (pause, sound) ever received one | `icon()` in `src/ui/dom.ts` sets `d` as it creates each path; `test/ui-shots.mjs` fails on "every icon is drawn" |
+| Teleport rings hidden with `visible = false` outside XR | the emulated runtime lists its ray targets when the session starts: the teleport targets are gone and every XR climb step times out | keep the rings visible objects and fade them with material opacity (`xr-lifecycle.ts`) |
+| Walking keys that do nothing on a bed or during a pause | "WASD is broken" | `explainStillness()` in `interaction/controller.ts` says why, once per stop |
 
 ## Verify before you claim it works
 

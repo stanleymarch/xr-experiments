@@ -294,6 +294,20 @@ await sleep(600);
   check('XR cohabitation spawns two inhabitants', pressed && count >= 2, { pressed, count });
 }
 
+// The bodies follow their actors. Fifteen seconds in, the first resident has walked from its bunk to
+// the switch: where each body stands in the scene is where the LAB says its actor is. A body bound
+// to the state it was built from stays on the bunk while the light changes by itself.
+{
+  await sleep(15000);
+  const opened = runStep('lab.mjs');
+  const placed = runStep('bodies.mjs');
+  const pairs = Object.keys(placed.simulated ?? {}).map((id) => {
+    const body = placed.scene?.[id];
+    return { id, distance: body ? Number(Math.hypot(body.x - placed.simulated[id].x, body.y - placed.simulated[id].y, body.z - placed.simulated[id].z).toFixed(3)) : null };
+  });
+  check('XR each body stands where its actor is', opened.error === undefined && pairs.length >= 2 && pairs.every((pair) => pair.distance !== null && pair.distance <= 0.45), { pairs, error: placed.error ?? opened.error });
+}
+
 // Pause / resume / mute on the world-space safety panel.
 {
   const paused = await press('pause-button', 1.0);

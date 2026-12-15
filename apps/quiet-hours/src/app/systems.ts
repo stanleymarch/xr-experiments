@@ -63,6 +63,8 @@ interface BodyBinding {
   position: Vec3;
   extents: Vec3;
   form: string;
+  zoneId: string;
+  sound: string;
 }
 interface PropBinding { prop: PropState; entity: Entity; view: LoosePropView }
 
@@ -130,7 +132,7 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
     const entity = world.createTransformEntity(view.root);
     entity.addComponent(Inhabitant, { actorId: actor.actorId, kind: actor.kind, zoneId: actor.zoneId });
     const position = { ...actor.position };
-    bodies.set(actor.actorId, { actor, view, entity, position, extents: { x: -1, y: -1, z: -1 }, form: '' });
+    bodies.set(actor.actorId, { actor, view, entity, position, extents: { x: -1, y: -1, z: -1 }, form: '', zoneId: actor.zoneId, sound: '' });
     agentPositions.push({ actorId: actor.actorId, position });
   }
 
@@ -241,8 +243,13 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
       stage.room.setVeil(snapshot.veilActive);
       if (runtime) stage.setControls(runtime.state.controls);
       for (const binding of bodies.values()) {
-        const actor = binding.actor;
-        const sampled = actor.motion ? sampleActorPosition(runtime!.state, actor.actorId, runtime!.state.simulationTimeMs) : actor.position;
+        // The state is replaced on every revision: read the actor of this frame, never the one the body was built
+        // from. A body bound to its first snapshot stands where it appeared while its actor walks, resizes and
+        // changes the room, and the room seems to answer nobody.
+        const actor = runtime?.state.agents[binding.actor.actorId] ?? binding.actor;
+        binding.actor = actor;
+        if (actor.zoneId !== binding.zoneId) { binding.zoneId = actor.zoneId; binding.entity.setValue(Inhabitant, 'zoneId', actor.zoneId); }
+        const sampled = actor.motion && runtime ? sampleActorPosition(runtime.state, actor.actorId, runtime.state.simulationTimeMs) : actor.position;
         binding.position.x = sampled.x; binding.position.y = sampled.y; binding.position.z = sampled.z;
         const point = layoutToWorld(sampled);
         binding.view.root.position.set(point.x, point.y, point.z);
@@ -251,16 +258,21 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
           binding.view.setExtents(extents);
           Object.assign(binding.extents, extents);
         }
-        if (binding.form !== actor.body.form) { binding.form = actor.body.form; binding.view.setForm(actor.body.form); }
+        if (binding.form !== actor.body.form) { binding.form = actor.body.form; binding.view.setForm(actor.body.form); binding.entity.setValue(Inhabitant, 'form', actor.body.form); }
         binding.view.setEmitter(actor.emitter);
+        binding.entity.setValue(Inhabitant, 'emitter', actor.emitter);
+        const preset = actor.sound?.preset ?? 'none';
+        if (binding.sound !== preset) { binding.sound = preset; binding.entity.setValue(Inhabitant, 'soundPreset', preset); }
         binding.view.setSound(actor.sound?.preset ?? null, (actor.sound?.gain ?? 0) / LIMITS.soundGainMax, actor.sound?.frequencyHz);
         binding.view.update(dt, (runtime?.state.simulationTimeMs ?? 0) / 1000);
       }
       for (const binding of props.values()) {
         if (binding.entity.hasComponent(Grabbed)) continue;
-        const point = layoutToWorld(binding.prop.position);
+        const prop = runtime?.state.props[binding.prop.id] ?? binding.prop;
+        binding.prop = prop;
+        const point = layoutToWorld(prop.position);
         binding.view.root.position.set(point.x, point.y, point.z);
-        bunk.displace(binding.view.root, binding.prop.position);
+        bunk.displace(binding.view.root, prop.position);
       }
       let first: BodyBinding | null = null, second: BodyBinding | null = null;
       for (const binding of bodies.values()) {

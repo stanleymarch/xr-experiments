@@ -125,6 +125,7 @@ module, so it is the same instance.
 | An icon whose `<path>` is created without its outline | a blank 24 px slot before a label or an empty close button, while every DOM test passes: only the icons that toggle (pause, sound) ever received one | `icon()` in `src/ui/dom.ts` sets `d` as it creates each path; `test/ui-shots.mjs` fails on "every icon is drawn" |
 | Teleport rings hidden with `visible = false` outside XR | the emulated runtime lists its ray targets when the session starts: the teleport targets are gone and every XR climb step times out | keep the rings visible objects and fade them with material opacity (`xr-lifecycle.ts`) |
 | Walking keys that do nothing on a bed or during a pause | "WASD is broken" | `explainStillness()` in `interaction/controller.ts` says why, once per stop |
+| A view holding the `AgentState` or `PropState` it was built from | the body or prop stands where it first appeared while the journal shows its actor walking to the switch and changing the room; the LAB and every DOM test agree with the journal, so nothing fails: `WorldState` is replaced on every revision, and the kept object never changes | look the actor up in `runtime.state.agents[id]` every frame (`systems.ts`); the XR step "each body stands where its actor is" (`test/xr/steps/bodies.mjs`) compares the scene with the LAB |
 
 ## Verify before you claim it works
 

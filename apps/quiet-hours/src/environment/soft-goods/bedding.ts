@@ -32,7 +32,7 @@ export function createBedding(quality: QualityPreset): BeddingView {
   const materials = {
     ticking: new MeshStandardMaterial({ color: 0xd7d3c8, roughness: 0.95, vertexColors: true }),
     white: new MeshStandardMaterial({ color: 0xe9e5db, roughness: 0.94, vertexColors: true }),
-    blanket: new MeshStandardMaterial({ color: 0x7d8b91, roughness: 1, vertexColors: true }),
+    blanket: new MeshStandardMaterial({ color: 0x9c968c, roughness: 1, vertexColors: true }),
     green: new MeshStandardMaterial({ color: 0x394d3d, roughness: 1, vertexColors: true }),
     grey: new MeshStandardMaterial({ color: 0x979b98, roughness: 1, vertexColors: true }),
     blue: new MeshStandardMaterial({ color: 0x748391, roughness: 1, vertexColors: true }),

@@ -1,11 +1,18 @@
 import { Group, Mesh } from '@iwsdk/core';
-import { ROOM } from '../room-layout.js';
-import { GeometryBatch, partBoxGeometry } from './geometry.js';
+import { ROOM, STORAGE, toScene } from '../room-layout.js';
+import { GeometryBatch, partBoxGeometry, placedBox } from './geometry.js';
 import { LADDER_RAIL_WIDTH, ladderParts } from './ladder.js';
 import type { RoomMaterials } from './materials.js';
+import type { Vec3 } from '../../simulation/types.js';
+export type StorageHandle = 'wardrobe_handle' | 'drawer_a_handle' | 'drawer_b_handle';
 
-/** `ladder` holds the rails and rungs as separate parentless meshes (room-local), so that a hand can hold each: the rest merges into single draws. */
-export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] } {
+/**
+ * `ladder` holds the rails and rungs as separate parentless meshes (room-local), so that a hand can hold each: the rest merges into single draws.
+ * `leaves` and `drawers` are the moving parts of the shared storage, pivoted at their hinges; `handles` are the meshes a hand or a ray takes.
+ */
+export function buildFurniture(m: RoomMaterials): {
+  root: Group; ladder: Mesh[]; leaves: Group[]; drawers: Group[]; handles: Record<StorageHandle, Mesh>;
+} {
   const root = new Group(); root.name = 'room-furniture';
   const b = ROOM.bunk, far = ROOM.farBed;
   const bunk = new GeometryBatch();
@@ -54,29 +61,62 @@ export function buildFurniture(m: RoomMaterials): { root: Group; ladder: Mesh[] 
   for (const z of [far.z[0] + 0.025, far.z[1] - 0.025]) bed.box({ x: fx, y: 0.36, z }, { x: far.x[1] - far.x[0], y: 0.16, z: 0.044 }, m.wood, true);
   for (let i = 0; i < 15; i++) bed.box({ x: far.x[0] + 0.08 + i * (far.x[1] - far.x[0] - 0.16) / 14, y: far.mattressY - 0.026, z: fz }, { x: 0.075, y: 0.032, z: far.z[1] - far.z[0] - 0.1 }, m.wood);
   root.add(bed.finish('room-cross-bed'));
-  const cabinet = new GeometryBatch(); const w = ROOM.wardrobe;
+  // The wardrobe is a carcass with an open front: two leaves hang on its outer Z ends (STORAGE) and swing into the aisle.
+  const cabinet = new GeometryBatch(); const w = ROOM.wardrobe, store = STORAGE.wardrobe;
   const wx = (w.x[0] + w.x[1]) / 2, wz = (w.z[0] + w.z[1]) / 2;
+  const innerX = { x0: w.x[0] + 0.014, x1: w.x[1] - 0.03 }, innerZ = { z0: w.z[0] + 0.0175, z1: w.z[1] - 0.0175 };
+  const across = (range: { x0: number; x1: number }) => (range.x0 + range.x1) / 2, depth = (range: { x0: number; x1: number }) => range.x1 - range.x0;
   cabinet.box({ x: wx, y: w.plinthHeight / 2, z: wz }, { x: w.x[1] - w.x[0] - 0.03, y: w.plinthHeight, z: w.z[1] - w.z[0] - 0.035 }, m.black, true);
-  cabinet.box({ x: wx - 0.014, y: w.height / 2, z: wz }, { x: w.x[1] - w.x[0] - 0.028, y: w.height - 0.04, z: w.z[1] - w.z[0] }, m.wood, true);
-  for (let door = 0; door < 2; door++) {
-    const z = w.z[0] + 0.205 + door * 0.395;
-    cabinet.box({ x: w.x[1] - 0.02, y: 0.97, z }, { x: 0.016, y: 1.68, z: 0.375 }, m.wood, true);
-    for (const y of [0.61, 1.37]) cabinet.box({ x: w.x[1] - 0.009, y, z }, { x: 0.012, y: 0.62, z: 0.29 }, m.wood);
-    cabinet.box({ x: w.x[1] - 0.005, y: 0.99, z: wz + (door === 0 ? -0.035 : 0.035) }, { x: 0.01, y: 0.12, z: 0.014 }, m.metal);
-  }
+  cabinet.box({ x: w.x[0] + 0.007, y: w.height / 2, z: wz }, { x: 0.014, y: w.height - 0.04, z: w.z[1] - w.z[0] }, m.wood, true);
+  for (const z of [w.z[0] + 0.00875, w.z[1] - 0.00875]) cabinet.box({ x: across(innerX), y: w.height / 2, z }, { x: depth(innerX), y: w.height - 0.04, z: 0.0175 }, m.wood, true);
+  for (const y of [w.height - 0.007, w.plinthHeight + 0.014]) cabinet.box({ x: across(innerX), y, z: wz }, { x: depth(innerX), y: 0.014, z: innerZ.z1 - innerZ.z0 }, m.wood, true);
+  cabinet.box({ x: across(innerX) - 0.012, y: 0.95, z: wz }, { x: depth(innerX) - 0.024, y: 0.014, z: innerZ.z1 - innerZ.z0 - 0.01 }, m.wood);
+  cabinet.box({ x: across(innerX) - 0.012, y: 1.7, z: wz }, { x: 0.012, y: 0.012, z: innerZ.z1 - innerZ.z0 - 0.02 }, m.metal);
   root.add(cabinet.finish('room-wardrobe'));
+  const leaves = store.leaves.map((leaf, index): Group => {
+    const batch = new GeometryBatch();
+    // Positions are offsets from the hinge, in layout axes; the group carries the hinge and the swing.
+    const at = (dx: number, y: number, along: number): Vec3 => ({ x: dx, y, z: leaf.toward * along });
+    batch.box(at(0, (store.y[0] + store.y[1]) / 2, store.leafDepth / 2), { x: store.leafThickness, y: store.y[1] - store.y[0], z: store.leafDepth }, m.wood, true);
+    for (const y of [0.61, 1.37]) batch.box(at(0.011, y, store.leafDepth / 2), { x: 0.012, y: 0.62, z: 0.29 }, m.wood);
+    const group = batch.finish(`room-wardrobe-leaf-${index}`);
+    const hinge = toScene({ x: w.x[1] - 0.02, y: 0, z: leaf.hingeZ });
+    group.position.set(hinge.x, hinge.y, hinge.z);
+    group.add(placedBox('wardrobe_handle', at(0.02, store.handleY, store.leafDepth - store.handleInset), { x: 0.01, y: 0.12, z: 0.014 }, m.metal));
+    root.add(group);
+    return group;
+  });
   const stands = new GeometryBatch();
   for (const s of [ROOM.nightstandA, ROOM.nightstandB]) {
     const x = (s.x[0] + s.x[1]) / 2, z = (s.z[0] + s.z[1]) / 2;
     stands.box({ x, y: s.height - 0.018, z }, { x: s.x[1] - s.x[0], y: 0.036, z: s.z[1] - s.z[0] }, m.wood, true);
     for (const sideZ of [s.z[0] + 0.014, s.z[1] - 0.014]) stands.box({ x, y: (s.height - 0.013) / 2, z: sideZ }, { x: s.x[1] - s.x[0], y: s.height - 0.063, z: 0.028 }, m.wood, true);
     stands.box({ x: s.x[0] + 0.012, y: s.height / 2, z }, { x: 0.024, y: s.height - 0.05, z: s.z[1] - s.z[0] }, m.wood);
-    stands.box({ x, y: s.openShelf ? 0.16 : 0.08, z }, { x: s.x[1] - s.x[0], y: 0.026, z: s.z[1] - s.z[0] }, m.wood);
-    if (!s.openShelf) {
-      stands.box({ x: s.x[1] - 0.012, y: 0.32, z }, { x: 0.024, y: 0.42, z: s.z[1] - s.z[0] - 0.05 }, m.wood, true);
-      stands.box({ x: s.x[1] + 0.01, y: 0.42, z }, { x: 0.014, y: 0.013, z: 0.09 }, m.metal);
-    }
+    stands.box({ x, y: 0.08, z }, { x: s.x[1] - s.x[0], y: 0.026, z: s.z[1] - s.z[0] }, m.wood);
   }
   root.add(stands.finish('room-nightstands'));
-  return { root, ladder };
+  // One drawer under each nightstand top: the front, and the box a pulled-out drawer shows.
+  const drawers = ([ROOM.nightstandA, ROOM.nightstandB] as const).map((s, index): Group => {
+    const z = (s.z[0] + s.z[1]) / 2, drawer = STORAGE.drawer;
+    const batch = new GeometryBatch();
+    batch.box({ x: s.x[1] - drawer.front.thickness / 2, y: (drawer.front.y[0] + drawer.front.y[1]) / 2, z }, { x: drawer.front.thickness, y: drawer.front.y[1] - drawer.front.y[0], z: s.z[1] - s.z[0] - 0.05 }, m.wood, true);
+    const boxX0 = s.x[1] - drawer.front.thickness - drawer.boxDepth, boxX1 = s.x[1] - drawer.front.thickness;
+    const boxZ = s.z[1] - s.z[0] - 0.11, boxY = drawer.front.y[0] + 0.085;
+    batch.box({ x: (boxX0 + boxX1) / 2, y: drawer.front.y[0] + 0.012, z }, { x: boxX1 - boxX0, y: 0.012, z: boxZ }, m.wood);
+    batch.box({ x: boxX0 + 0.006, y: boxY, z }, { x: 0.012, y: 0.15, z: boxZ }, m.wood);
+    for (const sideZ of [z - boxZ / 2 + 0.006, z + boxZ / 2 - 0.006]) batch.box({ x: (boxX0 + boxX1) / 2, y: boxY, z: sideZ }, { x: boxX1 - boxX0, y: 0.15, z: 0.012 }, m.wood);
+    const group = batch.finish(`room-drawer-${index}`);
+    group.add(placedBox(`drawer_${index === 0 ? 'a' : 'b'}_handle`, { x: s.x[1] + 0.01, y: 0.42, z }, { x: 0.014, y: 0.013, z: 0.09 }, m.metal));
+    root.add(group);
+    return group;
+  });
+  const handle = (group: Group, name: StorageHandle): Mesh => {
+    const mesh = group.children.find((child): child is Mesh => child instanceof Mesh && child.name === name);
+    if (!mesh) throw new Error(`Storage handle not built: ${name}`);
+    return mesh;
+  };
+  return {
+    root, ladder, leaves, drawers,
+    handles: { wardrobe_handle: handle(leaves[0], 'wardrobe_handle'), drawer_a_handle: handle(drawers[0], 'drawer_a_handle'), drawer_b_handle: handle(drawers[1], 'drawer_b_handle') },
+  };
 }

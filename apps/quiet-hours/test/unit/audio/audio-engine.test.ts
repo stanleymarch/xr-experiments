@@ -4,7 +4,7 @@ import type { AudioEngine } from '../../../src/audio/audio-engine.js';
 import { layoutToWorld } from '../../../src/environment/room-layout.js';
 import { LIMITS } from '../../../src/simulation/types.js';
 import type { SharedControls } from '../../../src/simulation/types.js';
-import { AGENT_VOICE_PEAK, clampFrequency, clampGain, createNoiseBuffer } from '../../../src/audio/recipes.js';
+import { AGENT_VOICE_MAKEUP, AGENT_VOICE_PEAK, clampFrequency, clampGain, createNoiseBuffer } from '../../../src/audio/recipes.js';
 import { apertureOpenness, roomFilterFor, ROOM_FILTER_BOUNDS } from '../../../src/audio/room-acoustics.js';
 import {
   FakeAudioContext, FakeAudioNode, FakeBufferSource, FakeFilter, FakeGain,
@@ -192,7 +192,8 @@ describe('synthesis parameter bounds and household lifetime', () => {
     const graph = voiceGraph();
     expect(graph.level.gain.target).toBe(0);
     engine.modulateAgentSound('A', { gain: 99, frequencyHz: 99_999 });
-    expect(graph.level.gain.target).toBe(AGENT_VOICE_PEAK * LIMITS.soundGainMax);
+    // The command gain still clamps at its limit; the voice's own makeup (filtered noise is quieter) follows it.
+    expect(graph.level.gain.target).toBe(AGENT_VOICE_PEAK * LIMITS.soundGainMax * AGENT_VOICE_MAKEUP[preset]);
     if (preset === 'rustle') {
       const recipeFilter = [...graph.level.inputs][0] as FakeFilter;
       expect(recipeFilter.frequency.target).toBe(LIMITS.soundFreqMax);

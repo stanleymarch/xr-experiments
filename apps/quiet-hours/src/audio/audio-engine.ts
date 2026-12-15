@@ -33,7 +33,9 @@ import type {
 import { apertureOpenness, roomFilterFor } from './room-acoustics.js';
 import type { RoomFilterState } from './room-acoustics.js';
 import {
+  AGENT_VOICE_MAKEUP,
   AGENT_VOICE_PEAK,
+  HOUSEHOLD_MAKEUP,
   clampFrequency,
   clampGain,
   playHouseholdOneShot,
@@ -321,7 +323,7 @@ class AudioEngineImpl implements AudioEngine {
     const chain = this.chain;
     if (!ctx || !chain || this.paused || !isFiniteVec3(position)) return;
     const out = ctx.createGain();
-    out.gain.value = clampGain(gain);
+    out.gain.value = clampGain(gain) * HOUSEHOLD_MAKEUP[kind];
     const panner = this.createPanner(position);
     out.connect(panner);
     panner.connect(chain.input);
@@ -394,7 +396,7 @@ class AudioEngineImpl implements AudioEngine {
     const gain = clampGain(spec.gain);
     const frequencyHz = clampFrequency(spec.frequencyHz);
     const now = ctx.currentTime;
-    voice.controls.outputGain.gain.setTargetAtTime(AGENT_VOICE_PEAK * gain, now, RETUNE_TC);
+    voice.controls.outputGain.gain.setTargetAtTime(AGENT_VOICE_PEAK * gain * AGENT_VOICE_MAKEUP[voice.preset], now, RETUNE_TC);
     voice.controls.setFrequencyHz(frequencyHz, now);
     voice.gain = gain;
     voice.frequencyHz = frequencyHz;

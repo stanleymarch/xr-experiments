@@ -25,7 +25,7 @@ import {
 } from '@iwsdk/core';
 import type { BufferGeometry, Material, Object3D, WebGLRenderer } from '@iwsdk/core';
 import type { SharedControl, Vec3 } from '../../simulation/types.js';
-import { ROOM, ROOM_ORIGIN_SCENE, toScene } from '../room-layout.js';
+import { ROOM, ROOM_ORIGIN_SCENE, storagePose, toScene } from '../room-layout.js';
 import { buildArchitecture } from './architecture.js';
 import { buildFurniture } from './furniture.js';
 import { buildFixtures } from './fixtures.js';
@@ -237,6 +237,10 @@ export function createRoomView(options: {
     architecture.sash.rotation.y = -values.window * Math.PI * 0.48;
     architecture.curtain.scale.x = 1 - values.curtain * 0.88;
     fixtures.lid.rotation.x = -values.laptop_lid * ROOM.laptop.openAngle;
+    // Shared storage answers like the door: each leaf swings out into the aisle, each drawer runs out toward it.
+    const storage = storagePose(values);
+    for (const [index, leaf] of furniture.leaves.entries()) leaf.rotation.y = storage.leaves[index];
+    for (const [index, drawer] of furniture.drawers.entries()) drawer.position.x = storage.drawers[index];
     materials.screen.emissiveIntensity = values.laptop_screen * 0.8;
     const lamp = lampOutput(values.ceiling_light);
     materials.bulb.emissiveIntensity = lamp.emissive;
@@ -292,7 +296,7 @@ export function createRoomView(options: {
     setIndirectEnabled(on) { if (on === indirectWanted) return; indirectWanted = on; syncIndirect(); },
     setIndirectExtras(roots) { indirectExtras = roots; },
     onIndirectSettle(listener) { settleListeners.push(listener); },
-    interactionMeshes: { ...architecture.interactions, ...fixtures.interactions },
+    interactionMeshes: { ...architecture.interactions, ...fixtures.interactions, ...furniture.handles },
     climbMeshes: furniture.ladder,
     setControl(target, value) {
       const next = Math.max(0, Math.min(1, value));

@@ -296,6 +296,19 @@ export function storageHandle(control: 'wardrobe' | 'drawer_a' | 'drawer_b', con
   return anchor.position;
 }
 
+/**
+ * How the shared storage stands at `controls`: each leaf's rotation about Y in the scene basis
+ * (scene Z runs against layout Z, so a leaf that swings toward +X turns by -angle x `toward`),
+ * and each drawer's travel along X. The view applies these; the simulation never reads them.
+ */
+export function storagePose(controls: Partial<SharedControls>): { leaves: number[]; drawers: number[] } {
+  const angle = (controls.wardrobe ?? 0) * STORAGE.wardrobe.openAngleRad;
+  return {
+    leaves: STORAGE.wardrobe.leaves.map((leaf) => -angle * leaf.toward || 0),
+    drawers: [(controls.drawer_a ?? 0) * STORAGE.drawer.travel, (controls.drawer_b ?? 0) * STORAGE.drawer.travel],
+  };
+}
+
 /** Floor space the open storage occupies: each open leaf, each pulled-out drawer. A body's path must go around, or wait. */
 export function storageObstacles(controls: Partial<SharedControls>): AABB[] {
   const front = ROOM.wardrobe.x[1], config = STORAGE.wardrobe, out: AABB[] = [];

@@ -27,8 +27,18 @@ import type {
 /** Largest linear envelope peak any agent voice produces (pre bus sum). */
 export const AGENT_VOICE_PEAK = 0.4;
 export type HouseholdKind = 'click' | 'creak' | 'rustle' | 'step' | 'knock' | 'drawer';
+/**
+ * Makeup per household sound, applied by the engine before the panner. The envelopes below are
+ * written as if their source were full scale, but most of them are a narrow band of filtered
+ * noise, so at the listener they landed 25 to 40 dB under the inhabitants' voices: audible on
+ * no headset. With this makeup every one-shot peaks near 0.05 to 0.1 a metre from the listener
+ * (`test/audio/offline-render.mjs`), well under the ceiling and never a startle.
+ */
+export const HOUSEHOLD_MAKEUP: Record<HouseholdKind, number> = { click: 45, creak: 30, rustle: 8, step: 5, knock: 1, drawer: 8 };
 
 export type AgentPreset = 'pulse' | 'hum' | 'rustle';
+/** Makeup per agent voice, for the same reason: `rustle` is filtered noise and landed under the others. */
+export const AGENT_VOICE_MAKEUP: Record<AgentPreset, number> = { pulse: 1, hum: 1, rustle: 3 };
 
 export interface AgentSoundSpec {
   preset: AgentPreset;
@@ -477,7 +487,7 @@ export function startRustleVoice(
 ): AgentSoundControls {
   const outputGain = ctx.createGain();
   outputGain.gain.setValueAtTime(0, when);
-  outputGain.gain.setTargetAtTime(AGENT_VOICE_PEAK * clampGain(spec.gain), when, 0.04);
+  outputGain.gain.setTargetAtTime(AGENT_VOICE_PEAK * clampGain(spec.gain) * AGENT_VOICE_MAKEUP.rustle, when, 0.04);
   outputGain.connect(out);
   const filter = ctx.createBiquadFilter();
   filter.type = 'bandpass';

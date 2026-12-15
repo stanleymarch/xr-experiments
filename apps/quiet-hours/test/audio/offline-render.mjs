@@ -123,6 +123,10 @@ try {
             failures.push(`${name}: peak ${stats.peak} exceeds ceiling ${audio.MASTER_CEILING}`);
           }
           if (!(stats.peak > 0.0001 && stats.rms > 0.00001)) failures.push(`${name}: silent render`);
+          // Audible, not merely non-silent: a metre from the listener every household sound peaks above
+          // -34 dBFS and every voice above -40 dBFS. Before the makeup the click peaked at 0.0014 (-57 dBFS).
+          if (name.startsWith('household/') && stats.peak < 0.02) failures.push(`${name}: too quiet to hear, peak ${stats.peak}`);
+          if (name.startsWith('agent/') && stats.peak < 0.01) failures.push(`${name}: too quiet to hear, peak ${stats.peak}`);
           return { buffer, stats };
         } finally {
           await engine.dispose();
@@ -130,7 +134,7 @@ try {
         }
       }
 
-      for (const kind of ['click', 'creak', 'rustle', 'step']) {
+      for (const kind of ['click', 'creak', 'rustle', 'step', 'knock', 'drawer']) {
         await render(`household/${kind}`, (engine) => engine.playHousehold(kind, position));
       }
       for (const preset of ['pulse', 'hum', 'rustle']) {

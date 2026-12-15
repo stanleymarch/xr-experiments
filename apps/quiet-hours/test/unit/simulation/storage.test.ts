@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inStorageSweep, storageHandle, storageObstacles, wardrobeHandles } from '../../../src/environment/room-layout.js';
+import { STORAGE, inStorageSweep, storageHandle, storageObstacles, storagePose, wardrobeHandles } from '../../../src/environment/room-layout.js';
 import { applyAction } from '../../../src/simulation/apply-action.js';
 import { advanceWorld } from '../../../src/simulation/advance.js';
 import { replayEvents } from '../../../src/simulation/replay.js';
@@ -185,5 +185,22 @@ describe('the wardrobe and the drawers in the simulation', () => {
     // Leaving the bunk, arriving, the wardrobe twice, arriving, a drawer twice, arriving, a drawer twice.
     expect(events.filter((event) => event.action === 'ACOUSTIC_EVENT').map((event) => event.target)).toEqual(['creak', 'step', 'creak', 'creak', 'step', 'drawer', 'drawer', 'step', 'drawer', 'drawer']);
     expect(replayEvents(before, events)).toEqual(state);
+  });
+});
+
+describe('how the room draws the storage', () => {
+  it('swings each leaf out into the aisle and runs each drawer toward it, in proportion to the aperture', () => {
+    expect(storagePose({})).toEqual({ leaves: [0, 0], drawers: [0, 0] });
+    const open = storagePose({ wardrobe: 1, drawer_a: 1, drawer_b: 0.5 });
+    // A leaf's free edge sits `leafDepth` from its hinge along layout Z, times `toward`: -toward on scene Z.
+    // Turned by its angle about Y (x' = x cos + z sin) it lands at leafDepth * sin(angle): out in the aisle, never inside the wardrobe.
+    for (const [index, leaf] of STORAGE.wardrobe.leaves.entries()) {
+      const freeEdge = { x: 0, z: -leaf.toward * STORAGE.wardrobe.leafDepth };
+      const x = freeEdge.x * Math.cos(open.leaves[index]) + freeEdge.z * Math.sin(open.leaves[index]);
+      expect(x).toBeCloseTo(STORAGE.wardrobe.leafDepth * Math.sin(STORAGE.wardrobe.openAngleRad), 12);
+      expect(x).toBeGreaterThan(0.3);
+    }
+    expect(open.drawers).toEqual([STORAGE.drawer.travel, STORAGE.drawer.travel / 2]);
+    expect(storagePose({ wardrobe: 0.5 }).leaves[0]).toBeCloseTo(-0.5 * STORAGE.wardrobe.openAngleRad, 12);
   });
 });

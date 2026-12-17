@@ -96,6 +96,8 @@ export const LIMITS = {
   revisionTokens: 384,
   bodyScaleMin: 0.6,
   bodyScaleMax: 1.4,
+  /** A hand's width kept between two bodies, at rest and on the way. */
+  bodyGap: 0.06,
   soundGainMax: 0.15,
   soundFreqMin: 80,
   soundFreqMax: 1200,
@@ -111,6 +113,16 @@ export const LIMITS = {
 // ---------------------------------------------------------------------------
 
 export type BodyForm = 'compact' | 'extended' | 'porous';
+/**
+ * The bodies a session runs with. `legacy` is the published model: small
+ * bodies that never change posture and pass through one another. `posture`
+ * is bodies about a person's size that fold onto a bed and are solid to each
+ * other. It is recorded with the state and never read off the numbers: a
+ * recording or a stored session made before the change keeps the bodies it had.
+ */
+export type BodyModel = 'legacy' | 'posture';
+/** How a body holds itself: on its feet, or folded onto a bed along that bed's long side. */
+export type BodyPosture = { kind: 'upright' } | { kind: 'settled'; along: 'x' | 'z' };
 export type PreferenceKey =
   | 'illumination'
   | 'acousticActivity'
@@ -463,6 +475,7 @@ export interface HumanState {
 
 export interface WorldState {
   layoutVersion: number;
+  bodyModel: BodyModel;
   revision: number;
   simulationTimeMs: number;
   nextSeq: number;
@@ -566,6 +579,8 @@ export interface WorldEvent {
   decisionId?: string;
   /** Sequence number of the event this one follows from: a derived consequence carries its cause. */
   causeSeq?: number;
+  /** The body this act is aimed at: whom a waiting body has raised its voice at. */
+  addressee?: ActorId;
   motive?: string;
   /** True for events the clock derives (arrival, exit cascade, sound expiry), not a command. */
   derived?: boolean;
@@ -705,6 +720,8 @@ export interface AgentObservation {
     props: { id: string; by: ActorId; zone: string }[];
   };
   others: ObservationOther[];
+  /** Bodies that have raised their voice at this one and still wait for the way. */
+  waiting: ActorId[];
   visitorsPresent: number;
   /** Changes to shared resources made by others since this actor's last cognitive turn. */
   changes: ObservationChange[];
@@ -751,6 +768,8 @@ export interface ActionContext {
   provenance?: ProvenanceInfo;
   raw?: string;
   note?: string;
+  /** The body a waiting voice or flare is raised at. */
+  addressee?: ActorId;
   observation?: AgentObservation;
 }
 

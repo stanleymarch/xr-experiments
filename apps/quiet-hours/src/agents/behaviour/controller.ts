@@ -1,15 +1,17 @@
-import { ANCHORS, STORAGE, ZONES, exitLimits, storageHandle, zoneById } from '../../environment/room-layout.js';
+import { ANCHORS, INITIAL_AGENTS, STORAGE, ZONES, exitLimits, storageHandle, zoneById } from '../../environment/room-layout.js';
 import type { StorageControl } from '../../environment/room-layout.js';
 import { sampleActorPosition } from '../../simulation/advance.js';
-import { computeExtents } from '../../simulation/state.js';
+import { computeExtents, gatheredExtents, postureForZone, UPRIGHT } from '../../simulation/state.js';
 import { actorCanReach, findFreeSpot, footprintRadius, isValidPropPosition, listPropSpots, planPath } from '../../simulation/spatial.js';
+import type { PathPlan } from '../../simulation/spatial.js';
 import { HUMAN_ACTOR_ID, LIMITS } from '../../simulation/types.js';
-import type { ActionCommand, ActorId, AgentState, Composition, IntentionKind, PreferenceKey, Preferences, SharedControl, Vec3, WorldEvent, WorldState } from '../../simulation/types.js';
+import type { ActionCommand, ActorId, AgentState, Composition, IntentionKind, PreferenceKey, Preferences, ReasonCode, SharedControl, Vec3, WorldEvent, WorldState } from '../../simulation/types.js';
 import type { AgentHost, BehaviourLogEntry, SalientReason } from '../../runtime/contracts.js';
 import { effectivePreferences, RuleActivationEdges } from '../cognition/rules.js';
 import { heardSounds, perceivedLight } from '../observation.js';
 
-interface Plan { key: string; kind: IntentionKind; command: ActionCommand; channel?: 'light' | 'sound' | 'spatial' | 'storage'; propId?: string }
+/** `addressee`: the body a raised voice or flare is aimed at. `expected`: the refusal a plan is put in for, so that a wait is on record. */
+interface Plan { key: string; kind: IntentionKind; command: ActionCommand; channel?: 'light' | 'sound' | 'spatial' | 'storage'; propId?: string; addressee?: ActorId; expected?: ReasonCode }
 interface Active { key: string; kind: IntentionKind; failures: number }
 /**
  * What a body remembers of a shared thing it set: when, to what, how often
@@ -53,6 +55,20 @@ const LIGHT_LOCKOUT_MS = 30_000;
 const NOISE_LEVEL = 0.25;
 /** How long a guest may simply be there before a body that keeps its distance asks it to go. */
 const GUEST_GRACE_MS = 45_000;
+/** A raised voice: a pulse, as loud as a body can be, so that it is heard as a call and not as a drone. */
+const CALL_FREQUENCY_HZ = 330, CALL_DURATION_SEC = 2;
+/** Below this a body is silent by preference and speaks with its light instead. */
+const SILENT = 0.5;
+/** The journal name of a body's answer to a call: it holds its place. A voice aimed at this body is a call unless it carries that name. */
+const HOLD = 'hold';
+/** How long a body keeps raising its voice at whoever stands in its way before it does without: as long as its call can still be heard. */
+const WAIT_PATIENCE_MS = LIMITS.hearingSec * 1000;
+/** How long a body that gave way leaves the place it had in mind. */
+const YIELD_REST_MS = 15_000;
+/** Whom a body gives way to, by its own inclinations: one that keeps its distance below this, or needs room above this. */
+const KEEPS_DISTANCE = 0.6, NEEDS_ROOM = 0.5;
+/** Of several steps, the first that can be taken now, a wait for a body or for a drawer to be shut coming last. */
+const openStep = (steps: (Plan | null)[]): Plan | null => steps.find((step) => step !== null && step.expected === undefined && step.command.action !== 'WAIT') ?? steps.find((step) => step !== null && step.expected === undefined) ?? steps.find((step) => step !== null) ?? null;
 
 export class BehaviourController {
   private lastCommandMs = -Infinity;
@@ -80,6 +96,16 @@ export class BehaviourController {
   private voiceRestUntil = 0;
   private readonly guestSinceMs = new Map<string, number>();
   private readonly notedGuests = new Set<string>();
+  /** The events this body last saw, for the inclinations rules give it where no event list reaches. */
+  private events: readonly WorldEvent[] = [];
+  /** Whose body refused this body's way, how many times in a row, when it was last refused and when it was first called. */
+  private wayBlocked: { by: ActorId; key: string; count: number; at: number; calledAt: number | null } | null = null;
+  /** The body that last raised its voice at this one, and when. */
+  private calledBy: { by: ActorId; at: number; hold: boolean } | null = null;
+  /** The light a body wore before it flared, to wear again. */
+  private flareFrom: number | null = null;
+  /** The guest this body has just invited and owes room to, until it has stepped out of the doorway. */
+  private roomFor: ActorId | null = null;
 
   constructor(private readonly actorId: ActorId, private readonly host: AgentHost, private readonly report: (entry: BehaviourLogEntry) => void, private readonly wake: (id: ActorId, reason: SalientReason) => void, private readonly turns: TurnTaking) {}
 
@@ -89,6 +115,7 @@ export class BehaviourController {
     for (let index = events.length - 1; index >= 0 && events[index].seq > this.lastEventSeq; index -= 1) {
       const event = events[index];
       if (event.actorId === this.actorId || event.status !== 'accepted') continue;
+      if (event.addressee === this.actorId) this.calledBy = { by: event.actorId, at: event.simulationTimeMs, hold: event.motive === `drive:${HOLD}` };
       for (const change of event.changes) {
         if (change.kind === 'actorSound' && change.sound && change.sound.gain > 0) this.heardAtMs = Math.max(this.heardAtMs, change.sound.startedAtMs);
         if (change.kind === 'actorSpawn' && change.actor.kind === 'visitor') this.guestSinceMs.set(change.actor.actorId, now);
@@ -119,12 +146,20 @@ export class BehaviourController {
       this.active = null;
     }
     if (actor.motion || now - this.lastCommandMs < LIMITS.behaviourCooldownMs) return;
+    this.events = events;
     let plan: Plan | null = null;
     // A strong want of light comes before the composition a body is busy with.
     const urgent = composition !== null && this.urgentLight(state, actor, events);
-    if (actor.kind === 'visitor' && actor.leaveRequestedBy !== null && !actor.exiting) {
+    // A lit flare goes out first; a guest asked to leave goes before it answers anybody; an answer to its own raised voice ends its wait; a body spoken to answers before it goes on with its own affairs.
+    const answer = this.flareFrom !== null ? null : this.answeredWait();
+    const caller = this.flareFrom !== null || answer !== null ? null : this.pendingCall(state, now);
+    if (this.flareFrom !== null) plan = { key: 'flare-out', kind: 'recovery', command: { action: 'SET_LOCAL_LIGHT', target: 'own_emitter', value: this.flareFrom } };
+    else if (actor.kind === 'visitor' && actor.leaveRequestedBy !== null && !actor.exiting) {
       plan = { key: 'leave-requested', kind: 'recovery', command: state.controls.door < LIMITS.doorOpenThreshold && actor.zoneId === 'entrance_zone' ? { action: 'SET_DOOR', target: 'door', value: 1 } : { action: 'LEAVE' } };
-    } else if (actor.profile.inviteIntent && !this.blockedInvite) plan = this.invite(state, actor, 'invite', 'profile');
+    } else if (answer) this.giveUp(answer.key, `${answer.by} holds its place`, now);
+    else if (this.roomFor !== null && state.bodyModel === 'posture') plan = this.makeRoom(state, actor);
+    else if (caller) plan = this.answerCall(state, actor, caller, now);
+    else if (actor.profile.inviteIntent && !this.blockedInvite) plan = this.invite(state, actor, 'invite', 'profile');
     else if (this.ruleInvites.length) plan = this.invite(state, actor, 'rule', this.ruleInvites[0]);
     else if (this.compositionSound && actor.sound && !composition?.acoustic) plan = { key: 'sound-release', kind: 'composition', command: { action: 'STOP_SOUND', target: this.actorId }, channel: 'sound' };
     else if (composition && !urgent) plan = this.compose(state, actor, composition, now);
@@ -134,9 +169,12 @@ export class BehaviourController {
     if (!this.active || this.active.key !== plan.key) this.active = { key: plan.key, kind: plan.kind, failures: 0 };
     const motive = `${plan.kind}:${plan.key}`;
     this.lastCommandMs = now;
-    const result = this.host.submit(this.actorId, plan.command, { motive });
+    const result = this.host.submit(this.actorId, plan.command, { motive, ...(plan.addressee === undefined ? {} : { addressee: plan.addressee }) });
     this.report({ seq: result.event.seq, simulationTimeMs: result.event.simulationTimeMs, actorId: this.actorId, intention: plan.key, action: plan.command.action, status: result.status, ...(result.event.reasonCode ? { reason: result.event.reasonCode } : {}), motive });
+    if (plan.key === 'flare-out') this.flareFrom = null;
     if (result.status === 'rejected') {
+      // A move put in to be refused is the wait itself, on record with whose body is in the way: not a failed intention.
+      if (plan.expected === result.event.reasonCode) { this.active = null; return; }
       if (result.event.reasonCode === 'RATE_LIMITED') { this.blocked.set(plan.key, now + 8000); return; }
       // A body in the way of what would open is not this body's failure: leave that part alone for a while and try another.
       if (result.event.reasonCode === 'OCCUPIED' && plan.command.action === 'SET_STORAGE') { this.blocked.set(plan.key, now + STORAGE_REST_MS); this.active = null; return; }
@@ -162,6 +200,8 @@ export class BehaviourController {
     if (plan.command.action === 'INVITE_VISITOR') {
       this.blockedInvite = true;
       if (plan.kind === 'rule') this.ruleInvites.shift();
+      const guest = result.event.changes.find((change) => change.kind === 'actorSpawn');
+      if (guest?.kind === 'actorSpawn') this.roomFor = guest.actor.actorId;
     }
     if (plan.command.action === 'SET_LIGHT') this.claim('ceiling_light', plan.command.value, now);
     if (plan.command.action === 'SET_STORAGE') {
@@ -215,14 +255,19 @@ export class BehaviourController {
   private go(state: WorldState, key: string, kind: IntentionKind, zone: string): Plan | null {
     const actor = state.agents[this.actorId];
     if (actor.zoneId === zone) return null;
-    const plan = planPath(state, this.actorId, zone), now = state.simulationTimeMs;
+    const now = state.simulationTimeMs;
+    // An intention at rest stays at rest, whatever shape the wait for it would take.
+    if ((this.blocked.get(key) ?? -Infinity) > now) return null;
+    const plan = planPath(state, this.actorId, zone);
     if (plan.ok) {
+      this.wayBlocked = null;
       const others = Object.values(state.agents).filter((other) => other.present && other.actorId !== this.actorId).map((other) => other.actorId);
       if (this.turns.shouldYield(this.actorId, now, others)) return null;
       this.turns.onTheWay(this.actorId);
       return { key, kind, command: { action: 'MOVE', target: zone } };
     }
     if (plan.reason === 'BUSY') this.turns.refused(this.actorId, now);
+    if (plan.blockedBy !== undefined) return this.waitOut(state, actor, plan.reason, plan.blockedBy, key, zone, now);
     if (plan.reason !== 'PATH_BLOCKED') return null;
     for (const target of STORAGE.controls) {
       if (state.controls[target] < STORAGE.openThreshold) continue;
@@ -238,6 +283,126 @@ export class BehaviourController {
       }
       return { key: `passage:${target}`, kind: 'recovery', command: { action: 'SET_STORAGE', target, value: 0 } };
     }
+    return null;
+  }
+
+  /**
+   * A guest is at the door and the doorway holds one body: the inviter's
+   * next act is to make room for it, one zone aside, a step further when
+   * that is taken, and a wait only when neither is free.
+   */
+  private makeRoom(state: WorldState, actor: AgentState): Plan | null {
+    const guest = this.roomFor === null ? undefined : state.agents[this.roomFor];
+    if (actor.zoneId !== 'entrance_zone' || !guest?.present) {
+      this.roomFor = null;
+      return null;
+    }
+    // Room is room only if the guest can come in once it is taken: each place is tried with the inviter standing where it would stand there.
+    const room = (zone: string): Plan | null => {
+      const step = this.go(state, 'make-room', 'invite', zone);
+      if (step?.command.action !== 'MOVE') return step;
+      const probe = structuredClone(state);
+      const standing = computeExtents(this.actorId, actor.body.scale, actor.body.form, postureForZone(zone), state.bodyModel);
+      const spot = findFreeSpot(probe, zone, standing, this.actorId);
+      if (!spot) return null;
+      Object.assign(probe.agents[this.actorId], { zoneId: zone, position: spot, body: { ...actor.body, extents: standing } });
+      return planPath(probe, guest.actorId, 'entrance_zone').ok ? step : null;
+    };
+    const step = openStep(['cabinet_zone', 'floor_zone_01'].map(room));
+    if (step?.command.action === 'MOVE') return step;
+    return { key: 'make-room', kind: 'invite', command: { action: 'WAIT', waitSec: LIMITS.waitSecMin } };
+  }
+
+  /**
+   * A body whose way is closed by another body does not push through and
+   * does not stand idle. The first refusal is a wait, put in as a move so
+   * that the refusal is on record with whose body is in the way. Refused
+   * again by the same body, it raises its voice at it, a flare of its own
+   * light if it is silent by preference, and keeps raising it for as long as
+   * a call can be heard; then it does without, as after any failure. A voice
+   * from that body in answer ends the wait at once: the other has decided.
+   */
+  private waitOut(state: WorldState, actor: AgentState, reason: ReasonCode, blocker: ActorId, key: string, zone: string, now: number): Plan | null {
+    const waitKey = `wait:${zone}`;
+    const last = this.wayBlocked, again = last?.by === blocker && last.key === key;
+    // Several wants refused by the same body in one tick are one refusal.
+    const waiting = again && last.at === now ? last : { by: blocker, key, count: again ? last.count + 1 : 1, at: now, calledAt: again ? last.calledAt : null };
+    this.wayBlocked = waiting;
+    if (this.answeredWait()) {
+      this.giveUp(key, `${blocker} holds its place`, now);
+      return null;
+    }
+    if (waiting.calledAt !== null && now - waiting.calledAt >= WAIT_PATIENCE_MS) {
+      this.giveUp(key, 'Waited long enough', now);
+      return null;
+    }
+    if (waiting.count === 1) return { key: waitKey, kind: 'recovery', command: { action: 'MOVE', target: zone }, expected: reason };
+    waiting.calledAt ??= now;
+    const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events: this.events });
+    if (prefs.acousticActivity < SILENT) {
+      this.flareFrom = actor.emitter;
+      return { key: waitKey, kind: 'recovery', command: { action: 'SET_LOCAL_LIGHT', target: 'own_emitter', value: actor.emitter > 0.5 ? 0 : 1 }, addressee: blocker };
+    }
+    return { key: waitKey, kind: 'recovery', command: { action: 'PLAY_SOUND', target: this.actorId, value: { preset: 'pulse', gain: LIMITS.soundGainMax, frequencyHz: CALL_FREQUENCY_HZ, durationSec: CALL_DURATION_SEC } }, addressee: blocker };
+  }
+
+  /** The body that has raised its voice at this one and still waits for the way, if any. */
+  private pendingCall(state: WorldState, now: number): AgentState | null {
+    const called = this.calledBy;
+    if (!called) return null;
+    // An answer to this body's own call is not a call, and a body under way, or gone, is waiting for nothing: either way the voice is spent.
+    const caller = called.hold ? undefined : state.agents[called.by];
+    if (!caller?.present || caller.motion || now - called.at > LIMITS.hearingSec * 1000) {
+      this.calledBy = null;
+      return null;
+    }
+    return caller;
+  }
+
+  /** The wait that the body it was waiting for has answered, if any: that body's voice came back after this body's own, so the other has decided. */
+  private answeredWait(): { by: ActorId; key: string } | null {
+    const waiting = this.wayBlocked, answer = this.calledBy;
+    return waiting !== null && waiting.calledAt !== null && answer !== null && answer.hold && answer.by === waiting.by && answer.at >= waiting.calledAt ? waiting : null;
+  }
+
+  /** A body does without what it wanted, for a while, as after any failed intention. */
+  private giveUp(key: string, reason: string, now: number): void {
+    this.report({ seq: this.lastEventSeq, simulationTimeMs: now, actorId: this.actorId, intention: key, action: 'DROP_INTENTION', status: 'rejected', reason, motive: `recovery:${key}` });
+    this.blocked.set(key, now + LIMITS.minCognitiveIntervalSec * 1000);
+    this.active = null;
+    this.wayBlocked = null;
+    this.calledBy = null;
+    this.wake(this.actorId, 'intention-failed');
+  }
+
+  /**
+   * Somebody has raised their voice at this body: it stands in their way. It
+   * does not push on and it does not stand idle; what it does is its own
+   * inclination, no name and no part. A body that keeps its distance, or
+   * needs room, gives way: to a bed, its own first, leaving the place it had
+   * in mind alone for a while. A body that likes others near holds its place
+   * and answers with its own voice, unless it is silent by preference. A
+   * place is a bed: in the aisle there is nothing to hold but the way, and a
+   * body there gives way whatever it makes of others. Nor can a body hold up
+   * the one it is itself waiting for: it is on its way too, and it gives way
+   * if it can, or neither of them ever moves.
+   */
+  private answerCall(state: WorldState, actor: AgentState, caller: AgentState, now: number): Plan | null {
+    const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events: this.events });
+    const interrupted = this.active?.key;
+    this.active = null;
+    this.calledBy = null;
+    const hasPlace = zoneById(actor.zoneId)?.kind === 'surface';
+    if (hasPlace && prefs.contact >= KEEPS_DISTANCE && prefs.space <= NEEDS_ROOM && this.wayBlocked?.by !== caller.actorId) {
+      // Its answer replaces whatever voice it had: a hum nobody is addressed to is not an answer.
+      if (prefs.acousticActivity < SILENT) return null;
+      return { key: HOLD, kind: 'drive', command: { action: 'PLAY_SOUND', target: this.actorId, value: { preset: 'hum', gain: prefs.acousticActivity * LIMITS.soundGainMax, frequencyHz: 220, durationSec: LIMITS.hearingSec } }, addressee: caller.actorId };
+    }
+    if (interrupted !== undefined) this.blocked.set(interrupted, now + YIELD_REST_MS);
+    const home = INITIAL_AGENTS[this.actorId as keyof typeof INITIAL_AGENTS]?.zoneId;
+    const beds = ZONES.filter((zone) => zone.kind === 'surface' && zone.id !== actor.zoneId)
+      .sort((a, b) => Number(b.id === home) - Number(a.id === home) || Math.hypot((a.rect.x[0] + a.rect.x[1]) / 2 - actor.position.x, (a.rect.z[0] + a.rect.z[1]) / 2 - actor.position.z) - Math.hypot((b.rect.x[0] + b.rect.x[1]) / 2 - actor.position.x, (b.rect.z[0] + b.rect.z[1]) / 2 - actor.position.z));
+    for (const zone of beds) if (planPath(state, this.actorId, zone.id).ok) return { key: 'yield', kind: 'drive', command: { action: 'MOVE', target: zone.id } };
     return null;
   }
 
@@ -266,11 +431,7 @@ export class BehaviourController {
     if (!anchor) return null;
     const handle = (STORAGE.controls as readonly string[]).includes(target) ? storageHandle(target as StorageControl, state.controls, actor.position) : anchor.position;
     if (actorCanReach(state, this.actorId, handle)) return { key, kind, command };
-    for (const zone of anchor.approachZones) {
-      const step = this.go(state, key, kind, zone);
-      if (step) return step;
-    }
-    return null;
+    return openStep(anchor.approachZones.map((zone) => this.go(state, key, kind, zone)));
   }
 
   private invite(state: WorldState, actor: AgentState, kind: 'invite' | 'rule', id: string): Plan | null {
@@ -507,10 +668,11 @@ export class BehaviourController {
     }
     if (Math.abs(prefs.form - 0.5) > deadband) {
       const form = prefs.form < 0.35 ? 'compact' : prefs.form > 0.85 ? 'extended' : 'porous';
-      // A body grows only as far as it can still get down from where it rests: never wider or taller than the ways out of its berth.
+      // A body grows only as far as it can still get down from where it rests, gathered on the way as it is for every route: never wider or taller than the ways out of its berth.
       const wanted = LIMITS.bodyScaleMin + (LIMITS.bodyScaleMax - LIMITS.bodyScaleMin) * prefs.form;
-      const limit = exitLimits(actor.zoneId), unit = computeExtents(this.actorId, 1, form);
-      const scale = Math.min(wanted, Math.floor(Math.min(limit.radius / footprintRadius(unit), limit.height / unit.y) * 1000) / 1000);
+      const limit = exitLimits(actor.zoneId), resting = computeExtents(this.actorId, 1, form, postureForZone(actor.zoneId), state.bodyModel), standing = computeExtents(this.actorId, 1, form, UPRIGHT, state.bodyModel);
+      const gathered = gatheredExtents(resting, standing);
+      const scale = Math.min(wanted, Math.floor(Math.min(limit.radius / footprintRadius(gathered), limit.height / gathered.y) * 1000) / 1000);
       if (Math.abs(actor.body.scale - scale) > deadband) return { key: 'form', kind: 'drive', command: { action: 'RESIZE_BODY', value: scale } };
       if (actor.body.form !== form) return { key: 'form', kind: 'drive', command: { action: 'RECONFIGURE_BODY', value: form } };
     }
@@ -525,11 +687,8 @@ export class BehaviourController {
     // A visitor who moves is more of a presence: felt from further off, kept further off.
     if ((withdraw && (nearest < 1 || (visitorMoving && visitor < 1.2))) || (approach && nearest > (visitorMoving ? 0.8 : 0.5))) {
       const candidates = ZONES.filter((zone) => zone.id !== actor.zoneId).map((zone) => ({ zone, distance: Math.min(...points.map((point) => Math.hypot((zone.rect.x[0] + zone.rect.x[1]) / 2 - point.x, (zone.rect.z[0] + zone.rect.z[1]) / 2 - point.z))) })).sort((a, b) => withdraw ? b.distance - a.distance : a.distance - b.distance);
-      for (const candidate of candidates) {
-        if (withdraw ? candidate.distance <= nearest + deadband : candidate.distance >= nearest - deadband) continue;
-        const step = this.go(state, withdraw ? 'seek-space' : 'contact', 'drive', candidate.zone.id);
-        if (step) return step;
-      }
+      const step = openStep(candidates.filter((candidate) => withdraw ? candidate.distance > nearest + deadband : candidate.distance < nearest - deadband).map((candidate) => this.go(state, withdraw ? 'seek-space' : 'contact', 'drive', candidate.zone.id)));
+      if (step) return step;
     }
     if (prefs.novelty > 0.5 + deadband && Object.values(state.props).filter((prop) => prop.ownerId === this.actorId).length < 1 && Object.keys(state.props).length < LIMITS.looseProps && listPropSpots(state, actor.zoneId, 0.06).some((point) => actorCanReach(state, this.actorId, point))) return { key: 'novelty', kind: 'drive', command: { action: 'PLACE_OBJECT', target: actor.zoneId, value: { kind: 'token' } } };
     return null;
@@ -549,10 +708,6 @@ export class BehaviourController {
   private withdrawFrom(state: WorldState, actor: AgentState, source: Vec3): Plan | null {
     const here = Math.hypot(actor.position.x - source.x, actor.position.z - source.z);
     const candidates = ZONES.filter((zone) => zone.id !== actor.zoneId && zone.kind === 'floor').map((zone) => ({ zone, distance: Math.hypot((zone.rect.x[0] + zone.rect.x[1]) / 2 - source.x, (zone.rect.z[0] + zone.rect.z[1]) / 2 - source.z) - here })).filter((candidate) => candidate.distance > LIMITS.driveDeadband).sort((a, b) => b.distance - a.distance);
-    for (const candidate of candidates) {
-      const step = this.go(state, 'sound-withdraw', 'drive', candidate.zone.id);
-      if (step) return step;
-    }
-    return null;
+    return openStep(candidates.map((candidate) => this.go(state, 'sound-withdraw', 'drive', candidate.zone.id)));
   }
 }

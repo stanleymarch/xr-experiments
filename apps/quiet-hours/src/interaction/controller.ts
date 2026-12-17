@@ -1,6 +1,6 @@
 import {
   BoxGeometry, CircleGeometry, Color, DistanceGrabbable, Euler, Grabbed, GrabSystem, Hovered,
-  LocomotionSystem, Mesh, MeshBasicMaterial, MovementMode,
+  LocomotionSystem, Mesh, MeshBasicMaterial, MeshStandardMaterial, MovementMode,
   Quaternion, RayInteractable, SlideSystem, TeleportSystem, TurnSystem, TurningMethod, TwoHandsGrabbable,
   Vector3, VisibilityState, createSystem,
 } from '@iwsdk/core';
@@ -8,8 +8,10 @@ import type { Entity, Material, Object3D, World } from '@iwsdk/core';
 import {
   ANCHORS, ZONES, layoutToWorld, rectContains, worldToLayout, yawToLayout,
 } from '../environment/room-layout.js';
+import type { ViewpointDef } from '../environment/room-layout.js';
 import { humanCanReach } from '../simulation/spatial.js';
 import type { ActionCommand, Vec3 } from '../simulation/types.js';
+import type { AimView } from '../runtime/contracts.js';
 import { commandForAnchor } from './commands.js';
 import { VeilFade, isInsideUpperEnvelope } from './envelope.js';
 import { restingPreview } from './prop-preview.js';
@@ -22,7 +24,7 @@ import type { ClimbHand } from './climb.js';
 import type { ViewpointId } from './viewpoints.js';
 import type { InteractionController, InteractionHost } from './types.js';
 
-type Target = { kind: 'control' | 'teleport'; id: string; source: Object3D; entity: Entity; origin: Vec3 | null; tint: Tint | null };
+type Target = { kind: 'control' | 'teleport'; id: string; source: Object3D; entity: Entity; origin: Vec3 | null; tint: Tint | null; glow: 'none' | 'ready' | 'far' };
 type PropBinding = { id: string; entity: Entity; preview: Entity; material: MeshBasicMaterial; held: boolean; cancelled: boolean; origin: Vec3 | null; position: Vec3 | null; down: () => void };
 type Tint = { originals: Map<Mesh, Material | Material[]>; materials: Material[] };
 /** A ladder rail or rung: one grab entity; its visible mesh and its invisible grab volume both lead back to it. */
@@ -49,6 +51,23 @@ function setTint(tint: Tint, blocked: boolean): void {
   for (const material of tint.materials) {
     if ('color' in material && material.color instanceof Color) material.color.setHex(blocked ? 0x9b5555 : 0x719b92);
   }
+}
+/**
+ * A control under the aim warms its own light, so a visitor sees what a press would take before
+ * pressing: soft when their hand reaches it, dim red when it does not. Emissive only: the wood and
+ * the metal keep their colour.
+ */
+function setGlow(tint: Tint, state: Target['glow']): void {
+  for (const material of tint.materials) {
+    if (!(material instanceof MeshStandardMaterial)) continue;
+    material.emissive.setHex(state === 'ready' ? 0x719b92 : state === 'far' ? 0x9b5555 : 0x000000);
+    material.emissiveIntensity = state === 'ready' ? 0.55 : 0.3;
+  }
+}
+function sameAim(a: AimView | null, b: AimView | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  return a.kind === 'prop' || (b.kind === 'control' && a.anchorId === b.anchorId && a.reachable === b.reachable);
 }
 function restoreTint(tint: Tint): void {
   for (const [mesh, material] of tint.originals) mesh.material = material;
@@ -91,6 +110,7 @@ export function createInteractionController(world: World, host: InteractionHost)
     private readonly pull = new Vector3();
     private xrBefore = false;
     private desktopHold: PropBinding | null = null;
+    private aim: AimView | null = null;
 
     init(): void {
       this.camera.rotation.reorder('YXZ');
@@ -397,8 +417,20 @@ export function createInteractionController(world: World, host: InteractionHost)
         this.world.getSystem(LocomotionSystem)!.setPlayerPosition(this.temporary);
         this.camera.position.set(0, viewpoint(id).eyes.y, 0);
       } else this.translateEyes(id);
+      this.turnTo(viewpoint(id));
       host.onSeatedUpper(false);
       this.clearVeil();
+    }
+    /**
+     * On the desktop page a viewpoint turns the visitor the way it looks, so the aim starts where
+     * the viewpoint means it: on the switch, on the sash, out over the room from a berth.
+     */
+    private turnTo(view: ViewpointDef): void {
+      if (!this.isDesktop()) return;
+      // The camera keeps the project's own look offset; here the authored yaw lives on the player alone.
+      this.player.rotation.set(0, -view.yaw, 0);
+      this.camera.rotation.y = 0;
+      this.camera.rotation.x = this.desktopPitch = view.pitch ?? 0;
     }
     enterUpperBerth(): void {
       if (!this.active || !this.requireReady()) return;
@@ -407,6 +439,7 @@ export function createInteractionController(world: World, host: InteractionHost)
       this.desktopView = 'upper_bed';
       this.applyMotionPolicy();
       this.translateEyes('upper_bed');
+      this.turnTo(viewpoint('upper_bed'));
       host.onSeatedUpper(true);
       this.clearVeil();
     }
@@ -464,7 +497,7 @@ export function createInteractionController(world: World, host: InteractionHost)
         object.receiveShadow = false;
       });
       const entity = this.world.createTransformEntity(proxy, { parent: this.world.sceneEntity, persistent: true });
-      const target: Target = { kind, id, source, entity, origin: null, tint: kind === 'teleport' ? installTint(source) : null };
+      const target: Target = { kind, id, source, entity, origin: null, tint: installTint(source), glow: 'none' };
       this.targets.set(entity, target);
       // Reach is measured from where the visitor is, the eyes, on every platform: the rule of
       // the desktop page and of every body in the room. A pointer pose says where the pointing
@@ -645,15 +678,31 @@ export function createInteractionController(world: World, host: InteractionHost)
         }
       }
       this.applyMotionPolicy();
+      // One aim: the first control or loose object under the ray. Reach is judged where a press would
+      // be made, the eyes on the desktop page and the pointing hand in XR, where nothing is out of reach
+      // until the hand tries.
+      let aimed: Target | null = null, aimedProp = false;
+      for (const entity of this.queries.hovered.entities) {
+        const target = this.targets.get(entity);
+        if (target?.kind === 'control') { aimed = target; break; }
+        if (this.props.has(entity)) { aimedProp = true; break; }
+      }
+      const session = host.getSession();
+      const canAct = this.active && !host.isPaused() && session !== null;
+      const reachable = !aimed ? false : !this.isDesktop() || canReachAnchor(session!.state, this.readEyes(), aimed.id);
       for (const target of this.targets.values()) {
         this.syncProxy(target);
-        if (target.tint) {
-          const session = host.getSession();
+        if (target.kind === 'teleport') {
           const blocked = !this.active || host.isPaused() || this.stance !== 'floor' || !session || teleportTarget(session.state, target.id)?.blocked !== false;
-          setTint(target.tint, blocked);
+          setTint(target.tint!, blocked);
           target.source.userData.teleportBlocked = blocked;
+        } else {
+          const glow = target === aimed && canAct ? (reachable ? 'ready' : 'far') : 'none';
+          if (target.glow !== glow) { target.glow = glow; setGlow(target.tint!, glow); }
         }
       }
+      const nextAim: AimView | null = !canAct || !this.isDesktop() ? null : aimed ? { kind: 'control', anchorId: aimed.id, reachable } : aimedProp ? { kind: 'prop' } : null;
+      if (!sameAim(nextAim, this.aim)) { this.aim = nextAim; host.onAim(nextAim); }
       if (!this.active) return;
       (this.isDesktop() ? this.camera : this.player.head).getWorldQuaternion(this.rotation);
       this.angles.setFromQuaternion(this.rotation, 'YXZ');

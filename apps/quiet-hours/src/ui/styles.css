@@ -317,6 +317,26 @@
 #ui-root .qh-veil > div > p { margin-bottom: var(--qh-s-5); font: 400 16px/26px var(--qh-text-font); color: var(--qh-lede); }
 #ui-root .qh-veil > div > .qh-row { justify-content: flex-end; }
 #ui-root .qh-session.qh-veiled .qh-safety { position: relative; z-index: 3; }
+/* The aim: a caption under the middle of the view, a reticle at its centre while the pointer is locked there. */
+#ui-root .qh-aim {
+  position: absolute; left: 50%; bottom: var(--qh-s-5); transform: translateX(-50%);
+  margin: 0; max-width: min(100%, 560px); padding: var(--qh-s-2) var(--qh-s-4);
+  font: 500 14px/20px var(--qh-text-font); color: var(--qh-text); text-align: center; text-wrap: balance;
+  background: var(--qh-panel); border: 1px solid var(--qh-line); border-radius: var(--qh-r-control);
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
+}
+#ui-root .qh-aim[data-state="ready"] { color: var(--qh-accent-text); border-color: var(--qh-accent-text); }
+#ui-root .qh-aim[data-state="far"] { color: var(--qh-lede); }
+#ui-root .qh-aim[data-state="none"] { color: var(--qh-muted); }
+#ui-root .qh-reticle {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%;
+  background: var(--qh-text); box-shadow: 0 0 0 1px var(--qh-scrim);
+  transition: width .15s ease-out, height .15s ease-out, margin .15s ease-out, background-color .15s ease-out, border-color .15s ease-out;
+}
+#ui-root .qh-reticle[data-state="ready"], #ui-root .qh-reticle[data-state="prop"], #ui-root .qh-reticle[data-state="far"] {
+  width: 22px; height: 22px; margin: -11px 0 0 -11px; background: transparent; border: 2px solid var(--qh-accent);
+}
+#ui-root .qh-reticle[data-state="far"] { border: 2px dashed var(--qh-muted); }
 /* Replay transport: one row, every control 48 px tall and bottom-aligned, one 16 px gap. */
 #ui-root .qh-hud.qh-stack { align-self: center; width: fit-content; max-width: 100%; margin-top: auto; padding: var(--qh-s-4) var(--qh-s-5); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: end; gap: var(--qh-s-2) var(--qh-s-4); }
 #ui-root .qh-hud.qh-stack > h2 { grid-column: 1 / -1; font: 600 14px/20px var(--qh-text-font); color: var(--qh-muted); }

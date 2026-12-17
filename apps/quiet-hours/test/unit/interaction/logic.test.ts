@@ -57,7 +57,7 @@ describe('authored viewpoints', () => {
     const state = createInitialState();
     for (const anchorId of ['curtain_pull', 'window_latch'] as const) {
       expect(canReachAnchor(state, viewpoint('window_bed').eyes, anchorId), anchorId).toBe(true);
-      for (const id of ['floor_standing', 'floor_seated', 'lower_bed', 'upper_bed'] as const) {
+      for (const id of ['floor_standing', 'floor_seated', 'door', 'lower_bed', 'upper_bed'] as const) {
         expect(canReachAnchor(state, viewpoint(id).eyes, anchorId), `${anchorId} from ${id}`).toBe(false);
       }
     }
@@ -66,6 +66,22 @@ describe('authored viewpoints', () => {
     // A seated head fits between the eyes and the window soffit.
     const { x, y, z } = viewpoint('window_bed').eyes;
     expect(ceilingY(x, z)).toBeGreaterThan(y + 0.4);
+  });
+  it('looks straight at the light switch from where it and the door handle are within reach', () => {
+    const door = viewpoint('door');
+    expect(door).toMatchObject({ stance: 'floor', seated: true });
+    const state = createInitialState();
+    for (const anchorId of ['light_switch', 'door_handle'] as const) {
+      expect(canReachAnchor(state, door.eyes, anchorId), anchorId).toBe(true);
+    }
+    // The aim starts on the switch: the view direction passes within two degrees of it.
+    const pitch = door.pitch ?? 0;
+    const forward = { x: Math.sin(door.yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(door.yaw) * Math.cos(pitch) };
+    const anchor = ANCHORS.find((item) => item.id === 'light_switch')!.position;
+    const to = { x: anchor.x - door.eyes.x, y: anchor.y - door.eyes.y, z: anchor.z - door.eyes.z };
+    expect((forward.x * to.x + forward.y * to.y + forward.z * to.z) / Math.hypot(to.x, to.y, to.z)).toBeGreaterThan(0.999);
+    // Standing a step inside the room, clear of the door's swing.
+    expect(door.eyes.z).toBeGreaterThan(0.3);
   });
   it('computes one origin translation independent of physical starting height', () => {
     const target = viewpoint('upper_bed').eyes;

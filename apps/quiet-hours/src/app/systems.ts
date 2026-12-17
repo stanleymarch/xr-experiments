@@ -1,4 +1,4 @@
-import { Grabbed, VisibilityState, createSystem } from '@iwsdk/core';
+import { Box3, Grabbed, VisibilityState, createSystem } from '@iwsdk/core';
 import type { Entity, World } from '@iwsdk/core';
 import type { AudioEngine, RoomAudioState } from '../audio/audio-engine.js';
 import { ROOM, layoutToWorld, toScene } from '../environment/room-layout.js';
@@ -208,6 +208,8 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
   }
 
   class SceneSyncSystem extends createSystem({}) {
+    /** The box a body occupies now, folds included: its pooled light sits at the heart of it. */
+    private readonly bodyBox = new Box3();
     update(dt: number, time: number): void {
       const runtime = controller.activeSession;
       const snapshot = controller.getSnapshot();
@@ -283,10 +285,13 @@ export function registerAppSystems(deps: AppSystemDeps): AppSystems {
         const light = stage.room.localLights[i];
         const body = i === 0 ? first : second;
         if (!body) { light.intensity = 0; continue; }
-        // The pooled lights are room-local, unlike the body entities.
+        // The pooled lights are room-local, unlike the body entities. The light rides the box the body occupies
+        // while it folds, in the body's own hue, and breathes with the surface the way that surface's radiance does.
         const point = toScene(body.position);
-        light.position.set(point.x, point.y + body.actor.body.extents.y * 0.6, point.z);
-        light.intensity = body.actor.emitter * 9;
+        const box = body.view.getBounds(this.bodyBox);
+        light.position.set(point.x, point.y + (box.min.y + box.max.y) / 2, point.z);
+        light.color.setHex(body.view.light.colour);
+        light.intensity = body.view.light.intensity * body.view.light.level;
       }
       stage.update(dt, time);
       // A paused session keeps the frame where it is: nothing shakes or strikes until it runs again.

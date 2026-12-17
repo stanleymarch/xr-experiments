@@ -1,7 +1,7 @@
 import { Group, Mesh } from '@iwsdk/core';
 import { ROOM, STORAGE, toScene } from '../room-layout.js';
 import { GeometryBatch, partBoxGeometry, placedBox } from './geometry.js';
-import { LADDER_RAIL_WIDTH, ladderParts } from './ladder.js';
+import { ladderParts } from './ladder.js';
 import type { RoomMaterials } from './materials.js';
 import type { Vec3 } from '../../simulation/types.js';
 export type StorageHandle = 'wardrobe_handle' | 'drawer_a_handle' | 'drawer_b_handle';
@@ -35,16 +35,12 @@ export function buildFurniture(m: RoomMaterials): {
     for (let i = 0; i < 13; i++) bunk.box({ x: centerX, y: y - 0.026, z: b.z[0] + 0.1 + i * (b.z[1] - b.z[0] - 0.2) / 12 }, { x: b.x[1] - b.x[0] - 2 * (b.postSize + 0.044), y: 0.032, z: 0.085 }, m.wood);
   }
   for (const y of [b.railY, b.railY - 0.15]) {
-    // The aisle rails run up to the ladder and on from it to the far post: its rails are their continuation.
-    const aisleFrom = b.z[0] + 0.0575, aisleTo = ROOM.bunk.ladder.z[0] - LADDER_RAIL_WIDTH / 2;
-    const stubFrom = ROOM.bunk.ladder.z[1] + LADDER_RAIL_WIDTH / 2, stubTo = b.z[1] - 0.0575;
-    bunk.box({ x: b.x[0] + 0.035, y, z: (stubFrom + stubTo) / 2 }, { x: 0.045, y: 0.07, z: stubTo - stubFrom }, m.wood, true);
-    bunk.box({ x: b.x[0] + 0.035, y, z: (aisleFrom + aisleTo) / 2 }, { x: 0.045, y: 0.07, z: aisleTo - aisleFrom }, m.wood, true);
-    bunk.box({ x: b.x[1] - 0.035, y, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
+    // Both side rails run the whole length: the ladder hangs inside the aisle rail's line and never breaks it.
+    for (const x of [b.x[0] + 0.035, b.x[1] - 0.035]) bunk.box({ x, y, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
     for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
   }
   // Each ladder part stays its own named mesh instead of merging into the
-  // batch: the interaction layer makes every rail and rung a separate hold.
+  // batch: the interaction layer makes every upright and tread a separate hold.
   const ladder = ladderParts().map((part) => {
     const mesh = new Mesh(partBoxGeometry(part.position, part.size), m.wood);
     mesh.name = part.name;

@@ -78,6 +78,8 @@ export function buildObservation(state: WorldState, actorId: ActorId, options: O
   }
   const sensations = bunkSensations(state, agent.zoneId, now, options.events);
   const heard = heardSounds(position, now, options.events, spatial);
+  // A body that has raised its voice at this one is sensed for as long as its call can still be heard.
+  const waiting = [...new Set((options.events ?? []).filter((event) => event.status === 'accepted' && event.addressee === actorId && event.simulationTimeMs <= now && now - event.simulationTimeMs <= LIMITS.hearingSec * 1000).map((event) => event.actorId))];
   return {
     actorId, revision: state.revision, simTimeSec: now / 1000, mode: options.mode ?? 'C',
     self: { zone: agent.zoneId, scale: agent.body.scale, form: agent.body.form, emitter: agent.emitter, sound: agent.sound ? { preset: agent.sound.preset, gain: agent.sound.gain, frequencyHz: agent.sound.frequencyHz } : null, moving: agent.motion !== null, reservedZone: agent.reservation },
@@ -94,6 +96,7 @@ export function buildObservation(state: WorldState, actorId: ActorId, options: O
     others, visitorsPresent: others.filter((other) => other.kind === 'visitor').length, changes: changes.slice(-12),
     ...(sensations ? { sensations } : {}),
     ...(heard.length ? { heard } : {}),
+    waiting,
     dedications: Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId && other.profile.composition?.audience === actorId).map((other) => {
       const composition = other.profile.composition!, at = options.events?.find((event) => event.seq === composition.seq)?.simulationTimeMs ?? 0;
       return { from: other.actorId, summary: [composition.spatial?.principle, composition.light?.principle, composition.acoustic?.principle].filter(Boolean).join(', '), agoSec: Math.max(0, now - at) / 1000 };

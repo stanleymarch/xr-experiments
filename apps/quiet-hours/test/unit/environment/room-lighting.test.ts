@@ -2,16 +2,20 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  CORRIDOR_CD,
   INDIRECT,
   INDIRECT_CONTROLS,
+  LAMP_CUT_IN,
   ROOM_IBL,
   ROOM_SKY_ID,
   ROOM_SKY_ROTATION_Y,
   SKY_INTENSITY,
   ceilingPool,
+  corridorLight,
   glareIntensity,
   glareTextureData,
   indirectLevels,
+  lampLevel,
   lampOutput,
   lampPoolData,
   roomIbl,
@@ -24,9 +28,20 @@ const UPPER_EYES = VIEWPOINTS.find((view) => view.id === 'upper_bed')!.eyes;
 const ENTRANCE_EYES = VIEWPOINTS.find((view) => view.id === 'floor_standing')!.eyes;
 
 describe('ceiling lamp output', () => {
-  it('is fully off at 0 and fully on at 1', () => {
-    expect(lampOutput(0)).toEqual({ light: 0, emissive: 0, ambient: 0.014 });
-    expect(lampOutput(1)).toEqual({ light: 36, emissive: 3.4, ambient: 1.414 });
+  it('is fully off at 0 and fully on at 1, with no residual bounce of its own', () => {
+    expect(lampOutput(0)).toEqual({ light: 0, emissive: 0, ambient: 0 });
+    expect(lampOutput(1)).toEqual({ light: 36, emissive: 3.4, ambient: 1.4 });
+  });
+
+  it('gives nothing up to a tenth of the control, so the bottom of the range is darkness', () => {
+    for (const value of [0, 0.03, 0.07, LAMP_CUT_IN]) expect(lampOutput(value)).toEqual(lampOutput(0));
+  });
+
+  it('leaves the cut-in without a jump and reaches half its output at the control\'s half', () => {
+    expect(lampLevel(LAMP_CUT_IN + 1e-6)).toBeLessThan(1e-3);
+    expect(lampOutput(0.5).light).toBeCloseTo(18, 10);
+    expect(lampOutput(0.5).emissive).toBeCloseTo(1.7, 10);
+    expect(lampOutput(0.5).ambient).toBeCloseTo(0.7, 10);
   });
 
   it('clamps and stays finite for out-of-range or non-finite input', () => {
@@ -37,15 +52,19 @@ describe('ceiling lamp output', () => {
     }
   });
 
-  it('relights monotonically between off and on', () => {
-    let previous = lampOutput(0);
-    for (let v = 0.1; v <= 1; v += 0.1) {
+  it('relights monotonically from the cut-in to full, faster than the control just above the cut-in', () => {
+    let previous = lampOutput(LAMP_CUT_IN);
+    for (let v = 0.2; v <= 1.0001; v += 0.1) {
       const next = lampOutput(v);
       expect(next.light).toBeGreaterThan(previous.light);
       expect(next.emissive).toBeGreaterThan(previous.emissive);
       expect(next.ambient).toBeGreaterThan(previous.ambient);
       previous = next;
     }
+    // The first tenth of the control above the cut-in lifts the level by more than a tenth: the
+    // room leaves darkness quickly, then brightens at about the control's own pace.
+    expect(lampLevel(0.2) - lampLevel(0.1)).toBeGreaterThan(0.1);
+    expect(lampLevel(0.6) - lampLevel(0.5)).toBeLessThan(0.12);
   });
 });
 
@@ -71,8 +90,10 @@ describe('the lamp as one physical source', () => {
 });
 
 describe('upper-berth lamp glare', () => {
-  it('is invisible whenever the lamp is off', () => {
-    for (const distance of [0.3, 0.94, 1.2, 2.4]) expect(glareIntensity(0, distance).opacity).toBe(0);
+  it('is invisible whenever the lamp is off or below its cut-in', () => {
+    for (const control of [0, 0.05, LAMP_CUT_IN]) {
+      for (const distance of [0.3, 0.94, 1.2, 2.4]) expect(glareIntensity(control, distance).opacity).toBe(0);
+    }
   });
 
   it('is strong at the upper seated eyes and subtle at the entrance', () => {
@@ -120,29 +141,34 @@ describe('evening overcast sky', () => {
     expect(SKY_INTENSITY).toBeLessThan(0.5);
   });
 
-  it('gives metal an indoor room to reflect, one that follows the lamp', () => {
+  it('gives metal an indoor room to reflect, one that follows the lamp and is gone with it', () => {
     const off = roomIbl(0, 0), on = roomIbl(1, 0), open = roomIbl(0, 1);
-    // A lamp-off room keeps just enough to stay readable; the lamp adds a clear share, never a flood.
-    expect(on.intensity - off.intensity).toBeGreaterThanOrEqual(0.12);
-    expect(on.intensity - off.intensity).toBeLessThanOrEqual(0.2);
-    expect(open.intensity).toBeGreaterThan(off.intensity);
-    expect(open.intensity).toBeLessThan(on.intensity);
+    // A lamp-off room has no image-based light of its own: what made it evenly grey is gone.
+    expect(off.intensity).toBe(0);
+    expect(roomIbl(LAMP_CUT_IN, 0)).toEqual(off);
+    // The lit room keeps the image-based light it was accepted with.
+    expect(on.intensity).toBe(0.44);
+    // An open window adds a faint share, never a tenth of the lamp's.
+    expect(open.intensity).toBeGreaterThan(0);
+    expect(open.intensity).toBeLessThan(on.intensity / 10);
     for (const band of ['sky', 'equator', 'ground'] as const) {
       expect(off[band][0]).toBeLessThan(on[band][0]);
       expect(off[band][3]).toBe(1);
     }
     // The ceiling band is the warm one.
     expect(on.sky[0]).toBeGreaterThan(on.sky[2]);
-    expect(roomIbl(Number.NaN, Number.NaN).intensity).toBe(ROOM_IBL.intensity.off);
+    expect(roomIbl(Number.NaN, Number.NaN).intensity).toBe(0);
   });
 
   it('lets the sky in only through an open sash and an open curtain', () => {
     expect(windowLight(0)).toEqual({ daylight: 0, fill: 0 });
-    expect(windowLight(0.5 * 0.5).daylight).toBeCloseTo(0.275, 12);
+    expect(windowLight(0.5 * 0.5).daylight).toBeCloseTo(0.15, 12);
     const open = windowLight(1);
+    // The sky draws its patch; the whole-room bounce that stands in for it stays under a tenth of that.
     expect(open.daylight).toBeGreaterThan(open.fill);
-    // The lamp stays the main source: an open window never outshines a lit lamp.
-    expect(open.daylight).toBeLessThan(lampOutput(0.1).light);
+    expect(open.fill).toBeLessThan(open.daylight / 10);
+    // The lamp stays the main source: an open window never outshines the lamp's first lit step.
+    expect(open.daylight).toBeLessThan(lampOutput(0.25).light);
   });
 
   it('stays finite for any numeric input', () => {
@@ -185,14 +211,21 @@ describe('baked indirect light', () => {
 
   it('carries the real-time intensities into the stand-in, plus a far softer ceiling pool', () => {
     expect(indirectLevels(1, 0)).toEqual({ lamp: lampOutput(1).light, ceiling: 1, daylight: 0 });
-    expect(indirectLevels(0.5, 0).lamp).toBe(18);
+    expect(indirectLevels(0.5, 0).lamp).toBeCloseTo(18, 10);
     expect(indirectLevels(0, 1).daylight).toBe(windowLight(1).daylight);
     expect(indirectLevels(1, 0).ceiling).toBeLessThan(indirectLevels(1, 0).lamp / 10);
     expect(indirectLevels(Number.NaN, Number.NaN)).toEqual({ lamp: 0, ceiling: 0, daylight: 0 });
   });
 
-  it('draws the ceiling pool only while the lamp is on', () => {
+  it('lights the stand-in with the window alone, and with nothing at all, up to the lamp\'s cut-in', () => {
+    expect(indirectLevels(LAMP_CUT_IN, 1)).toEqual({ lamp: 0, ceiling: 0, daylight: windowLight(1).daylight });
+    expect(indirectLevels(LAMP_CUT_IN, 0)).toEqual({ lamp: 0, ceiling: 0, daylight: 0 });
+  });
+
+  it('draws the ceiling pool only from the lamp\'s cut-in up', () => {
     expect(ceilingPool(0)).toBe(0);
+    expect(ceilingPool(LAMP_CUT_IN)).toBe(0);
+    expect(ceilingPool(0.5)).toBeCloseTo(INDIRECT.poolOpacity / 2, 10);
     expect(ceilingPool(1)).toBe(INDIRECT.poolOpacity);
     expect(ceilingPool(2)).toBe(INDIRECT.poolOpacity);
     expect(ceilingPool(Number.NaN)).toBe(0);
@@ -216,5 +249,19 @@ describe('baked indirect light', () => {
     const onBar = texel(Math.round(half + half / 2), Math.round(half));
     const betweenBars = texel(Math.round(half + (half / 2) * Math.cos(Math.PI / 10)), Math.round(half + (half / 2) * Math.sin(Math.PI / 10)));
     expect(onBar[0]).toBeLessThan(betweenBars[0] * 0.8);
+  });
+});
+
+describe('corridor light behind the door', () => {
+  it('reaches the room and the corridor shell only through an open leaf, in proportion to the opening', () => {
+    expect(corridorLight(0)).toBe(0);
+    expect(corridorLight(0.5)).toBeCloseTo(CORRIDOR_CD / 2, 12);
+    expect(corridorLight(1)).toBe(CORRIDOR_CD);
+    expect(corridorLight(Number.NaN)).toBe(0);
+  });
+
+  it('is small next to the sky through the window', () => {
+    // Under a fifth of the sky's patch light: a corridor lamp seen through a doorway, never a second window.
+    expect(corridorLight(1)).toBeLessThan(windowLight(1).daylight / 5);
   });
 });

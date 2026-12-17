@@ -73,10 +73,10 @@ describe('light on a surface', () => {
     state.controls.ceiling_light = 0;
     expect(perceivedLight(state, A, state.simulationTimeMs)).toBe(0);
     state.agents[B].emitter = 0.8;
-    // The lower and the far bed lie 1.59 m apart.
-    expect(perceivedLight(state, A, state.simulationTimeMs)).toBeCloseTo(0.8 * (1 - Math.hypot(1.85 - 1.78, 2.86 - 1.27) / EMITTER_REACH_M), 12);
+    // The lower and the far bed lie 1.6 m apart.
+    expect(perceivedLight(state, A, state.simulationTimeMs)).toBeCloseTo(0.8 * (1 - Math.hypot(1.6 - 1.78, 2.86 - 1.27) / EMITTER_REACH_M), 12);
     // Next to the source almost all of it lands on the surface.
-    state.agents[A].position = { x: 1.8, y: 0.45, z: 2.7 };
+    state.agents[A].position = { x: 1.65, y: 0.45, z: 2.7 };
     expect(perceivedLight(state, A, state.simulationTimeMs)).toBeCloseTo(0.8 * (1 - Math.hypot(0.05, 0.16) / EMITTER_REACH_M), 12);
     // The shared lamp outranks a faint pool; an own emitter counts like any other.
     state.controls.ceiling_light = 0.5;

@@ -362,7 +362,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const views = element('details', session, 'qh-hud qh-viewpoints');
   labelled('summary', views, 'viewpoints');
   const viewButtons = element('div', views, 'qh-row');
-  for (const [keyName, viewpoint] of [['standing', 'floor_standing'], ['seated', 'floor_seated'], ['lower', 'lower_bed'], ['windowBed', 'window_bed']] as const) {
+  for (const [keyName, viewpoint] of [['standing', 'floor_standing'], ['seated', 'floor_seated'], ['door', 'door'], ['lower', 'lower_bed'], ['windowBed', 'window_bed']] as const) {
     action(viewButtons, keyName, () => bridge.setViewpoint(viewpoint), 'qh-bordered');
   }
   action(viewButtons, 'upper', () => { upperConfirmation.hidden = false; upperAccept.focus(); }, 'qh-bordered');
@@ -405,6 +405,14 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const veilButtons = element('div', veilContent, 'qh-row');
   action(veilButtons, 'floorReturn', () => bridge.returnToFloor(), 'qh-primary');
   action(veilButtons, 'reseat', () => bridge.enterUpperBerth(), 'qh-bordered');
+
+  // What the aim rests on: a caption under the middle of the view and, while the pointer is locked
+  // there, a reticle at its centre. Decorative for assistive technology: a press is announced by its result.
+  const aim = element('p', session, 'qh-aim');
+  aim.setAttribute('aria-hidden', 'true');
+  const reticle = element('span', session, 'qh-reticle');
+  reticle.setAttribute('aria-hidden', 'true');
+  listen(doc, 'pointerlockchange', updateAim);
 
   const lab = element('aside', root, 'qh-lab');
   lab.setAttribute('aria-label', 'LAB');
@@ -481,6 +489,29 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   let labSignature = '';
   let labWasOpen = false;
   let focusBeforeLab: HTMLElement | null = null;
+  /** The keys hint stays until the aim has rested on a control within reach: after that it is noise. */
+  let keysHintDue = true;
+  /** The caption and the reticle follow the snapshot and the pointer lock, which changes without a snapshot. */
+  function updateAim(): void {
+    const aimed = snapshot.aim;
+    const desktop = snapshot.screen === 'session' && !snapshot.xrActive && !snapshot.labOpen && !snapshot.veilActive && snapshot.session?.replay !== true;
+    const state = !desktop || !aimed ? 'none' : aimed.kind === 'prop' ? 'prop' : aimed.reachable ? 'ready' : 'far';
+    let text = '';
+    if (desktop) {
+      if (aimed?.kind === 'control') {
+        text = translate(snapshot.language, aimed.reachable ? 'aim.ready' : 'aim.far', {
+          name: translate(snapshot.language, `control.${aimed.anchorId}` as TranslationKey),
+        });
+      } else if (aimed?.kind === 'prop') text = translate(snapshot.language, 'aim.prop');
+      else if (!snapshot.device?.touch && keysHintDue) text = translate(snapshot.language, 'aim.keys');
+    }
+    if (state === 'ready') keysHintDue = false;
+    writeText(aim, text);
+    aim.dataset.state = state;
+    aim.hidden = text === '';
+    reticle.dataset.state = state;
+    reticle.hidden = !desktop || doc.pointerLockElement === null;
+  }
   function update(next: AppSnapshot): void {
     if (destroyed) return;
     snapshot = next;
@@ -508,6 +539,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     replayTransport.hidden = !view.replay; inputs.hidden = view.replay;
     veil.hidden = !view.veil;
     session.classList.toggle('qh-veiled', view.veil);
+    updateAim();
     // Two lines, one meaning: the mode with its provenance, then provider, revision and time. The
     // separator between them is kept out of sight, so the text still reads as one sentence.
     const statusParts = view.status.split(' · ');

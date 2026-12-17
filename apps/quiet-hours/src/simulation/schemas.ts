@@ -373,6 +373,8 @@ export const SharedControlSchema = z.enum([
 ]);
 export const WorldStateSchema = z.strictObject({
   layoutVersion: z.number().int().positive(),
+  // A recording or stored session made before bodies grew has no model recorded: it keeps the one it was made with.
+  bodyModel: z.enum(['legacy', 'posture']).default('legacy'),
   revision: z.number().int().nonnegative(),
   simulationTimeMs: z.number().nonnegative(),
   nextSeq: z.number().int().nonnegative(),
@@ -545,6 +547,8 @@ export const PersistedObservationSchema = z.strictObject({
     props: z.array(z.strictObject({ id: IdSchema, by: ActorIdSchema, zone: ZoneRefSchema })).max(LIMITS.looseProps).optional(),
   }),
   others: z.array(ObservationOtherSchema).max(8),
+  // Raised voices came after the first recordings; an observation saved without them still validates.
+  waiting: z.array(ActorIdSchema).max(LIMITS.residents + LIMITS.visitors).optional(),
   visitorsPresent: z.number().int().nonnegative(),
   changes: z.array(
     z.strictObject({
@@ -591,6 +595,7 @@ export const WorldEventSchema = z.strictObject({
   baseRevision: z.number().int().nonnegative().optional(),
   decisionId: z.string().max(64).optional(),
   causeSeq: z.number().int().nonnegative().optional(),
+  addressee: ActorIdSchema.optional(),
   motive: z.string().max(160).optional(),
   derived: z.boolean().optional(),
   provenance: ProvenanceInfoSchema.optional(),

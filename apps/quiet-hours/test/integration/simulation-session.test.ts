@@ -83,10 +83,14 @@ describe('recorded transitions and deterministic seeks', () => {
     tick(state.agents[B].motion!.startTimeMs + state.agents[B].motion!.durationMs);
     submit(B, { action: 'SET_DOOR', target: 'door', value: 1 });
     submit(B, { action: 'INVITE_VISITOR' });
+    submit(B, { action: 'MOVE', target: 'upper_bed' });
+    tick(state.agents[B].motion!.startTimeMs + state.agents[B].motion!.durationMs);
     tick(state.agents['VISITOR//01'].motion!.startTimeMs + state.agents['VISITOR//01'].motion!.durationMs);
     submit('VISITOR//01', { action: 'MOVE', target: 'floor_zone_01' });
     tick(state.agents['VISITOR//01'].motion!.startTimeMs + state.agents['VISITOR//01'].motion!.durationMs);
-    submit('VISITOR//01', { action: 'PLACE_OBJECT', target: 'floor_zone_01', value: { kind: 'token' } });
+    submit('VISITOR//01', { action: 'MOVE', target: 'far_bed' });
+    tick(state.agents['VISITOR//01'].motion!.startTimeMs + state.agents['VISITOR//01'].motion!.durationMs);
+    submit('VISITOR//01', { action: 'PLACE_OBJECT', target: 'far_bed', value: { kind: 'token' } });
     submit('VISITOR//01', { action: 'PLAY_SOUND', target: 'VISITOR//01', value: { preset: 'hum', gain: 0.05, frequencyHz: 220, durationSec: 30 } });
     submit('VISITOR//01', { action: 'LEAVE' });
     tick(state.simulationTimeMs + 30000);
@@ -97,8 +101,13 @@ describe('recorded transitions and deterministic seeks', () => {
     expect(validateEnvelope(envelope(initial, events, [checkpoint]), state.layoutVersion)).toEqual({ ok: true });
     // Next visitor gets a fresh id. Closing the door before entry emits and
     // persists the cancellation and the unentered visitor's departure.
+    submit(B, { action: 'MOVE', target: 'entrance_zone' });
+    tick(state.agents[B].motion!.startTimeMs + state.agents[B].motion!.durationMs);
     submit(B, { action: 'INVITE_VISITOR' });
-    submit(B, { action: 'SET_DOOR', target: 'door', value: 0 });
+    submit(B, { action: 'MOVE', target: 'upper_bed' });
+    tick(state.agents[B].motion!.startTimeMs + state.agents[B].motion!.durationMs);
+    const shut = applyAction(state, HUMAN_ACTOR_ID, { action: 'SET_DOOR', target: 'door', value: 0 }, { ...ctx, layer: 'human', humanOrigin: { x: 0.95, y: 1.5, z: 0.2 } });
+    events.push(shut.event, ...(shut.derived ?? []));
     expect(state.counters.visitor).toBe(2);
     expect(state.agents['VISITOR//02']).toBeUndefined();
     expect(replayEvents(initial, events)).toEqual(state);
@@ -181,17 +190,13 @@ describe('import structural limits', () => {
 });
 
 describe('recorded body-driven route cancellation', () => {
-  it('records both another body obstruction and resizing during a transfer', () => {
+  it('records resizing during a transfer, the stop it causes, and replays both', () => {
     const state = start(), initial = structuredClone(state), events: WorldEvent[] = [];
     const submit = (actorId: string, command: ActionCommand): void => {
       const result = applyAction(state, actorId, command, ctx);
       expect(result.status).toBe('accepted');
       events.push(result.event, ...(result.derived ?? []));
     };
-    submit(B, { action: 'MOVE', target: 'lower_bed' });
-    submit(A, { action: 'RESIZE_BODY', value: 1.4 });
-    expect(state.agents[B].motion).toBeNull();
-    submit(A, { action: 'RESIZE_BODY', value: 1 });
     submit(A, { action: 'MOVE', target: 'upper_bed' });
     submit(A, { action: 'RECONFIGURE_BODY', value: 'porous' });
     expect(state.agents[A].motion).toBeNull();

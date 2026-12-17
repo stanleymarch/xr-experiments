@@ -138,7 +138,7 @@ export default async function run({ page, frame, workspaceRoot }) {
     for (const key of ['door', 'window', 'lid']) assert.ok(Math.abs(closed[key]) < 1e-6);
     assert.ok(open.door < -1.5 && open.window < -1.4 && open.lid < -1.8);
     assert.equal(closed.curtain, 1); assert.ok(Math.abs(open.curtain - 0.12) < 1e-6);
-    assert.equal(closed.daylight, 0); assert.ok(Math.abs(open.daylight - 1.1) < 1e-6);
+    assert.equal(closed.daylight, 0); assert.ok(Math.abs(open.daylight - 0.6) < 1e-6);
     assert.deepEqual(controls.veil, { visible: true, opacity: 1 });
     assert.deepEqual(controls.interactionKeys.sort(), ['curtain_pull', 'door_handle', 'laptop', 'laptop_screen', 'light_switch', 'window_latch']);
     return {

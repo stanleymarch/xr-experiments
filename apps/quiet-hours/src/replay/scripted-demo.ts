@@ -111,6 +111,8 @@ export function buildScriptedDemo(seed = 1): SessionEnvelope {
   issue(B, { action: 'SET_DOOR', target: 'door', value: 1 }, 'scripted/door-open');
   tick(clock + 1500);
   issue(B, { action: 'INVITE_VISITOR' }, 'scripted/invite');
+  // The doorway holds one body: the inviter makes room for its guest, which comes in by itself once it has.
+  issue(B, { action: 'MOVE', target: 'cabinet_zone' }, 'scripted/makes-room');
   issue(A, { action: 'SET_LAPTOP', target: 'laptop', value: 0.35 }, 'scripted/laptop-lid');
   settle(1500);
   const visitor = DEMO_VISITOR_ID;
@@ -126,7 +128,7 @@ export function buildScriptedDemo(seed = 1): SessionEnvelope {
   issue(A, { action: 'MOVE_OBJECT', target: berthToken.id, value: { position: nextSpot(A, berthToken.id) } }, 'scripted/token-moved');
   tick(clock + 4000);
   issue(visitor, { action: 'LEAVE' }, 'scripted/visitor-leaves');
-  settle(2000);
+  settle(1500);
   issue(B, { action: 'SET_DOOR', target: 'door', value: 0 }, 'scripted/door-closed');
   // The gesture of the work: RESIDENT//01 dedicates a composition to RESIDENT//02,
   // a slow breath of light from its own body. It is offered, not agreed on.

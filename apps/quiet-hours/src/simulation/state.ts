@@ -15,10 +15,13 @@ import {
   ROOM,
   ZONES,
   rectContains,
+  zoneById,
 } from '../environment/room-layout.js';
 import type {
   ActionType,
   BodyForm,
+  BodyModel,
+  BodyPosture,
   Change,
   ConsequenceAction,
   EventLayer,
@@ -39,6 +42,19 @@ export const CEILING_MARGIN = 0.03;
 /** Underside of the upper mattress above the lower berth. */
 export const LOWER_BERTH_CLEARANCE =
   ROOM.bunk.upperMattressY - ROOM.bunk.mattressThickness - 0.02;
+/** The published bodies, before scale and form: what every recording and stored session made before bodies grew still runs with. */
+export const BODY_BASE_LEGACY = {
+  'RESIDENT//01': { x: 0.36, y: 0.52, z: 0.5 },
+  'RESIDENT//02': { x: 0.42, y: 0.55, z: 0.42 },
+  visitor: { x: 0.28, y: 0.45, z: 0.28 },
+} as const;
+/**
+ * A body folded onto a bed, before scale: thick enough to be a body, thin
+ * enough for the berth under the slope and for the ladder that lets 0.7 m
+ * down; two of them, end to end, lie along the lower bunk's 1.95 m.
+ */
+export const SETTLED = { thick: 0.34, along: 0.95 } as const;
+export const UPRIGHT: BodyPosture = { kind: 'upright' };
 
 
 export function defaultPreferences(): Preferences {
@@ -46,26 +62,63 @@ export function defaultPreferences(): Preferences {
 }
 
 /**
- * Full body extents (X, Y, Z) in metres. Scale multiplies the base body;
- * `extended` lengthens Z by a fifth and keeps the volume by thinning X;
- * `porous` narrows the footprint and grows in height.
+ * Full body extents (X, Y, Z) in metres. Scale multiplies the base body of
+ * the session's model. Upright, a body stands as tall as its base; settled,
+ * it lies as a volume `SETTLED.thick` high and `SETTLED.along` long along the
+ * bed's long side, as wide across as its shoulders. `extended` stretches
+ * what is long by a fifth and thins what is across, keeping the volume;
+ * `porous` narrows the footprint and grows by a tenth. A legacy body is
+ * always upright: that is the shape it was recorded in.
  */
-export function computeExtents(actorId: string, scale: number, form: BodyForm): Vec3 {
+export function computeExtents(actorId: string, scale: number, form: BodyForm, posture: BodyPosture = UPRIGHT, model: BodyModel = 'posture'): Vec3 {
+  const bodies = model === 'legacy' ? BODY_BASE_LEGACY : BODY_BASE;
   const base = actorId.startsWith('VISITOR//')
-    ? BODY_BASE.visitor
-    : BODY_BASE[actorId as keyof typeof BODY_BASE] ?? BODY_BASE.visitor;
-  let x = base.x * scale;
-  let y = base.y * scale;
-  let z = base.z * scale;
-  if (form === 'extended') {
-    z *= 1.2;
-    x /= 1.2;
-  } else if (form === 'porous') {
-    x *= 0.9;
-    z *= 0.9;
-    y *= 1.1;
+    ? bodies.visitor
+    : bodies[actorId as keyof typeof bodies] ?? bodies.visitor;
+  let across = base.x * scale;
+  let thick = base.y * scale;
+  let along = base.z * scale;
+  const shape: BodyPosture = model === 'posture' ? posture : UPRIGHT;
+  if (shape.kind === 'settled') {
+    thick = SETTLED.thick * scale;
+    along = SETTLED.along * scale;
   }
-  return { x, y, z };
+  if (form === 'extended') {
+    along *= 1.2;
+    across /= 1.2;
+  } else if (form === 'porous') {
+    across *= 0.9;
+    along *= 0.9;
+    thick *= 1.1;
+  }
+  return shape.kind === 'settled' && shape.along === 'x' ? { x: along, y: thick, z: across } : { x: across, y: thick, z: along };
+}
+
+/** The posture a body takes in a zone: on its feet on the floor and outside, folded along the long side of a surface. */
+export function postureForZone(zoneId: string): BodyPosture {
+  const zone = zoneById(zoneId);
+  if (zone?.kind !== 'surface') return UPRIGHT;
+  const alongX = zone.rect.x[1] - zone.rect.x[0] > zone.rect.z[1] - zone.rect.z[0];
+  return { kind: 'settled', along: alongX ? 'x' : 'z' };
+}
+
+/** On every axis the smaller of two extents: the body that climbs down. */
+export function gatheredExtents(left: Vec3, landing: Vec3): Vec3 {
+  return { x: Math.min(left.x, landing.x), y: Math.min(left.y, landing.y), z: Math.min(left.z, landing.z) };
+}
+
+/**
+ * The body on its way from `fromZone` to `toZone`: gathered between the
+ * posture it left, standing, and the one it lands in, the shape its way is
+ * swept for. Folded on the far bed a body is 0.95 m across; gathered it is
+ * the width of the aisle. From one berth to the other it is standing that is
+ * gathered too, since the way down and up is taken on the floor. A legacy
+ * body is what it was.
+ */
+export function travelExtents(actorId: string, scale: number, form: BodyForm, fromZone: string, toZone: string, model: BodyModel): Vec3 {
+  const posture = (zoneId: string): Vec3 => computeExtents(actorId, scale, form, postureForZone(zoneId), model);
+  const standing = posture(OUTSIDE_ZONE_ID);
+  return gatheredExtents(gatheredExtents(posture(fromZone), standing), toZone === OUTSIDE_ZONE_ID ? standing : posture(toZone));
 }
 
 /** FNV-1a over a string: the stable identity seed of an actor or prop id. */
@@ -84,6 +137,7 @@ export function createInitialState(): WorldState {
     (zone) => zone.kind === 'floor' && rectContains(zone.rect, HUMAN_START.x, HUMAN_START.z),
   );
   return {
+    bodyModel: 'posture',
     layoutVersion: LAYOUT_VERSION,
     revision: 0,
     simulationTimeMs: 0,
@@ -172,12 +226,16 @@ export function applyChange(state: WorldState, change: Change, event: EventRef):
       if (!agent) return;
       agent.motion = change.motion ? structuredClone(change.motion) : null;
       agent.reservation = change.motion ? change.motion.reservedZone : null;
+      // A body gathers when it sets off, into the shape its way was swept for; it rises into the posture of the place when it arrives.
+      if (change.motion) agent.body.extents = travelExtents(change.actorId, agent.body.scale, agent.body.form, agent.zoneId, change.motion.reservedZone, state.bodyModel);
       return;
     }
     case 'actorZone':
       if (agent) {
         agent.zoneId = change.after;
         agent.position = { ...change.position };
+        // A body takes the posture of the place it arrives in, or is stopped in. A legacy body never changes shape.
+        if (state.bodyModel === 'posture') agent.body.extents = computeExtents(change.actorId, agent.body.scale, agent.body.form, postureForZone(change.after), 'posture');
       }
       return;
     case 'actorEmitter':

@@ -123,6 +123,11 @@ export function actorCanReach(state: WorldState, actorId: ActorId, point: Vec3):
   const openHandle = state.controls.wardrobe >= STORAGE.openThreshold && wardrobeHandles(1).some((handle) => dist(handle, point) < 0.01);
   if ((anchor || openHandle) && ANCHORS.find((item) => item.control === 'wardrobe')?.approachZones.includes(actor.zoneId)) return true;
   if (anchor?.approachZones.includes(actor.zoneId)) return true;
+  // A room's control is worked from the place set out for it, never from a step away by the tape:
+  // a body in the cabinet zone measures 0.7 m from the switch and stands a metre from it in the
+  // room, and the author saw the lamp answer nobody. The tape stays for everything that is not a
+  // control of the room: a loose object, a spot.
+  if (anchor) return false;
   return pointBoxDistance(point, bodyBox(actor.position, actor.body.extents)) <= LIMITS.reach + EPS;
 }
 export function humanCanReach(state: WorldState, origin: Vec3, point: Vec3): boolean {

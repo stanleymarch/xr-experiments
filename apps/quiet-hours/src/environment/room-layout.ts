@@ -254,7 +254,8 @@ export const ANCHORS: readonly AnchorDef[] = [
   // Storage everybody shares: the wardrobe's two leaves and one drawer in each nightstand.
   { id: 'wardrobe_handle', control: 'wardrobe', position: v(0.56, 1, 0.68), approachZones: ['cabinet_zone'] },
   { id: 'drawer_a_handle', control: 'drawer_a', position: v(0.48, 0.42, 1.45), approachZones: ['cabinet_zone', 'floor_zone_01'] },
-  { id: 'drawer_b_handle', control: 'drawer_b', position: v(0.48, 0.42, 2.05), approachZones: ['floor_zone_02'] },
+  // The second nightstand stands between two floor zones: its drawer is worked from the aisle on either side.
+  { id: 'drawer_b_handle', control: 'drawer_b', position: v(0.48, 0.42, 2.05), approachZones: ['floor_zone_02', 'floor_zone_01'] },
 ];
 
 // ---------------------------------------------------------------------------

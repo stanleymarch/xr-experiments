@@ -41,6 +41,7 @@ import { SimulationClock } from './clock.js';
 import type {
   AgentRuntime,
   AgentRuntimeOptions,
+  AimView,
   AppBridge,
   AppSnapshot,
   BehaviourLogEntry,
@@ -196,6 +197,7 @@ export class AppController implements AppBridge {
       labOpen: false,
       xrActive: false,
       veilActive: false,
+      aim: null,
       seatedUpper: false,
       lastEnded: null,
     };
@@ -279,7 +281,9 @@ export class AppController implements AppBridge {
 
   /** Room-interaction rejections are shown, not only logged: in XR the DOM notices are hidden. */
   onInteractionNotice(code: string, detail?: string): void {
-    this.notice(interactionNoticeKey(code), 'warn', detail ? { detail } : undefined, 3500);
+    // A code without an entry of its own falls back to the generic rejection, whose text names its detail:
+    // the code stands in, so no reader meets a bare placeholder.
+    this.notice(interactionNoticeKey(code), 'warn', { detail: detail ?? code }, 3500);
   }
 
   private refreshWorldView(): void {
@@ -864,6 +868,7 @@ export class AppController implements AppBridge {
       provider: null,
       labOpen: false,
       veilActive: false,
+      aim: null,
       seatedUpper: false,
       lastEnded: this.lastEnded,
     };
@@ -953,6 +958,16 @@ export class AppController implements AppBridge {
     if (this.snapshot.veilActive === active) return;
     this.snapshot = { ...this.snapshot, veilActive: active };
     this.notice(active ? 'notice.veilActive' : 'notice.veilCleared', active ? 'warn' : 'info', undefined, 4000);
+  }
+
+  /** What the visitor's aim rests on; the interface captions it, nothing in the room depends on it. */
+  setAim(aim: AimView | null): void {
+    const current = this.snapshot.aim;
+    const same = current === aim || (!!current && !!aim && current.kind === aim.kind
+      && (current.kind === 'prop' || (aim.kind === 'control' && current.anchorId === aim.anchorId && current.reachable === aim.reachable)));
+    if (same) return;
+    this.snapshot = { ...this.snapshot, aim };
+    this.emit(true);
   }
 
   setSeatedUpper(active: boolean): void {

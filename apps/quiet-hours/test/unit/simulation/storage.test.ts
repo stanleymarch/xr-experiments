@@ -3,7 +3,7 @@ import { STORAGE, inStorageSweep, storageHandle, storageObstacles, storagePose, 
 import { applyAction } from '../../../src/simulation/apply-action.js';
 import { advanceWorld } from '../../../src/simulation/advance.js';
 import { replayEvents } from '../../../src/simulation/replay.js';
-import { computeExtents, createInitialState } from '../../../src/simulation/state.js';
+import { computeExtents, createInitialState, postureForZone } from '../../../src/simulation/state.js';
 import { actorCanReach, bodyBox, boxesOverlap, findFreeSpot, intersectsStorage, planPath } from '../../../src/simulation/spatial.js';
 import type { ActionCommand, ActionContext, Vec3, WorldEvent, WorldState } from '../../../src/simulation/types.js';
 import { HUMAN_ACTOR_ID } from '../../../src/simulation/types.js';
@@ -95,6 +95,9 @@ describe('the wardrobe and the drawers in the simulation', () => {
     expect(planPath(state, A, 'entrance_zone')).toEqual({ ok: false, reason: 'PATH_BLOCKED' });
     expect(planPath(state, A, 'cabinet_zone')).toEqual({ ok: false, reason: 'PATH_BLOCKED' });
     expect(planPath(state, B, 'entrance_zone')).toEqual({ ok: false, reason: 'PATH_BLOCKED' });
+    // RESIDENT//02 lies across the far bed, over the way to the window; with it elsewhere the window end stays whole.
+    expect(planPath(state, A, 'window_zone')).toEqual({ ok: false, reason: 'OCCUPIED', blockedBy: B });
+    Object.assign(state.agents[B], { zoneId: 'upper_bed', position: findFreeSpot(state, 'upper_bed', computeExtents(B, 1, 'compact', postureForZone('upper_bed')), B) });
     expect(planPath(state, A, 'window_zone').ok, 'the window end stays whole').toBe(true);
     expect(visitorWardrobe(state, 0, AISLE_PAST_THE_WARDROBE).status).toBe('accepted');
     expect(planPath(state, A, 'entrance_zone').ok).toBe(true);
@@ -121,26 +124,27 @@ describe('the wardrobe and the drawers in the simulation', () => {
 
   it('narrow the aisle for the inhabitants and leave it for a thin guest', () => {
     const state = room();
+    // A guest is asked in while the aisle is whole and stands past it; the inviter goes on up the aisle and opens the drawer from there.
+    Object.assign(state.agents[B], { body: { scale: 1, form: 'compact', extents: computeExtents(B, 1, 'compact') } });
+    standIn(state, B, 'entrance_zone');
+    state.human.position = { x: 0.3, y: 0, z: 3.25 };
+    expect(applyAction(state, HUMAN_ACTOR_ID, { action: 'SET_DOOR', target: 'door', value: 1 }, { mode: 'C', layer: 'human', humanOrigin: { x: 1.1, y: 1.1, z: 0.3 } }).status).toBe('accepted');
+    expect(applyAction(state, B, { action: 'INVITE_VISITOR' }, ctx).status).toBe('accepted');
     arriveAt(state, B, 'floor_zone_01');
+    standIn(state, V, 'far_bed');
     expect(planPath(state, B, 'floor_zone_02').ok).toBe(true);
     expect(planPath(state, A, 'floor_zone_02').ok).toBe(true);
     expect(storage(state, B, 'drawer_b', 1).status).toBe('accepted');
     // RESIDENT//02 is wide and RESIDENT//01 is long: neither clears the drawer along the aisle's centre line.
     expect(planPath(state, B, 'floor_zone_02')).toEqual({ ok: false, reason: 'PATH_BLOCKED' });
     expect(planPath(state, A, 'floor_zone_02')).toEqual({ ok: false, reason: 'PATH_BLOCKED' });
-    // A guest's body is small enough to slip past.
-    standIn(state, B, 'entrance_zone');
-    state.human.position = { x: 0.3, y: 0, z: 3.25 };
-    expect(applyAction(state, HUMAN_ACTOR_ID, { action: 'SET_DOOR', target: 'door', value: 1 }, { mode: 'C', layer: 'human', humanOrigin: { x: 1.1, y: 1.1, z: 0.3 } }).status).toBe('accepted');
-    expect(applyAction(state, B, { action: 'INVITE_VISITOR' }, ctx).status).toBe('accepted');
-    const motion = state.agents[V].motion!;
-    advanceWorld(state, motion.startTimeMs + motion.durationMs);
-    expect(state.agents[V].zoneId).toBe('entrance_zone');
-    expect(computeExtents(V, 1, 'compact').x).toBeLessThan(0.3);
+    // Only a guest made thin slips past.
+    expect(computeExtents(V, 1, 'compact').x).toBeGreaterThan(0.3);
+    expect(planPath(state, V, 'floor_zone_02')).toEqual({ ok: false, reason: 'PATH_BLOCKED' });
+    expect(applyAction(state, V, { action: 'RESIZE_BODY', value: 0.9 }, ctx).status).toBe('accepted');
     expect(planPath(state, V, 'floor_zone_02').ok).toBe(true);
     // Closed again, the aisle is everybody's.
     expect(storage(state, HUMAN_ACTOR_ID, 'drawer_b', 0, hand({ x: 0.93, y: 1.6, z: 2.0 }, storageHandle('drawer_b', state.controls))).status).toBe('accepted');
-    standIn(state, B, 'floor_zone_01');
     expect(planPath(state, B, 'floor_zone_02').ok).toBe(true);
   });
 

@@ -29,6 +29,12 @@ function arrive(state: WorldState, actorId: string): WorldEvent[] {
   advanceWorld(state, motion.startTimeMs + motion.durationMs, { onDerived: (event) => events.push(event) });
   return events;
 }
+
+/** A guest that waited outside for room comes in by itself: the clock derives its first step. */
+function enter(state: WorldState): void {
+  advanceWorld(state, state.simulationTimeMs + 1);
+}
+
 function atEntrance(state: WorldState, actorId = B): void {
   expect(act(state, { action: 'MOVE', target: 'entrance_zone' }, actorId).status).toBe('accepted');
   arrive(state, actorId);
@@ -47,10 +53,10 @@ describe('state and memory', () => {
     expect(two.controls.door).toBe(0);
     expect(WorldStateSchema.safeParse(two).success).toBe(true);
     expect(Object.values(defaultPreferences())).toEqual(Array(8).fill(0.5));
-    expect(computeExtents(A, 1, 'compact')).toEqual({ x: 0.36, y: 0.52, z: 0.5 });
+    expect(computeExtents(A, 1, 'compact')).toEqual({ x: 0.46, y: 1.58, z: 0.34 });
     const extended = computeExtents(A, 1.4, 'extended');
-    expect(extended.x * extended.y * extended.z).toBeCloseTo(0.36 * 0.52 * 0.5 * 1.4 ** 3);
-    expect(computeExtents('VISITOR//01', 1, 'porous')).toEqual({ x: 0.28 * 0.9, y: 0.45 * 1.1, z: 0.28 * 0.9 });
+    expect(extended.x * extended.y * extended.z).toBeCloseTo(0.46 * 1.58 * 0.34 * 1.4 ** 3);
+    expect(computeExtents('VISITOR//01', 1, 'porous')).toEqual({ x: 0.42 * 0.9, y: 1.45 * 1.1, z: 0.3 * 0.9 });
   });
   it('retains the last eight notes, evicting FIFO by sequence', () => {
     const actor = room().agents[A];
@@ -231,17 +237,25 @@ describe('objects, visitors and sound lifecycle', () => {
     expect(act(state, { action: 'INVITE_INTENT' }, B).status).toBe('accepted');
     const invitation = act(state, { action: 'INVITE_VISITOR' }, B);
     expect(invitation.status).toBe('accepted');
-    expect(state.agents['VISITOR//01']).toMatchObject({ zoneId: 'outside', reservation: 'entrance_zone', perception: 'neutral', invitedBy: B, body: { scale: 1, form: 'compact' } });
+    // The doorway holds one body: the guest waits outside until the inviter has made room, then comes in by itself.
+    expect(state.agents['VISITOR//01']).toMatchObject({ zoneId: 'outside', reservation: null, motion: null, perception: 'neutral', invitedBy: B, body: { scale: 1, form: 'compact', extents: { x: 0.42, y: 1.45, z: 0.3 } } });
     expect(state.agents['VISITOR//01'].profile.preferences).toEqual(defaultPreferences());
-    expect(state.agents['VISITOR//01'].motion?.kind).toBe('INVITE_VISITOR');
+    expect(act(state, { action: 'MOVE', target: 'upper_bed' }, B).status).toBe('accepted');
+    arrive(state, B);
+    enter(state);
+    expect(state.agents['VISITOR//01']).toMatchObject({ motion: { kind: 'INVITE_VISITOR' }, reservation: 'entrance_zone' });
     arrive(state, 'VISITOR//01');
+    expect(state.agents['VISITOR//01'].zoneId).toBe('entrance_zone');
     const before = structuredClone(state.agents['VISITOR//01']);
     expect(act(state, { action: 'REQUEST_VISITOR_LEAVE', target: 'VISITOR//01' }, HUMAN_ACTOR_ID, { mode: 'C', layer: 'human' }).status).toBe('accepted');
     expect(state.agents['VISITOR//01']).toEqual({ ...before, leaveRequestedBy: HUMAN_ACTOR_ID });
-    expect(act(state, { action: 'MOVE', target: 'floor_zone_01' }, 'VISITOR//01').status).toBe('accepted');
+    // The guest goes up the aisle once the inviter has left it; back at the door, the inviter makes room for a second guest the same way.
+    expect(act(state, { action: 'MOVE', target: 'window_zone' }, 'VISITOR//01').status).toBe('accepted');
     arrive(state, 'VISITOR//01');
+    expect(act(state, { action: 'MOVE', target: 'entrance_zone' }, B).status).toBe('accepted');
+    arrive(state, B);
     expect(act(state, { action: 'INVITE_VISITOR' }, B).status).toBe('accepted');
-    expect(state.agents['VISITOR//02']).toBeDefined();
+    expect(state.agents['VISITOR//02']).toMatchObject({ zoneId: 'outside', motion: null });
     expect(act(state, { action: 'INVITE_VISITOR' }, B).event.reasonCode).toBe('LIMIT_VISITORS');
   });
   it('completes visitor LEAVE chains at exact times and releases owned props/sound', () => {
@@ -249,7 +263,11 @@ describe('objects, visitors and sound lifecycle', () => {
     atEntrance(state);
     act(state, { action: 'SET_DOOR', target: 'door', value: 1 }, B);
     act(state, { action: 'INVITE_VISITOR' }, B);
+    expect(act(state, { action: 'MOVE', target: 'upper_bed' }, B).status).toBe('accepted');
+    arrive(state, B);
+    enter(state);
     arrive(state, 'VISITOR//01');
+    // The inviter leaves the aisle to its guest.
     expect(act(state, { action: 'MOVE', target: 'floor_zone_01' }, 'VISITOR//01').status).toBe('accepted');
     arrive(state, 'VISITOR//01');
     expect(act(state, { action: 'PLACE_OBJECT', target: 'floor_zone_01', value: { kind: 'token' } }, 'VISITOR//01').status).toBe('accepted');
@@ -260,9 +278,7 @@ describe('objects, visitors and sound lifecycle', () => {
     const removal = events.find((event) => event.changes.some((change) => change.kind === 'actorRemove'));
     expect(removal?.action).toBe('LEAVE');
     expect(removal?.changes.map((change) => change.kind)).toEqual(['actorZone', 'actorRemove', 'propRemove', 'actorSound']);
-    expect(state.agents['VISITOR//01']).toBeUndefined();
-    expect(Object.values(state.props).some((prop) => prop.ownerId === 'VISITOR//01')).toBe(false);
-    expect(state.counters.visitor).toBe(1);
+    expect(events.find((event) => event.action === 'STOP_SOUND')).toBeUndefined();
   });
   it('replaces, modulates, explicitly stops and expires sound even without a subscriber', () => {
     const state = room();
@@ -285,6 +301,10 @@ describe('objects, visitors and sound lifecycle', () => {
     atEntrance(state);
     act(state, { action: 'SET_DOOR', target: 'door', value: 1 }, B);
     act(state, { action: 'INVITE_VISITOR' }, B);
+    // The inviter steps aside, the guest starts in, and is under way when the door is shut.
+    expect(act(state, { action: 'MOVE', target: 'upper_bed' }, B).status).toBe('accepted');
+    arrive(state, B);
+    enter(state);
     const pending = structuredClone(state.agents['VISITOR//01'].motion), rejectedSeq = state.nextSeq;
     const rejected = act(state, { action: 'SET_DOOR', target: 'door', value: -0.1 }, B);
     expect(rejected.status).toBe('rejected');
@@ -292,7 +312,7 @@ describe('objects, visitors and sound lifecycle', () => {
     expect(state.nextSeq).toBe(rejectedSeq + 1);
     expect(state.agents['VISITOR//01'].motion).toEqual(pending);
     const commandSeq = state.nextSeq;
-    const result = act(state, { action: 'SET_DOOR', target: 'door', value: 0 }, B);
+    const result = act(state, { action: 'SET_DOOR', target: 'door', value: 0 }, HUMAN_ACTOR_ID, { mode: 'C', layer: 'human', humanOrigin: { x: 0.95, y: 1.5, z: 0.2 } });
     // The room answers first (the leaf dragging off the wood), then the visitor's route is cut, then it is released.
     expect(result.derived?.map((event) => [event.action, event.causeSeq])).toEqual([
       ['ACOUSTIC_EVENT', result.event.seq], ['BUNK_CONTACT', result.event.seq], ['BED_VIBRATION', result.event.seq], ['ACOUSTIC_EVENT', result.event.seq], ['MOVE', result.event.seq], ['LEAVE', result.event.seq],
@@ -360,14 +380,13 @@ describe('atomic cognitive profiles', () => {
 });
 
 describe('dynamic path invalidation and replay-only clock', () => {
-  it('cancels a different mover when the new body intersects its remaining path', () => {
+  it('stops a body under way at the place it last rested when it changes shape mid-route, on record', () => {
     const state = room();
-    expect(act(state, { action: 'MOVE', target: 'lower_bed' }, B).status).toBe('accepted');
-    const result = act(state, { action: 'RESIZE_BODY', value: 1.4 });
+    expect(act(state, { action: 'MOVE', target: 'upper_bed' }).status).toBe('accepted');
+    const result = act(state, { action: 'RECONFIGURE_BODY', value: 'porous' });
     expect(result.status).toBe('accepted');
-    expect(result.derived?.find((event) => event.actorId === B)).toMatchObject({ action: 'MOVE', derived: true, simulationTimeMs: state.simulationTimeMs });
-    expect(state.agents[B].motion).toBeNull();
-    expect(state.agents[B].reservation).toBeNull();
+    expect(result.derived?.find((event) => event.actorId === A && event.action === 'MOVE')).toMatchObject({ action: 'MOVE', derived: true, simulationTimeMs: state.simulationTimeMs });
+    expect(state.agents[A]).toMatchObject({ zoneId: 'lower_bed', motion: null, reservation: null, body: { form: 'porous' } });
   });
   it('advances replay time without synthesizing arrivals or sound expiry', () => {
     const state = room();

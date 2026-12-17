@@ -28,12 +28,13 @@ import type { SharedControl, Vec3 } from '../../simulation/types.js';
 import { ROOM, ROOM_ORIGIN_SCENE, storagePose, toScene } from '../room-layout.js';
 import { buildArchitecture } from './architecture.js';
 import { buildFurniture } from './furniture.js';
-import { buildFixtures } from './fixtures.js';
+import { ROCKER_TILT, buildFixtures } from './fixtures.js';
 import {
   INDIRECT,
   INDIRECT_CONTROLS,
   LAMP_COLOR,
   SKY_INTENSITY,
+  corridorLight,
   ceilingPool,
   glareIntensity,
   glareTextureData,
@@ -120,15 +121,22 @@ export function createRoomView(options: {
   ceiling.shadow.bias = -0.00015; ceiling.shadow.normalBias = 0.012; ceiling.shadow.radius = 4;
   ceiling.shadow.camera.updateProjectionMatrix();
   root.add(ceiling, ceiling.target);
-  const daylight = new DirectionalLight(0xf5f8ff, 5);
+  // The overcast evening sky pours in from above the opening, steeply, so its patch lies on the
+  // far bed and the floor by the window as in the room, not along the aisle toward the door.
+  const SKY_ELEVATION = 55 * Math.PI / 180;
+  const daylight = new DirectionalLight(0xf5f8ff, 0);
   daylight.name = 'room-window-daylight';
   const windowCenterX = (ROOM.window.openingX[0] + ROOM.window.openingX[1]) / 2;
   const windowCenterY = (ROOM.window.openingY[0] + ROOM.window.openingY[1]) / 2;
-  daylight.position.set(windowCenterX, windowCenterY + 0.3, -ROOM.interior.depth - 0.5);
-  daylight.target.position.set(windowCenterX, 0.85, -0.7);
+  // The light's line: through the window's centre, two metres outside it and two metres in.
+  const skyY = 2 * Math.sin(SKY_ELEVATION), skyZ = 2 * Math.cos(SKY_ELEVATION);
+  daylight.position.set(windowCenterX, windowCenterY + skyY, -ROOM.interior.depth - skyZ);
+  daylight.target.position.set(windowCenterX, windowCenterY - skyY, -ROOM.interior.depth + skyZ);
+  // The shadow camera spans the room and the corridor shell across the light's own axes, so
+  // nothing the sky could light stands outside it, unshadowed.
   daylight.shadow.camera.left = -1.7; daylight.shadow.camera.right = 1.7;
-  daylight.shadow.camera.top = 2; daylight.shadow.camera.bottom = -2;
-  daylight.shadow.camera.near = 0.1; daylight.shadow.camera.far = 7;
+  daylight.shadow.camera.top = 3.5; daylight.shadow.camera.bottom = -1.2;
+  daylight.shadow.camera.near = 1; daylight.shadow.camera.far = 7;
   daylight.shadow.bias = -0.00008; daylight.shadow.normalBias = 0.006; daylight.shadow.radius = 4;
   daylight.shadow.camera.updateProjectionMatrix();
   root.add(daylight, daylight.target);
@@ -137,8 +145,9 @@ export function createRoomView(options: {
   ceiling.shadow.autoUpdate = false; daylight.shadow.autoUpdate = false;
   // Sky colour lights upward faces; the warm ground term is what lifts the ceiling.
   const fill = new HemisphereLight(0xf0eeea, 0xd8c9b4, 1); fill.name = 'room-diffuse-bounce'; root.add(fill);
-  const corridorLight = new PointLight(0xe4d6ba, 0.25, 2.8, 2);
-  corridorLight.name = 'room-corridor-light'; corridorLight.position.set(1.04, 1.8, 0.7); root.add(corridorLight);
+  // The corridor's lamp behind the door: its light reaches the room only through the open leaf.
+  const corridor = new PointLight(0xe4d6ba, 0, 2.8, 2);
+  corridor.name = 'room-corridor-light'; corridor.position.set(1.04, 1.8, 0.7); root.add(corridor);
   // Inhabitants' emitters, pooled: a body's light reaches across a bed, not just its own surface.
   const localLights = [new PointLight(0xc5ddda, 0, 3.2, 2), new PointLight(0xc6cadf, 0, 3.2, 2)];
   for (let i = 0; i < localLights.length; i++) { localLights[i].name = `room-local-light-${i}`; root.add(localLights[i]); }
@@ -242,21 +251,24 @@ export function createRoomView(options: {
     for (const [index, leaf] of furniture.leaves.entries()) leaf.rotation.y = storage.leaves[index];
     for (const [index, drawer] of furniture.drawers.entries()) drawer.position.x = storage.drawers[index];
     materials.screen.emissiveIntensity = values.laptop_screen * 0.8;
+    // The rocker rocks for whoever presses it, the visitor's hand or a body beside it.
+    fixtures.rocker.rotation.x = ROCKER_TILT.off + (ROCKER_TILT.on - ROCKER_TILT.off) * Math.min(1, Math.max(0, values.ceiling_light));
     const lamp = lampOutput(values.ceiling_light);
     materials.bulb.emissiveIntensity = lamp.emissive;
     ceiling.intensity = lamp.light;
     const throughWindow = windowLight(values.window * values.curtain);
     daylight.intensity = throughWindow.daylight;
-    // Exactly one shadow map is active: the lamp owns it whenever it is on,
-    // the sky through the window only in a room without the lamp.
-    const daylightShadows = values.ceiling_light <= 0 && throughWindow.daylight > 0;
-    const lampShadows = !daylightShadows && values.ceiling_light > 0;
+    // Exactly one shadow map is active: the lamp owns it whenever it gives light (from its
+    // cut-in up), the sky through the window only in a room without the lamp.
+    const daylightShadows = lamp.light === 0 && throughWindow.daylight > 0;
+    const lampShadows = !daylightShadows && lamp.light > 0;
     if (daylight.castShadow !== daylightShadows || ceiling.castShadow !== lampShadows) shadowDirty = true;
     daylight.castShadow = daylightShadows;
     ceiling.castShadow = lampShadows;
     // Under the baked bounce the hemisphere is off; only a room without a bake keeps the analytic fill.
     fill.intensity = indirect.active ? 0 : lamp.ambient + throughWindow.fill;
     poolMaterial.opacity = ceilingPool(values.ceiling_light);
+    corridor.intensity = corridorLight(values.door);
     // The one active caster re-renders its map only while a moving part is in flight.
     const caster = lampShadows ? ceiling : daylightShadows ? daylight : null;
     if (caster && (shadowDirty || CASTING_MOVES.some((key) => elapsed[key] < 1))) caster.shadow.needsUpdate = true;
@@ -316,7 +328,7 @@ export function createRoomView(options: {
       });
       for (const geometry of geometries) geometry.dispose();
       for (const material of ownMaterials) material.dispose();
-      ceiling.dispose(); daylight.dispose(); corridorLight.dispose();
+      ceiling.dispose(); daylight.dispose(); corridor.dispose();
       for (const light of localLights) light.dispose();
       glareMaterial.dispose(); glareTexture.dispose(); root.removeFromParent();
       indirect.dispose(); poolMaterial.dispose(); poolTexture.dispose();

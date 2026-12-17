@@ -73,6 +73,7 @@ export function installXrLifecycle(
     },
     onSeatedUpper(active) { controller.setSeatedUpper(active); },
     onVeil(active) { controller.setVeil(active); },
+    onAim(aim) { controller.setAim(aim); },
     isPaused() { return controller.getSnapshot().session?.paused ?? true; },
     // Escape has one owner: the DOM UI's capture-phase handler (close LAB
     // first, otherwise pause and focus Pause). Opening the LAB here too made

@@ -51,6 +51,8 @@ export interface AgentCommandContext {
   observation?: AgentObservation;
   /** Layout-space interaction origin of the human (eye or hand) for reach checks. */
   humanOrigin?: Vec3;
+  /** The body a waiting voice or flare is raised at. */
+  addressee?: ActorId;
 }
 
 export interface AgentHost {
@@ -220,6 +222,9 @@ export interface Notice {
   ttlMs?: number;
 }
 
+/** What the visitor's aim rests on in a desktop session: a room control, within reach or not, or a loose object. */
+export type AimView = { kind: 'control'; anchorId: string; reachable: boolean } | { kind: 'prop' };
+
 export interface AppSnapshot {
   screen: Screen;
   language: Language;
@@ -239,6 +244,8 @@ export interface AppSnapshot {
   xrActive: boolean;
   /** Safety veil covers the interior while the head is outside the seated envelope. */
   veilActive: boolean;
+  /** The aim caption of a desktop session: what the centre of the view rests on, null when nothing does. */
+  aim: AimView | null;
   seatedUpper: boolean;
   /** Most recently ended session of this page load, addressable by survey/export. */
   lastEnded: { id: string; at: string; surveySubmitted: boolean } | null;
@@ -343,7 +350,7 @@ export interface AppBridge {
   getLab(): LabView | null;
   dismissNotice(id: number): void;
 
-  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
+  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'door' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
   returnToFloor(): void;
   /** Opt into the upper berth seated viewpoint; deliberate action only. */
   enterUpperBerth(): void;

@@ -18,7 +18,7 @@ import type { RecordingDescriptor } from '../replay/index.js';
 import type { ModelCacheView, RemoteView, StoredSession } from './contracts.js';
 import type { SessionSummary as StoredSessionSummary } from '../simulation/types.js';
 
-export type ViewpointId = 'floor_standing' | 'floor_seated' | 'lower_bed' | 'window_bed' | 'upper_bed';
+export type ViewpointId = 'floor_standing' | 'floor_seated' | 'door' | 'lower_bed' | 'window_bed' | 'upper_bed';
 
 export interface SessionStoreSource {
   open(): Promise<SessionStoreHandle>;

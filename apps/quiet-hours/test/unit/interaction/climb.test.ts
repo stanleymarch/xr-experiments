@@ -69,12 +69,14 @@ describe('climb limits', () => {
     expect(releaseTarget()).not.toBe(releaseTarget());
   });
 
-  it('stands the ladder in the plane of the aisle guard rails, inside the posts, so it reads as part of the frame', () => {
+  it('hangs the ladder in the plane of the aisle guard rails, from the floor to the mattress-level rail, never above the guard rail', () => {
     const [rail] = ladderParts();
     expect(rail.position.x).toBe(ROOM.bunk.x[0] + 0.035);
     expect(rail.position.x - rail.size.x / 2).toBeGreaterThanOrEqual(ROOM.bunk.x[0]);
     expect(rail.position.x + rail.size.x / 2).toBeLessThanOrEqual(ROOM.bunk.x[0] + ROOM.bunk.postSize);
-    expect(rail.position.y + rail.size.y / 2).toBeGreaterThanOrEqual(ROOM.bunk.railY);
+    expect(rail.position.y - rail.size.y / 2).toBe(0);
+    expect(rail.position.y + rail.size.y / 2).toBeCloseTo(ROOM.bunk.railY - 0.15 + 0.035, 12);
+    expect(rail.position.y + rail.size.y / 2).toBeLessThan(ROOM.bunk.railY);
   });
 });
 
@@ -304,22 +306,28 @@ describe('one hand on a rung', () => {
 });
 
 describe('the ladder parts a hand holds', () => {
-  it('are two rails and the authored rungs on the mounted plane, inside the climb footprint', () => {
+  it('are two uprights on the mounted plane and treads that run out into the aisle, inside the climb footprint', () => {
     const parts = ladderParts();
     expect(parts.map((part) => part.name)).toEqual([
       'ladder:rail:0', 'ladder:rail:1',
       ...Array.from({ length: ROOM.bunk.ladder.rungs }, (_, index) => `ladder:rung:${index}`),
     ]);
     for (const part of parts) {
-      expect(part.position.x).toBe(LADDER_X);
       expect(part.position.x - part.size.x / 2).toBeGreaterThanOrEqual(CLIMB.footprint.x[0]);
       expect(part.position.x + part.size.x / 2).toBeLessThanOrEqual(CLIMB.footprint.x[1]);
       expect(part.position.z - part.size.z / 2).toBeGreaterThanOrEqual(CLIMB.footprint.z[0]);
       expect(part.position.z + part.size.z / 2).toBeLessThanOrEqual(CLIMB.footprint.z[1]);
     }
+    for (const rail of parts.filter((part) => part.name.startsWith('ladder:rail'))) expect(rail.position.x).toBe(LADDER_X);
     const rungs = parts.filter((part) => part.name.startsWith('ladder:rung'));
-    expect(rungs.map((rung) => rung.position.y.toFixed(3))).toEqual(['0.280', '0.590', '0.900', '1.210']);
-    // The top rung is taken from the floor: chest height, within an arm's reach.
+    // Each tread stands a hand's width proud of the frame: a foot finds it from the aisle.
+    for (const rung of rungs) {
+      expect(LADDER_X - (rung.position.x - rung.size.x / 2)).toBeGreaterThan(0.09);
+      expect(rung.position.z - rung.size.z / 2).toBeGreaterThan(ROOM.bunk.ladder.z[0]);
+      expect(rung.position.z + rung.size.z / 2).toBeLessThan(ROOM.bunk.ladder.z[1]);
+    }
+    expect(rungs.map((rung) => rung.position.y.toFixed(3))).toEqual(['0.280', '0.620', '0.960', '1.300']);
+    // The top tread is taken from the one below it: chest height, within an arm's reach.
     expect(rungs.at(-1)!.position.y).toBeGreaterThan(1);
     expect(rungs.at(-1)!.position.y).toBeLessThan(1.4);
   });

@@ -87,6 +87,8 @@ export interface ViewpointDef {
   eyes: Vec3;
   /** Layout yaw: 0 looks toward the window (+Z), +π/2 toward the bunk (+X). */
   yaw: number;
+  /** Scene pitch in radians, positive up; absent looks level. */
+  pitch?: number;
   seated: boolean;
 }
 
@@ -146,13 +148,14 @@ export const ROOM = {
     postSize: 0.07,
     frameThickness: 0.06,
     /**
-     * Two rails at `z`, rungs between them, built into the bunk's aisle side by
-     * the window end, where a climber in the aisle takes them: the rails stand
-     * in the plane of the aisle guard rails, between the posts, so the ladder
-     * reads as part of the frame. `x` is that plane (buildFurniture puts the
-     * aisle rails at `x[0] + 0.035` too); the climb volume uses it.
+     * The ladder hung on the bunk's aisle side by its foot, where a climber in
+     * the aisle takes it: two uprights of the rail stock in the plane of the
+     * guard rails, from the floor to the mattress-level rail, and flat treads
+     * between them that run out into the aisle for a foot. The guard rail above
+     * stays whole, as on the room's own bunk. `x` is that plane (buildFurniture
+     * puts the aisle rails at `x[0] + 0.035` too); the climb volume uses it.
      */
-    ladder: { z: [1.83, 2.13] as [number, number], x: 1.335, rungs: 4 },
+    ladder: { z: [1.8, 2.19] as [number, number], x: 1.335, rungs: 4 },
   },
   farBed: {
     x: [0.15, 2.15] as [number, number],
@@ -196,11 +199,16 @@ export const ROOM = {
   curtain: { railY: 2.16, x: [0.58, 1.72] as [number, number], z: 3.27 },
 } as const;
 
-/** Base body extents (X, Y, Z) before scale and form. */
+/**
+ * Base body extents (X across, Y height, Z depth) before scale and form:
+ * about a person, so the visitor meets bodies their own size. Wide enough to
+ * fill the 0.66 m aisle, narrow enough to walk it; on a bed a body folds
+ * (`simulation/state.ts`).
+ */
 export const BODY_BASE = {
-  'RESIDENT//01': { x: 0.36, y: 0.52, z: 0.5 },
-  'RESIDENT//02': { x: 0.42, y: 0.55, z: 0.42 },
-  visitor: { x: 0.28, y: 0.45, z: 0.28 },
+  'RESIDENT//01': { x: 0.46, y: 1.58, z: 0.34 },
+  'RESIDENT//02': { x: 0.5, y: 1.7, z: 0.36 },
+  visitor: { x: 0.42, y: 1.45, z: 0.3 },
 } as const;
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -464,10 +472,15 @@ export const HUMAN_START = { x: 0.95, z: 0.18, yaw: 0 };
 export const VIEWPOINTS: readonly ViewpointDef[] = [
   { id: 'floor_standing', stance: 'floor', eyes: v(0.95, 1.6, 0.18), yaw: 0, seated: false },
   { id: 'floor_seated', stance: 'floor', eyes: v(0.95, 1.1, 0.55), yaw: 0, seated: true },
+  // In front of the wardrobe, looking at the light switch: the aim starts on it, and it and the
+  // door handle are within an arm's reach (0.81 m and 0.70 m), so a visitor finds the room's one
+  // lamp without hunting for it.
+  { id: 'door', stance: 'floor', eyes: v(0.86, 1.2, 0.7), yaw: -2.581, pitch: -0.2474, seated: true },
   { id: 'lower_bed', stance: 'lower_bed', eyes: v(1.72, 0.82, 1.4), yaw: -Math.PI / 2, seated: true },
   // The only stance from which the curtain pull and the window latch are within
   // the visitor's reach: both hang over the far bed, a metre past the aisle's end.
-  { id: 'window_bed', stance: 'lower_bed', eyes: v(0.95, 1.08, 2.78), yaw: Math.PI, seated: true },
+  // It faces the window, so the sash and the curtain start under the aim.
+  { id: 'window_bed', stance: 'lower_bed', eyes: v(0.95, 1.08, 2.78), yaw: 0, seated: true },
   { id: 'upper_bed', stance: 'upper_bed', eyes: v(1.68, 2.05, 1.05), yaw: -Math.PI / 2, seated: true },
 ];
 
@@ -485,7 +498,8 @@ export const UPPER_SEATED_ENVELOPE = {
 
 export const INITIAL_AGENTS = {
   'RESIDENT//01': { zoneId: 'lower_bed', position: v(1.78, 0.45, 1.27), perception: 'spatial-fine' },
-  'RESIDENT//02': { zoneId: 'far_bed', position: v(1.85, 0.45, 2.86), perception: 'spectral-fine' },
+  // x 1.6 keeps a body folded along the bed (0.95 m) between its head and the wall (x 2.3).
+  'RESIDENT//02': { zoneId: 'far_bed', position: v(1.6, 0.45, 2.86), perception: 'spectral-fine' },
 } as const;
 
 export const VISITOR_ENTRY = { zoneId: 'entrance_zone', position: v(0.93, 0, 0.36), perception: 'neutral' };

@@ -23,6 +23,10 @@ export const anyLanguage = (key: TranslationKey, params?: Params): RegExp => new
 /** Contains the RU or the EN rendering of a dictionary entry. */
 export const contains = (key: TranslationKey, params?: Params): RegExp => new RegExp(`(?:${either([key], params)})`, 'u');
 
+/** The aim caption in RU or EN, its control's name translated in the same language as the caption. */
+export const aimCaption = (key: 'aim.ready' | 'aim.far', name: TranslationKey): RegExp => new RegExp(
+  `^(?:${(['ru', 'en'] as const).map((language) => escapeRegExp(translate(language, key, { name: translate(language, name) }))).join('|')})$`, 'u');
+
 export const RESIDENTS = ['RESIDENT//01', 'RESIDENT//02'] as const;
 
 const heading = (page: Page, key: TranslationKey) => ({ has: page.getByRole('heading', { name: anyLanguage(key) }) });
@@ -63,6 +67,9 @@ export const ui = {
   labButton: (page: Page) => ui.safety(page).getByRole('button', { name: anyLanguage('lab') }),
   cohabitation: (page: Page) => ui.safety(page).getByRole('button', { name: anyLanguage('cohabitation') }),
   viewpoints: (page: Page) => page.locator('#ui-root details.qh-viewpoints'),
+  doorView: (page: Page) => ui.viewpoints(page).getByRole('button', { name: anyLanguage('door') }),
+  /** The caption under the view naming what the aim rests on. */
+  aim: (page: Page) => page.locator('#ui-root .qh-aim'),
   /** The collapsible consents of a session. */
   consents: (page: Page) => page.locator('#ui-root section.qh-session > details.qh-hud:not(.qh-viewpoints)'),
   notices: (page: Page) => page.locator('#ui-root .qh-notices'),

@@ -1,11 +1,11 @@
 import {
   ANCHORS, COLLIDERS, NAV_EDGES, PROP_SURFACES, ROOM, STORAGE, VISITOR_OUTSIDE_POSITION,
-  ZONES, ceilingY, dist, rectContains, storageObstacles, storageStruck, wardrobeHandles, zoneById,
+  ZONES, ceilingY, dist, rectCenter, rectContains, storageObstacles, storageStruck, wardrobeHandles, zoneById,
 } from '../environment/room-layout.js';
 import type { Rect } from '../environment/room-layout.js';
 import type { AABB, ActorId, AgentState, MotionState, ReasonCode, Vec3, WorldState, ZoneId } from './types.js';
 import { LIMITS, OUTSIDE_ZONE_ID } from './types.js';
-import { CEILING_MARGIN, LOWER_BERTH_CLEARANCE, MIN_MOTION_MS, MOVE_SPEED } from './state.js';
+import { CEILING_MARGIN, LOWER_BERTH_CLEARANCE, MIN_MOTION_MS, MOVE_SPEED, computeExtents, postureForZone, travelExtents } from './state.js';
 
 const EPS = 1e-8;
 export interface ZoneOccupancy {
@@ -16,7 +16,7 @@ export interface ZoneOccupancy {
   capacity: number;
 }
 export type PathPlan = { ok: true; path: Vec3[]; durationMs: number; cumulative: number[] }
-  | { ok: false; reason: ReasonCode };
+  | { ok: false; reason: ReasonCode; /** The resting body that refused the way or the place, when it was a body. */ blockedBy?: ActorId };
 export interface BodySweep { radius: number; height: number }
 
 export function bodyBox(p: Vec3, e: Vec3): AABB {
@@ -30,6 +30,14 @@ export function pointBoxDistance(p: Vec3, b: AABB): number {
 }
 export function footprintRadius(extents: Vec3): number {
   return Math.max(extents.x, extents.z) / 2;
+}
+/** A box grown by `by` on every side: what nothing may come nearer than. */
+export function grownBox(box: AABB, by: number): AABB {
+  return { min: { x: box.min.x - by, y: box.min.y - by, z: box.min.z - by }, max: { x: box.max.x + by, y: box.max.y + by, z: box.max.z + by } };
+}
+/** The room kept between two bodies: a hand's width where bodies are solid to each other, none in a legacy session, where they pass through one another as they were recorded. */
+export function bodyGap(state: WorldState): number {
+  return state.bodyModel === 'posture' ? LIMITS.bodyGap : 0;
 }
 export function finiteVec(value: unknown): value is Vec3 {
   return typeof value === 'object' && value !== null && ['x', 'y', 'z'].every((key) => typeof (value as Record<string, unknown>)[key] === 'number' && Number.isFinite((value as Record<string, unknown>)[key]));
@@ -88,6 +96,15 @@ export function sweepHitsBox(a: Vec3, b: Vec3, sweep: BodySweep, box: AABB): boo
   const q = { x: a.x + (b.x - a.x) * hi, y: 0, z: a.z + (b.z - a.z) * hi };
   return segmentRectDistance(p, q, { x: [box.min.x, box.max.x], z: [box.min.z, box.max.z] }) < sweep.radius - EPS;
 }
+/**
+ * The resting body that a body of `sweep` would enter, gap and all, on its
+ * way from `a` to `b`: the first one found, or none. A body under way is
+ * never met, since one body moves at a time.
+ */
+function bodyInTheWay(state: WorldState, mover: ActorId, a: Vec3, b: Vec3, sweep: BodySweep): ActorId | undefined {
+  const gap = bodyGap(state);
+  return Object.values(state.agents).find((other) => other.present && other.actorId !== mover && sweepHitsBox(a, b, sweep, grownBox(bodyBox(other.position, other.body.extents), gap)))?.actorId;
+}
 function segmentClear(state: WorldState, a: Vec3, b: Vec3, sweep: BodySweep, allowed: Set<string>, doorway = false): boolean {
   // A body never crosses the circle around the visitor on its way. The doorway
   // is the one way in and out: a guest may pass the visitor who stands in it,
@@ -141,35 +158,56 @@ export function bodyFits(state: WorldState, actor: { actorId: ActorId; zoneId: Z
     for (const x of [box.min.x, box.max.x]) for (const z of [box.min.z, box.max.z]) if (box.max.y + CEILING_MARGIN > ceilingY(x, z) + EPS) return 'OUT_OF_BOUNDS';
     if (actor.zoneId === 'lower_bed' && box.max.y > LOWER_BERTH_CLEARANCE + EPS) return 'OUT_OF_BOUNDS';
   }
-  for (const other of Object.values(state.agents)) {
-    if (!other.present || other.actorId === actor.actorId) continue;
-    if (boxesOverlap(box, bodyBox(other.motion ? sampleMotion(other.motion, state.simulationTimeMs) : other.position, other.body.extents))) return 'OCCUPIED';
-  }
-  return null;
+  return bodyWithinGap(state, actor.actorId, actor.position, extents) === undefined ? null : 'OCCUPIED';
+}
+/** The body within the gap of a body of `extents` resting at `position`, if any; a body under way counts where it is now. */
+function bodyWithinGap(state: WorldState, actorId: ActorId, position: Vec3, extents: Vec3): ActorId | undefined {
+  const box = bodyBox(position, extents);
+  return Object.values(state.agents).find((other) => other.present && other.actorId !== actorId
+    && boxesOverlap(box, grownBox(bodyBox(other.motion ? sampleMotion(other.motion, state.simulationTimeMs) : other.position, other.body.extents), bodyGap(state))))?.actorId;
 }
 function gridAxis(min: number, max: number, step: number): number[] {
   if (max < min - EPS) return [];
   const intervals = Math.max(1, Math.ceil((max - min) / step));
   return Array.from({ length: intervals + 1 }, (_, index) => min + (max - min) * index / intervals);
 }
-function freeSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): Vec3[] {
+/**
+ * Where a body of `extents` can rest in `zoneId`, best first. When it can
+ * rest nowhere because of another body, that body is named: the journal then
+ * says whom the first one waits for.
+ */
+function scanSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): { spots: Vec3[]; blockedBy?: ActorId } {
   const zone = zoneById(zoneId);
-  if (!zone) return [];
+  if (!zone) return { spots: [] };
   const ix = zone.kind === 'surface' ? extents.x / 2 : 0, iz = zone.kind === 'surface' ? extents.z / 2 : 0;
   // A body rests where nothing that can open would pass through it, even while everything is shut.
   const points: { p: Vec3; score: number; centre: number; safe: boolean }[] = [];
+  const gap = bodyGap(state);
+  // Where bodies are solid to each other, the body that stands where this one would rest is named.
+  const crowded = new Map<ActorId, number>();
   for (const x of gridAxis(zone.rect.x[0] + ix, zone.rect.x[1] - ix, 0.05)) {
     for (const z of gridAxis(zone.rect.z[0] + iz, zone.rect.z[1] - iz, 0.05)) {
       const p = { x, y: zone.y, z };
-      if (bodyFits(state, { actorId, zoneId, position: p }, extents)) continue;
-      if (Object.values(state.agents).some((other) => other.actorId !== actorId && other.motion && boxesOverlap(bodyBox(p, extents), bodyBox(other.motion.to, other.body.extents)))) continue;
+      if (bodyFits(state, { actorId, zoneId, position: p }, extents)) {
+        // A place free of everything but a body is that body's doing.
+        const body = gap > 0 ? bodyWithinGap(state, actorId, p, extents) : undefined;
+        if (body !== undefined) crowded.set(body, (crowded.get(body) ?? 0) + 1);
+        continue;
+      }
+      if (Object.values(state.agents).some((other) => other.actorId !== actorId && other.motion && boxesOverlap(bodyBox(p, extents), grownBox(bodyBox(other.motion.to, other.body.extents), gap)))) continue;
       const distance = Math.hypot(x - state.human.position.x, z - state.human.position.z);
       if (distance < LIMITS.headSafetyRadius - EPS) continue;
       points.push({ p, score: Math.min(1, distance), centre: Math.hypot(x - (zone.rect.x[0] + zone.rect.x[1]) / 2, z - (zone.rect.z[0] + zone.rect.z[1]) / 2), safe: !STORAGE.controls.some((control) => storageStruck(control, 1, p, extents)) });
     }
   }
   points.sort((a, b) => Number(b.safe) - Number(a.safe) || b.score - a.score || a.centre - b.centre);
-  return points.map((item) => item.p);
+  const spots = points.map((item) => item.p);
+  // The body that crowds the most places that were otherwise free is the one standing where this body would rest.
+  const blocker = [...crowded].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+  return { spots, ...(spots.length || blocker === undefined ? {} : { blockedBy: blocker }) };
+}
+function freeSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): Vec3[] {
+  return scanSpots(state, zoneId, extents, actorId).spots;
 }
 export function findFreeSpot(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: ActorId): Vec3 | null {
   return freeSpots(state, zoneId, extents, actorId)[0] ?? null;
@@ -208,13 +246,23 @@ export function someoneInTransit(state: WorldState, exceptId?: ActorId): boolean
   return Object.values(state.agents).some((actor) => actor.present && actor.actorId !== exceptId && actor.motion !== null);
 }
 interface RouteNode { zone: ZoneId; point: Vec3; parent?: RouteNode; via?: readonly Vec3[]; door?: boolean }
-function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodySweep, spots: Vec3[]): Vec3[] | null {
+function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodySweep, spots: Vec3[]): { path: Vec3[] | null; blockedBy?: ActorId } {
   const queue: RouteNode[] = [{ zone: actor.zoneId, point: actor.position }];
   const seen = new Set<string>();
+  const blockers = new Set<ActorId>();
+  const open = (from: Vec3, till: Vec3, allowed: Set<string>, doorway: boolean): boolean => {
+    // Only bodies that are solid to each other close a way; in a legacy session they pass through one another as they were recorded.
+    const body = state.bodyModel === 'posture' ? bodyInTheWay(state, actor.actorId, from, till, sweep) : undefined;
+    if (body !== undefined) {
+      blockers.add(body);
+      return false;
+    }
+    return segmentClear(state, from, till, sweep, allowed, doorway);
+  };
   for (let cursor = 0; cursor < queue.length; cursor += 1) {
     const current = queue[cursor];
     if (current.zone === to) {
-      const target = spots.find((spot) => segmentClear(state, current.point, spot, sweep, hosts(to), current.door));
+      const target = spots.find((spot) => open(current.point, spot, hosts(to), current.door === true));
       if (target) {
         const chain: RouteNode[] = [];
         for (let node = current; node.parent; node = node.parent) chain.push(node);
@@ -223,7 +271,7 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
           if (dist(path[path.length - 1], point) > EPS) path.push({ ...point });
         }
         if (dist(path[path.length - 1], target) > EPS) path.push({ ...target });
-        return path;
+        return { path };
       }
     }
     for (const edge of NAV_EDGES) {
@@ -239,8 +287,8 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
       const internal = edge.kind === 'walk' ? new Set<string>() : hosts(edge.a, edge.b);
       const connector = hosts(current.zone);
       for (const host of internal) connector.add(host);
-      if (!segmentClear(state, current.point, waypoints[0], sweep, connector, edge.kind === 'door')) continue;
-      if (waypoints.some((point, index) => index > 0 && !segmentClear(state, waypoints[index - 1], point, sweep, internal, edge.kind === 'door'))) continue;
+      if (!open(current.point, waypoints[0], connector, edge.kind === 'door')) continue;
+      if (waypoints.some((point, index) => index > 0 && !open(waypoints[index - 1], point, internal, edge.kind === 'door'))) continue;
       // Arrival waypoint belongs to the search state: distinct entries to a
       // zone can have different clear connectors. A failed shortest connector
       // must not suppress a valid route through another edge.
@@ -248,24 +296,40 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
       queue.push({ zone: next, point: end, parent: current, via: waypoints, door: edge.kind === 'door' });
     }
   }
-  return null;
+  // Of the bodies met while searching, the one in the way lies between this body and where it is going, on the line there, and is the nearest to it.
+  const centre = to === OUTSIDE_ZONE_ID ? VISITOR_OUTSIDE_POSITION : rectCenter(zoneById(to)!.rect, 0);
+  const toward = { x: centre.x - actor.position.x, z: centre.z - actor.position.z };
+  const destination = zoneById(to);
+  const ahead = [...blockers].filter((id) => {
+    const at = state.agents[id].position;
+    // A body resting in the zone this body is going to is in its way wherever it stands there.
+    if (state.agents[id].zoneId === to) return true;
+    return (at.x - actor.position.x) * toward.x + (at.z - actor.position.z) * toward.z > 0 && pointSegmentDistanceXZ(at, actor.position, centre) <= footprintRadius(state.agents[id].body.extents);
+  });
+  const blocker = ahead.sort((a, b) => pointSegmentDistanceXZ(state.agents[a].position, actor.position, centre) - pointSegmentDistanceXZ(state.agents[b].position, actor.position, centre) || a.localeCompare(b))[0];
+  return { path: null, ...(blocker === undefined ? {} : { blockedBy: blocker }) };
 }
 export function planRoute(state: WorldState, actor: AgentState, toZoneId: ZoneId, allowOutside: boolean): PathPlan {
   const outside = toZoneId === OUTSIDE_ZONE_ID;
   if (outside ? !allowOutside : !zoneById(toZoneId)) return { ok: false, reason: 'UNKNOWN_TARGET' };
   if (actor.motion || someoneInTransit(state, actor.actorId)) return { ok: false, reason: 'BUSY' };
   let spots: Vec3[] = [];
+  // A body gathers to climb: the way is swept with the smaller of the posture it left and the one it lands in, axis by axis, while its resting place is searched for the body it will be there.
+  const arrival = state.bodyModel === 'posture' && !outside ? computeExtents(actor.actorId, actor.body.scale, actor.body.form, postureForZone(toZoneId)) : actor.body.extents;
+  const gathered = travelExtents(actor.actorId, actor.body.scale, actor.body.form, actor.zoneId, toZoneId, state.bodyModel);
   if (!outside) {
     const occupancy = zoneOccupancy(state, toZoneId);
     const holders = new Set([...occupancy.occupants, ...occupancy.reservations]);
     holders.delete(actor.actorId);
     if (holders.size >= occupancy.capacity) return { ok: false, reason: 'CAPACITY' };
-    spots = freeSpots(state, toZoneId, actor.body.extents, actor.actorId);
-    if (!spots.length) return { ok: false, reason: 'OCCUPIED' };
+    const resting = scanSpots(state, toZoneId, arrival, actor.actorId);
+    spots = resting.spots;
+    if (!spots.length) return { ok: false, reason: 'OCCUPIED', ...(resting.blockedBy === undefined ? {} : { blockedBy: resting.blockedBy }) };
   }
-  const sweep = { radius: footprintRadius(actor.body.extents), height: actor.body.extents.y };
-  const points = routeFor(state, actor, toZoneId, sweep, outside ? [VISITOR_OUTSIDE_POSITION] : spots);
-  if (points === null) return { ok: false, reason: 'PATH_BLOCKED' };
+  const sweep = { radius: footprintRadius(gathered), height: gathered.y };
+  const route = routeFor(state, actor, toZoneId, sweep, outside ? [VISITOR_OUTSIDE_POSITION] : spots);
+  if (route.path === null) return { ok: false, reason: 'PATH_BLOCKED', ...(route.blockedBy === undefined ? {} : { blockedBy: route.blockedBy }) };
+  const points = route.path;
   if (points.length < 2) return { ok: false, reason: 'NO_CHANGE' };
   let secondsPerMetre = 0;
   const cumulative = [0];

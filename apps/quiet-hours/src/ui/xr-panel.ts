@@ -1,3 +1,4 @@
+import { Vector3 } from '@iwsdk/core';
 import type { UIKit, UIKitMLAsset, World } from '@iwsdk/core';
 import type { AppBridge, AppSnapshot } from '../runtime/contracts.js';
 import type { UiBinding } from './binding.js';
@@ -9,6 +10,17 @@ import { activeSensations, formatTime, journalLines, selectUiView, selectXrView 
 export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding {
   const safety = world.requireSceneObject<UIKitMLAsset>('safety-panel');
   const lab = world.requireSceneObject<UIKitMLAsset>('lab-panel');
+  /**
+   * A hidden panel leaves the room. An invisible one keeps its place among the pointers' targets:
+   * on the flat page a press meant for the light switch pressed the safety panel's LAB button where
+   * the panel would have stood, and the LAB opened instead of the lamp going out.
+   */
+  const home = new Map<UIKitMLAsset, Vector3>([[safety, safety.position.clone()], [lab, lab.position.clone()]]);
+  const parked = new Vector3(0, -1000, 0);
+  const park = (panel: UIKitMLAsset, shown: boolean): void => {
+    panel.visible = shown;
+    panel.position.copy(shown ? home.get(panel)! : parked);
+  };
   const cleanups: (() => void)[] = [];
   let snapshot = bridge.getSnapshot();
   let destroyed = false;
@@ -59,8 +71,8 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
     snapshot = next;
     const view = selectUiView(snapshot);
     const xr = selectXrView(snapshot);
-    safety.visible = xr.safety;
-    lab.visible = xr.lab;
+    park(safety, xr.safety);
+    park(lab, xr.lab);
     const t = (key: TranslationKey) => translate(snapshot.language, key);
     if (snapshot.language !== previousLanguage) {
       for (const [label, key] of labels) label.setProperties({ text: t(key) });
@@ -105,8 +117,8 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
       destroyed = true;
       unsubscribe();
       for (const cleanup of cleanups) cleanup();
-      safety.visible = false;
-      lab.visible = false;
+      park(safety, false);
+      park(lab, false);
     },
   };
 }

@@ -6,7 +6,9 @@ import type { RoomMaterials } from './materials.js';
 
 /** These critical GLBs must be loaded by World.create before creating the view. */
 export const ROOM_MODEL_IDS = ['room-laptop', 'room-bottle', 'room-cup', 'room-lamp-cage', 'room-charger'] as const;
-export interface Fixtures { root: Group; lid: Group; screen: Mesh; interactions: Record<string, Object3D>; detail: Group }
+export interface Fixtures { root: Group; lid: Group; screen: Mesh; rocker: Mesh; interactions: Record<string, Object3D>; detail: Group }
+/** Rocker tilt about its horizontal axis (radians): lamp off presses the lower half in, lamp on the upper. */
+export const ROCKER_TILT = { off: -0.2, on: 0.2 } as const;
 
 export function buildFixtures(m: RoomMaterials): Fixtures {
   const root = new Group(); root.name = 'room-fixtures'; const detail = new Group(); detail.name = 'room-fine-details'; root.add(detail);
@@ -51,11 +53,11 @@ export function buildFixtures(m: RoomMaterials): Fixtures {
   }
   root.add(plates.finish('room-outlets'));
   const switchPlate = placedBox('light_switch', { x: ROOM.switch.x, y: ROOM.switch.y, z: 0.014 }, { x: 0.075, y: 0.09, z: 0.025 }, m.trim); root.add(switchPlate);
-  switchPlate.add(placedBox('room-switch-rocker', { x: 0, y: 0, z: 0.017 }, { x: 0.041, y: 0.054, z: 0.007 }, m.trim));
+  const rocker = placedBox('room-switch-rocker', { x: 0, y: 0, z: 0.017 }, { x: 0.041, y: 0.054, z: 0.007 }, m.trim); switchPlate.add(rocker);
   const cablePoints = [
     { x: 2.28, y: 0.3, z: 1.1 }, { x: 2.27, y: 0.22, z: 1.14 }, { x: 2.27, y: 1.33, z: 1.16 },
     { x: 2.22, y: 1.47, z: 1.1 }, { x: 2.14, y: 1.47, z: 0.95 }, { x: 2.02, y: 1.465, z: 0.95 }, { x: 1.83, y: 1.46, z: 0.9 },
   ].map(p => { const s = toScene(p); return new Vector3(s.x, s.y, s.z); });
   const wire = new Mesh(new TubeGeometry(new CatmullRomCurve3(cablePoints, false, 'centripetal'), 48, 0.0025, 6, false), m.black); wire.name = 'room-laptop-external-wire'; root.add(wire);
-  return { root, lid, screen, interactions: { light_switch: switchPlate, laptop, laptop_screen: screen }, detail };
+  return { root, lid, screen, rocker, interactions: { light_switch: switchPlate, laptop, laptop_screen: screen }, detail };
 }

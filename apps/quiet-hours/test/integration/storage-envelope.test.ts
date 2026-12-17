@@ -1,7 +1,9 @@
 import 'fake-indexeddb/auto';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { SessionStore } from '../../src/runtime/contracts.js';
+import type { SessionStore, StoredSession } from '../../src/runtime/contracts.js';
 import type { SessionEnvelope } from '../../src/simulation/types.js';
 import { validateEnvelope, seekToTime } from '../../src/simulation/replay.js';
 import { exportSession, importSession, openSessionStore } from '../../src/storage/index.js';
@@ -56,6 +58,20 @@ describe('session export and non-destructive import', () => {
     expect(second).toMatchObject({ ok: true, envelope: { session: { id: 'storage-session-copy-2', paused: true } } });
     expect(await store.load(fixture.metadata.id)).toEqual(original);
     expect((await store.list()).map(({ id }) => id)).toEqual(['storage-session', 'storage-session-copy-1', 'storage-session-copy-2']);
+  });
+
+  it('imports a recording made before bodies grew as a legacy session and stores it with that model', async () => {
+    const text = readFileSync(resolve('public/replays/recorded-free-router-04.json'), 'utf8');
+    const published = JSON.parse(text) as StoredSession & SessionEnvelope;
+    expect(published.initialState).not.toHaveProperty('bodyModel');
+    const result = await importSession(text, published.initialState.layoutVersion);
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.detail);
+    expect(result.envelope.initialState.bodyModel).toBe('legacy');
+    expect(result.envelope.checkpoints.map((checkpoint) => checkpoint.state.bodyModel)).toEqual(result.envelope.checkpoints.map(() => 'legacy'));
+    const stored = (await store.load(published.session.id))!;
+    expect(stored.initialState.bodyModel).toBe('legacy');
+    expect(stored.checkpoints.every((checkpoint) => checkpoint.state.bodyModel === 'legacy')).toBe(true);
   });
 
   it('retains the id length limit when adding a collision suffix', async () => {

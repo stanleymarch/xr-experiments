@@ -2,7 +2,7 @@ import type { ImportFailure } from '../runtime/contracts.js';
 import type { Change, Checkpoint, SessionEnvelope, SharedControls, WorldEvent, WorldState } from './types.js';
 import { HUMAN_ACTOR_ID, LIMITS } from './types.js';
 import { SessionEnvelopeSchema, WorldStateSchema, PersistedObservationSchema } from './schemas.js';
-import { applyChange, computeExtents, createInitialState } from './state.js';
+import { applyChange, computeExtents, createInitialState, postureForZone, travelExtents } from './state.js';
 
 /** Structural equality for plain domain data; independent of object key order. */
 export function equalData(a: unknown, b: unknown): boolean {
@@ -80,12 +80,16 @@ export function replayEvents(initialState: WorldState, events: readonly WorldEve
  * A state saved before storage and the door's contact model gets what later
  * code reads from every state: the closed storage it never had, and for each
  * control-history entry the aperture it ended at, accumulated from the
- * session's first controls. A state that already has both is returned as is.
+ * session's first controls. A state saved before bodies grew gets the body
+ * model it was recorded with: a recording and a stored session arrive as
+ * they were saved, outside the schema whose default says the same. A state
+ * that already has all of it is returned as it is, apart from that.
  */
 export function completeState<T extends WorldState>(state: T, initial?: Partial<SharedControls>): T {
   const defaults = createInitialState().controls;
   const controls = { ...defaults, ...state.controls } as SharedControls;
-  if (state.controlHistory.every((entry) => entry.after !== undefined)) return { ...state, controls };
+  const recorded = { ...state, bodyModel: state.bodyModel ?? 'legacy', controls };
+  if (state.controlHistory.every((entry) => entry.after !== undefined)) return recorded;
   const running = { ...defaults, ...initial };
   const controlHistory = state.controlHistory.map((entry) => {
     if (entry.after !== undefined) {
@@ -96,7 +100,7 @@ export function completeState<T extends WorldState>(state: T, initial?: Partial<
     running[entry.target] = after;
     return { ...entry, after };
   });
-  return { ...state, controls, controlHistory };
+  return { ...recorded, controlHistory };
 }
 
 export function seekToTime(initialState: WorldState, checkpoints: readonly Checkpoint[], events: readonly WorldEvent[], simulationTimeMs: number): WorldState {
@@ -134,7 +138,7 @@ function stateProblem(state: WorldState): string | null {
   if (actors.filter((actor) => actor.sound !== null).length > LIMITS.continuousSounds) return 'Too many active sound sources.';
   for (const [id, actor] of Object.entries(state.agents)) {
     if (id !== actor.actorId || id === HUMAN_ACTOR_ID) return 'Actor identity differs from its record key.';
-    if (!equalData(actor.body.extents, computeExtents(id, actor.body.scale, actor.body.form))) return 'Body extents differ from its form and scale.';
+    if (!equalData(actor.body.extents, actor.motion ? travelExtents(id, actor.body.scale, actor.body.form, actor.zoneId, actor.motion.reservedZone, state.bodyModel) : computeExtents(id, actor.body.scale, actor.body.form, postureForZone(actor.zoneId), state.bodyModel))) return 'Body extents differ from its form, scale and posture.';
     if (actor.reservation !== (actor.motion?.reservedZone ?? null)) return 'Reservation differs from motion.';
     if (actor.kind === 'visitor' && Number(id.slice('VISITOR//'.length)) > state.counters.visitor) return 'Visitor counter moved backwards.';
     const motion = actor.motion;

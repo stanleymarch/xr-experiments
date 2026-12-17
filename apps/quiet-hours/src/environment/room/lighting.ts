@@ -24,15 +24,16 @@ export const ROOM_SKY_ROTATION_Y = Math.PI / 2;
 export const SKY_INTENSITY = 0.22;
 /**
  * Image-based light of the room itself (the SDK's `IBLGradient`): what varnished wood, the steel
- * door furniture and the lamp cage reflect indoors. It follows the lamp, so a lamp-off room keeps
- * dark metal instead of a sky's blue sheen. Colours are sRGB, as the component reads them.
+ * door furniture and the lamp cage reflect indoors. It is the lamp's light bounced around the
+ * room: a lamp-off room has none of its own, so it is dark rather than evenly grey, and an open
+ * window adds a faint share. Colours are sRGB, as the component reads them.
  */
 export const ROOM_IBL = {
   sky: { off: [0.42, 0.4, 0.37], on: [1.0, 0.9, 0.76] },
   equator: { off: [0.3, 0.29, 0.27], on: [0.72, 0.65, 0.55] },
   ground: { off: [0.2, 0.17, 0.14], on: [0.5, 0.36, 0.25] },
-  /** Scene `environmentIntensity`: lamp off, what the lamp adds, what an open window adds. */
-  intensity: { off: 0.26, lamp: 0.18, window: 0.12 },
+  /** Scene `environmentIntensity`: what the lamp adds at full, what an open window adds. */
+  intensity: { lamp: 0.44, window: 0.03 },
 } as const;
 
 export const clamp01 = (value: number): number =>
@@ -48,29 +49,59 @@ export interface LampOutput {
 }
 
 /**
+ * Where the bulb cuts in on `ceiling_light`: a dimmed LED gives nothing below a tenth of the
+ * control, so the bottom of the switch's range is darkness, never a muted grey.
+ */
+export const LAMP_CUT_IN = 0.1;
+/**
+ * Bend of the lamp's rise above the cut-in: the output reaches half at the control's half, as
+ * before the cut-in existed, so the rise is steeper than linear just above the cut-in.
+ */
+const LAMP_RISE = Math.log(0.5) / Math.log((0.5 - LAMP_CUT_IN) / (1 - LAMP_CUT_IN));
+
+/** The lamp's output as a share of its full light for a `ceiling_light` value: nothing up to the cut-in, then a smooth rise to 1. */
+export function lampLevel(value: number): number {
+  const v = clamp01(value);
+  return v <= LAMP_CUT_IN ? 0 : ((v - LAMP_CUT_IN) / (1 - LAMP_CUT_IN)) ** LAMP_RISE;
+}
+
+/**
  * The single source of truth for how `ceiling_light` (0..1) relights the
  * room. v=1 is a clearly lit neutral-warm room; v=0 leaves only the window.
  */
 export function lampOutput(value: number): LampOutput {
-  const v = clamp01(value);
-  return { light: v * 36, emissive: v * 3.4, ambient: 0.014 + v * 1.4 };
+  const level = lampLevel(value);
+  return { light: level * 36, emissive: level * 3.4, ambient: level * 1.4 };
 }
 
 export interface WindowLightOutput {
-  /** Directional light of the sky through the opening (cool, from outside). */
+  /** Directional light of the sky through the opening (cool, from outside): the patch it draws. */
   daylight: number;
-  /** Hemisphere fill the opening adds to the whole room. */
+  /** Whole-room fill that stands in for the patch's bounce where nothing is baked (an immersive session). */
   fill: number;
 }
 
 /**
  * How much of the evening sky an opening lets in. `aperture` is the sash
- * multiplied by the curtain (1 = both open): a quarter of the lamp's reach
- * at most, so the lamp stays the room's main source of light.
+ * multiplied by the curtain (1 = both open). The sky pours in steeply (the
+ * view's daylight) and draws its patch as bright as the flatter light of
+ * 1.1 once did, and so dimmer than the sky it comes from; it never lifts
+ * the whole room, which stays the lamp's to do.
  */
 export function windowLight(aperture: number): WindowLightOutput {
   const a = clamp01(aperture);
-  return { daylight: a * 1.1, fill: a * 0.45 };
+  return { daylight: a * 0.6, fill: a * 0.04 };
+}
+
+/** Candela of the corridor's own lamp, behind the door: enough to show the corridor shell, not the room. */
+export const CORRIDOR_CD = 0.08;
+
+/**
+ * Intensity of the corridor's lamp for how far the leaf is open. The point light has no shadow
+ * map, so the leaf is its occluder: with the door shut nothing of it reaches the room.
+ */
+export function corridorLight(door: number): number {
+  return clamp01(door) * CORRIDOR_CD;
 }
 
 export interface GlareOutput {
@@ -85,10 +116,10 @@ export interface GlareOutput {
  * subtle across the room, exactly zero when the lamp is off.
  */
 export function glareIntensity(control: number, distanceM: number): GlareOutput {
-  const c = clamp01(control);
+  const level = lampLevel(control);
   const prox = clamp01((2.2 - distanceM) / 1.7);
   const shaped = prox ** 1.6;
-  return { opacity: c * (0.12 + 0.88 * shaped), scale: 0.09 + 0.55 * shaped };
+  return { opacity: level * (0.12 + 0.88 * shaped), scale: 0.09 + 0.55 * shaped };
 }
 
 export interface GlareTextureData {
@@ -123,7 +154,8 @@ export function glareTextureData(size = 64): GlareTextureData {
 }
 /**
  * Room-toned image-based light for a lamp level and a window aperture (0..1 each): the colour
- * bands move from the lamp-off to the lamp-on room, and the intensity adds the window's share.
+ * bands move from the lamp-off to the lamp-on room with the lamp's level, and the intensity is
+ * the lamp's share plus the window's; with both dark there is none.
  */
 export interface RoomIbl {
   sky: [number, number, number, number];
@@ -133,14 +165,14 @@ export interface RoomIbl {
 }
 
 export function roomIbl(lamp: number, aperture: number): RoomIbl {
-  const l = clamp01(lamp), a = clamp01(aperture);
+  const l = lampLevel(lamp), a = clamp01(aperture);
   const mix = (from: readonly number[], to: readonly number[]): [number, number, number, number] =>
     [from[0] + (to[0] - from[0]) * l, from[1] + (to[1] - from[1]) * l, from[2] + (to[2] - from[2]) * l, 1];
   return {
     sky: mix(ROOM_IBL.sky.off, ROOM_IBL.sky.on),
     equator: mix(ROOM_IBL.equator.off, ROOM_IBL.equator.on),
     ground: mix(ROOM_IBL.ground.off, ROOM_IBL.ground.on),
-    intensity: ROOM_IBL.intensity.off + ROOM_IBL.intensity.lamp * l + ROOM_IBL.intensity.window * a,
+    intensity: ROOM_IBL.intensity.lamp * l + ROOM_IBL.intensity.window * a,
   };
 }
 
@@ -189,14 +221,14 @@ const CEILING_POOL_CD = 1;
 export function indirectLevels(lamp: number, aperture: number): IndirectLevels {
   return {
     lamp: lampOutput(lamp).light,
-    ceiling: clamp01(lamp) * CEILING_POOL_CD,
+    ceiling: lampLevel(lamp) * CEILING_POOL_CD,
     daylight: windowLight(aperture).daylight,
   };
 }
 
-/** Additive opacity of the ceiling pool under the cage: exactly zero with the lamp off. */
+/** Additive opacity of the ceiling pool under the cage: nothing up to the lamp's cut-in. */
 export function ceilingPool(value: number): number {
-  return clamp01(value) * INDIRECT.poolOpacity;
+  return lampLevel(value) * INDIRECT.poolOpacity;
 }
 
 /**

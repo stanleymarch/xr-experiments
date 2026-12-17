@@ -7,7 +7,7 @@ import type { Page } from '@playwright/test';
 import sharp from 'sharp';
 import { COMPLETIONS_URL, SENTINEL_KEY, connectRemote, stubOpenRouter } from './fixtures.js';
 import { expect, test } from './support.js';
-import { RESIDENTS, anyLanguage, closeLab, contains, horizontalOverflow, openApp, openLab, readSnapshot, readStatus, selectLanguage, startSession, ui } from './ui.js';
+import { RESIDENTS, aimCaption, anyLanguage, closeLab, contains, horizontalOverflow, openApp, openLab, readSnapshot, readStatus, selectLanguage, startSession, ui } from './ui.js';
 
 async function openProcedural(page: Page): Promise<void> {
   await openApp(page);
@@ -173,5 +173,50 @@ test.describe('procedural session', () => {
     await page.waitForTimeout(1_500);
     expect(requests.to(COMPLETIONS_URL).length, 'no further generation after Exit').toBe(1);
     await stub.release();
+  });
+});
+
+test.describe('the desktop aim', () => {
+  test('the door viewpoint sets the aim on the light switch, names it, and a press turns the lamp off', async ({ page }) => {
+  // Headless Chromium freezes under a locked pointer on a software renderer. The page has a
+  // documented path for a browser that refuses the lock: the free cursor aims and a click presses.
+  await page.addInitScript(() => {
+    HTMLCanvasElement.prototype.requestPointerLock = () => Promise.reject(new DOMException('Pointer lock is off in the suite', 'NotSupportedError'));
+  });
+    await openProcedural(page);
+    // Nothing under the aim yet: the caption says how a press is made.
+    await expect(ui.aim(page)).toHaveText(anyLanguage('aim.keys'));
+    await ui.viewpoints(page).locator(':scope > summary').click();
+    const { width, height } = page.viewportSize()!;
+    // Under load a viewpoint pressed before walking is ready is refused with a notice instead of a
+    // turn; the block is retried, as a visitor who reads the notice tries again.
+    await expect(async () => {
+      await ui.doorView(page).click();
+      await page.mouse.move(width / 2, height / 2);
+      await expect(ui.aim(page), 'the switch is named and within reach').toHaveText(aimCaption('aim.ready', 'control.light_switch'), { timeout: 5000 });
+    }).toPass({ timeout: 30_000 });
+    // Reading a LAB record opens the LAB, and the LAB covers the aim: the lamp is read only after the press.
+    // A hand's press lasts across a frame, as a real click does; the suite delivers one frame every 800 ms, so the press is held past one.
+    await page.mouse.down();
+    await page.waitForTimeout(1000);
+    await page.mouse.up();
+    await expect.poll(async () => (await readSnapshot(page)).world.controls.ceiling_light, 'the lamp is off after one press').toBe(0);
+  });
+
+  test('a control seen from too far is named and marked out of reach', async ({ page }) => {
+    const { width, height } = page.viewportSize()!;
+    test.skip(width / height < 1.6, 'the laptop sits 45 degrees off the aim: inside a 16:9 field, outside a 4:3 one');
+    await openProcedural(page);
+    // Standing at the start (eyes 0.95, 1.6, 0.18, turned to the window), the laptop on the upper bunk
+    // (1.66, 1.47, 0.9) stands 0.72 m ahead, 0.71 m to the right and 0.13 m down: past an arm's reach.
+    // The camera's field is 68 degrees tall.
+    const halfHeight = Math.tan(34 * Math.PI / 180);
+    const depth = 0.9 - 0.18;
+    const x = width / 2 + (Math.tan(Math.atan2(1.66 - 0.95, depth)) / (halfHeight * width / height)) * (width / 2);
+    const y = height / 2 + (Math.tan(Math.atan2(1.6 - 1.47, depth)) / halfHeight) * (height / 2);
+    await ui.viewpoints(page).locator(':scope > summary').click();
+    await ui.viewpoints(page).getByRole('button', { name: anyLanguage('standing') }).click();
+    await page.mouse.move(x, y);
+    await expect(ui.aim(page), 'named, and said to be out of reach').toHaveText(aimCaption('aim.far', 'control.laptop'));
   });
 });

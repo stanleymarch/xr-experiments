@@ -15,12 +15,12 @@ import { HUMAN_ACTOR_ID, LIMITS, OUTSIDE_ZONE_ID, PREFERENCE_KEYS } from './type
 import { consequenceEvents, consequenceSpecs } from './consequences.js';
 import { initialPreferences } from './profiles.js';
 import {
-  commitEvent, computeExtents, exitCascadeChanges, newDerivedEvent, stableHash, toJsonData,
+  commitEvent, computeExtents, exitCascadeChanges, newDerivedEvent, postureForZone, stableHash, toJsonData, travelExtents,
 } from './state.js';
 import { planMemory } from './memory.js';
 import {
-  actorCanReach, bodyBox, bodyFits, createMotion, doorCorridorBlocked, finiteVec,
-  footprintRadius, humanCanReach, isValidPropPosition, lastRestingWaypoint, listPropSpots,
+  actorCanReach, bodyBox, bodyFits, bodyGap, createMotion, doorCorridorBlocked, finiteVec,
+  footprintRadius, grownBox, humanCanReach, isValidPropPosition, lastRestingWaypoint, listPropSpots,
   pathCrossesDoor, pathHitsBox, planRoute, remainingPath, someoneInTransit,
 } from './spatial.js';
 
@@ -55,6 +55,7 @@ function makeEvent(state: WorldState, actorId: ActorId, command: ActionCommand, 
   const event: WorldEvent = { seq: state.nextSeq++, simulationTimeMs: state.simulationTimeMs, actorId, layer: ctx.layer, action: command.action, status: 'accepted', changes: [] };
   if ('target' in command) event.target = String(command.target).slice(0, 48);
   if ('value' in command) event.value = toJsonData(command.value);
+  if (ctx.addressee !== undefined) event.addressee = ctx.addressee;
   if (ctx.baseRevision !== undefined) event.baseRevision = ctx.baseRevision;
   if (ctx.motive !== undefined) event.motive = ctx.motive.slice(0, 160);
   if (ctx.decisionId !== undefined) event.decisionId = ctx.decisionId.slice(0, 64);
@@ -88,12 +89,14 @@ function profileActor(state: WorldState, actorId: ActorId): AgentState {
   if (!agent) reject('UNKNOWN_ACTION', 'This operation requires an agent body/profile.');
   return agent;
 }
-function spawnAgent(actorId: string, now: number, invitedBy?: string): AgentState {
+function spawnAgent(state: WorldState, actorId: string, now: number, invitedBy?: string): AgentState {
   const resident = INITIAL_AGENTS[actorId as keyof typeof INITIAL_AGENTS];
+  const zoneId = resident?.zoneId ?? OUTSIDE_ZONE_ID;
   return {
     actorId, kind: resident ? 'resident' : 'visitor', present: true,
-    zoneId: resident?.zoneId ?? OUTSIDE_ZONE_ID, position: { ...(resident?.position ?? VISITOR_OUTSIDE_POSITION) },
-    body: { scale: 1, form: 'compact', extents: computeExtents(actorId, 1, 'compact') },
+    zoneId, position: { ...(resident?.position ?? VISITOR_OUTSIDE_POSITION) },
+    // A body is born in the posture of the place it appears in: folded on its bed, on its feet outside the door.
+    body: { scale: 1, form: 'compact', extents: computeExtents(actorId, 1, 'compact', postureForZone(zoneId), state.bodyModel) },
     motion: null, reservation: null, emitter: 0, sound: null,
     profile: { preferences: initialPreferences(actorId), rules: [], composition: null, memory: [], inviteIntent: false },
     perception: resident?.perception ?? 'neutral', visualSeed: stableHash(actorId), recentOutcomes: [],
@@ -121,7 +124,7 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       const agent = profileActor(state, actorId), zone = zoneById(command.target);
       if (!zone || (command.action === 'OCCUPY' && zone.kind !== 'surface')) reject('UNKNOWN_TARGET');
       const plan = planRoute(state, agent, zone.id, false);
-      if (!plan.ok) reject(plan.reason);
+      if (!plan.ok) reject(plan.reason, plan.blockedBy === undefined ? undefined : `${plan.blockedBy} stands in the way.`);
       return [{ kind: 'actorMotion', actorId, motion: createMotion(plan, now, event.seq, command.action, zone.id) }];
     }
     case 'LEAVE': {
@@ -145,7 +148,8 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       const form = command.action === 'RECONFIGURE_BODY' ? command.value : agent.body.form;
       if (!['compact', 'extended', 'porous'].includes(form)) reject('MALFORMED_VALUE');
       if (scale === agent.body.scale && form === agent.body.form) reject('NO_CHANGE');
-      const after = { scale, form, extents: computeExtents(actorId, scale, form) };
+      // On its way a body stays the gathered body it was swept for, in its new size or form.
+      const after = { scale, form, extents: agent.motion ? travelExtents(actorId, scale, form, agent.zoneId, agent.motion.reservedZone, state.bodyModel) : computeExtents(actorId, scale, form, postureForZone(agent.zoneId), state.bodyModel) };
       const rest = agent.motion ? lastRestingWaypoint(agent.motion, now, agent.zoneId) : null;
       const problem = bodyFits(state, rest ? { actorId, zoneId: rest.zone, position: rest.point } : agent, after.extents);
       if (problem) reject(problem);
@@ -250,10 +254,12 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       if (someoneInTransit(state)) reject('BUSY');
       if (doorCorridorBlocked(state, actorId)) reject('BLOCKED');
       const id = `VISITOR//${String(state.counters.visitor + 1).padStart(2, '0')}`;
-      const visitor = spawnAgent(id, now, actorId), plan = planRoute(state, visitor, 'entrance_zone', false);
-      if (!plan.ok) reject(plan.reason === 'PATH_BLOCKED' ? 'BLOCKED' : plan.reason);
-      visitor.motion = createMotion(plan, now, event.seq, 'INVITE_VISITOR', 'entrance_zone');
-      visitor.reservation = 'entrance_zone';
+      const visitor = spawnAgent(state, id, now, actorId), plan = planRoute(state, visitor, 'entrance_zone', false);
+      // Where the inviter's own body fills the doorway the guest cannot come in yet: it waits outside while the inviter makes room, and enters once it has.
+      const makesRoom = !plan.ok && plan.blockedBy === actorId && agent.zoneId === 'entrance_zone';
+      if (!plan.ok && !makesRoom) reject(plan.reason === 'PATH_BLOCKED' ? 'BLOCKED' : plan.reason);
+      if (plan.ok) visitor.motion = createMotion(plan, now, event.seq, 'INVITE_VISITOR', 'entrance_zone');
+      visitor.reservation = plan.ok ? 'entrance_zone' : null;
       const changes: Change[] = [{ kind: 'actorSpawn', actor: visitor }];
       if (agent.profile.inviteIntent) changes.push({ kind: 'intent', actorId, invite: false });
       return changes;
@@ -318,7 +324,7 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
     case 'BEGIN_COHABITATION': {
       if (!human && ctx.layer !== 'system') reject('UNKNOWN_ACTION');
       if (state.phase !== 'alone') reject('NO_CHANGE');
-      return [{ kind: 'phase', before: 'alone', after: 'cohabitation' }, { kind: 'actorSpawn', actor: spawnAgent('RESIDENT//01', now) }, { kind: 'actorSpawn', actor: spawnAgent('RESIDENT//02', now) }];
+      return [{ kind: 'phase', before: 'alone', after: 'cohabitation' }, { kind: 'actorSpawn', actor: spawnAgent(state, 'RESIDENT//01', now) }, { kind: 'actorSpawn', actor: spawnAgent(state, 'RESIDENT//02', now) }];
     }
   }
 }
@@ -354,7 +360,7 @@ export function applyAction(state: WorldState, actorId: ActorId, command: Action
       // A body's own transfer was validated for its old dimensions. Stop at
       // its last supported waypoint rather than carrying new bounds onward.
       const sweep = { radius: footprintRadius(other.body.extents), height: other.body.extents.y };
-      const blocked = changedBody ? other.actorId === changedBody.actorId || pathHitsBox(remaining, sweep, bodyBox(changedBody.position, changedBody.body.extents))
+      const blocked = changedBody ? other.actorId === changedBody.actorId || pathHitsBox(remaining, sweep, grownBox(bodyBox(changedBody.position, changedBody.body.extents), bodyGap(state)))
         : pathCrossesDoor(remaining) || (openedStorage && storageObstacles(state.controls).some((box) => pathHitsBox(remaining, sweep, box)));
       if (!blocked) continue;
       const rest = lastRestingWaypoint(other.motion, state.simulationTimeMs, other.zoneId);

@@ -158,7 +158,9 @@ export class RoomIndirect {
       camera.far = 14;
       if (source.kind === 'directional') {
         const ortho = camera as OrthographicCamera;
-        ortho.left = -2.6; ortho.right = 2.6; ortho.top = 3; ortho.bottom = -3;
+        // The real-time daylight's own box across the light's axes: the whole room, so that in
+        // the bake too nothing the steep sky could light stands outside it unshadowed.
+        ortho.left = -1.7; ortho.right = 1.7; ortho.top = 3.5; ortho.bottom = -1.2;
       }
       camera.updateProjectionMatrix();
       this.scene.add(light, light.target);

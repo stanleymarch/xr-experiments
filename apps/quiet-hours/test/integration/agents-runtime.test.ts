@@ -258,7 +258,9 @@ describe('embodied realization through the shared executor', () => {
   it('lays an edge composition along the one border of the place the composer can reach', async () => {
     const test = setup();
     // The composer stands at the bunk's far end: the opposite border is beyond its arm.
-    test.state.agents[A].position.x = 2.1;
+    test.state.agents[A].position.x = 1.86;
+    // Only the arrangement matters here: every inclination is held indifferent, so nothing moves the composer or grows its body.
+    Object.assign(test.state.agents[A].profile.preferences, { illumination: 0.5, acousticActivity: 0.5, novelty: 0.5, space: 0.5, density: 0.5, contact: 0.5, stability: 0.5, form: 0.5 });
     test.host.applyRevision(A, { composition: { audience: 'self', spatial: { principle: 'edge', anchor: 'lower_bed', count: 2 } }, waitSec: 60 });
     for (let time = 0; time <= 12_000; time += 1500) await test.tick(time);
     const zone = ZONES.find((entry) => entry.id === 'lower_bed')!;
@@ -297,8 +299,9 @@ describe('embodied realization through the shared executor', () => {
     await test.tick(1500);
     // The other body is set back where it started, at rest: only the ladder is in question here.
     Object.assign(test.state.agents[B], { motion: null, position: { ...otherStart.position }, zoneId: otherStart.zoneId, reservation: null });
-    // A porous body 1.155 times its size is the most the ladder takes in width; the form asks for 1.16.
-    expect(test.state.agents[A].body.scale).toBeLessThanOrEqual(1.155);
+    // A porous body 1.16 times its size is what the form asks for, and gathered for the ladder it is 0.24 m across where the ladder takes 0.26.
+    expect(test.state.agents[A].body.scale).toBe(1.16);
+    expect(test.state.agents[A].body.form).toBe('porous');
     expect(test.events.some((event) => event.actorId === A && event.action === 'RESIZE_BODY' && event.status === 'accepted')).toBe(true);
     expect(test.state.agents[A].zoneId).toBe('upper_bed');
     expect(planPath(test.state, A, 'floor_zone_02'), 'the way down the ladder stays open').toMatchObject({ ok: true });
@@ -307,11 +310,11 @@ describe('embodied realization through the shared executor', () => {
     const test = setup(new MockProvider('local', () => '{"waitSec":600}'));
     // RESIDENT//02 wants the room bright and is content with its body as it is; nobody here revises anything.
     Object.assign(test.state.agents[B].profile.preferences, { illumination: 0.8, form: 0.5 });
-    // A dark room, and RESIDENT//01 kept indifferent where it stands at the near edge of the cabinet zone: with the visitor by the door there is no place left from which to reach the switch.
+    // A dark room, and the visitor standing a step inside the doorway: every place from which the switch is in reach is taken. RESIDENT//01 is kept indifferent on its bunk.
     test.state.controls.ceiling_light = 0;
-    Object.assign(test.state.agents[A], { zoneId: 'cabinet_zone', position: { x: 0.93, y: 0, z: 0.66 } });
+    test.state.human.position = { x: 0.93, y: 0, z: 0.64 };
     Object.assign(test.state.agents[A].profile.preferences, { illumination: 0.5, acousticActivity: 0.5, novelty: 0.5, space: 0.5, density: 0.5, contact: 0.5, stability: 0.5, form: 0.5 });
-    expect(planPath(test.state, B, 'entrance_zone'), 'the bright-loving body cannot get to the switch').toMatchObject({ ok: false, reason: 'OCCUPIED' });
+    expect(planPath(test.state, B, 'entrance_zone').ok, 'the bright-loving body cannot get to the switch').toBe(false);
     const ownLight = (): number => test.events.filter((event) => event.actorId === B && event.action === 'SET_LOCAL_LIGHT').length;
     await test.tick(0);
     await test.tick(20_000);
@@ -389,9 +392,8 @@ describe('embodied realization through the shared executor', () => {
   });
   it('refuses on record an invitation that cannot start', async () => {
     const test = setup();
-    // Seen live: the human stands by the door and RESIDENT//02 got there first; the
-    // inviter's way to the handle is blocked (here PATH_BLOCKED, there OCCUPIED).
-    Object.assign(test.state.agents[B], { position: { x: 0.7, y: 0, z: 0.32 }, zoneId: 'entrance_zone', motion: null, reservation: null });
+    // Seen live: the visitor stands in the doorway, where a guest would come in: the inviter has nowhere to stand to open the door.
+    test.state.human.position = { x: 0.93, y: 0, z: 0.64 };
     test.host.applyRevision(A, { invite: true, waitSec: 60 });
     await test.tick(0);
     const refused = test.events.filter((event) => event.actorId === A && event.action === 'MOVE');

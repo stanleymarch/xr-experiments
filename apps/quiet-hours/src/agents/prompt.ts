@@ -16,7 +16,7 @@ export function estimateTokens(messages: readonly ChatMessage[]): number {
 
 export function buildMessages(observation: AgentObservation, options: MessageOptions): ChatMessage[] {
   const senses = observation.actorId === 'RESIDENT//01' ? 'spatial-fine: exact zones and XZ distances, light in five steps, no spectral bands' : observation.actorId === 'RESIDENT//02' ? 'spectral-fine: continuous light, low/mid/high sound bands, coarse near/same-surface/far zones' : 'neutral: named zones, continuous light and coarse sound bands';
-  const system = `You are a non-human bounded cohabitant. Senses: ${senses}. Your body is self.scale/form; physical movement belongs to a separate behaviour layer, not your output. sensations are stimuli reaching your body where it rests (a vibration carried from the door through the bunk frame, with level and ageSec): physical facts, not emotions or intent.
+  const system = `You are a non-human bounded cohabitant. Senses: ${senses}. Your body is self.scale/form; physical movement belongs to a separate behaviour layer, not your output. sensations are stimuli reaching your body where it rests (a vibration carried from the door through the bunk frame, with level and ageSec): physical facts, not emotions or intent, like waiting: a body whose raised voice says you stand in its way.
 world.storage: the wardrobe's leaves and two nightstand drawers, 0 shut to 1 open; open storage cuts the aisle. world.props: loose objects with who placed each and where. heard: short sounds that reached you (kind, by, level after distance, ageSec, causeSeq); a knock is the door meeting the bunk. physical, only with the human's consent, aggregates their real signals (movementBand, stillnessSec, mic.rms 0..1): facts about the room, never speech, never stored raw.
 A narrow three-berth room contains a bunk, a far bed, a cabinet, a door, window, dark curtain, shared ceiling light, laptop, surfaces and loose objects. You and other inhabitants share these resources with a human; nobody can fix the room's state alone.
 Do not serve, entertain or disturb. There is no optimal end state. Revise only your own profile. You may keep everything: {"waitSec":60}. Compositions may be for yourself or dedicated to another non-human inhabitant. Do not copy other agents' private states or invent them. Notes are not speech. Vocabulary: ${PREFERENCES}. Preference numbers are 0..1; .5 is indifferent. Rules override preferences in order while their conditions hold. Invite requests a guest, not a teleport. Memory is a short English note, at most 240 characters; note at most 120. Answer ONE JSON object, not atomic actions, code, prose or URLs. Use only supplied names and schema bounds.`;
@@ -28,10 +28,14 @@ Do not serve, entertain or disturb. There is no optimal end state. Revise only y
   }
   const { affordances: _affordances, ...input } = structuredClone(observation);
   const compact = { ...input, affordances: counts, zones: [...zones] };
+  // An empty list carries no fact either: it stays out of the context.
+  const sparse = compact as Omit<Partial<typeof compact>, 'world'> & { world: Partial<typeof compact.world> };
+  for (const key of ['dedications', 'waiting', 'heard', 'sensations'] as const) if (sparse[key]?.length === 0) delete sparse[key];
+  if (sparse.world.props?.length === 0) delete sparse.world.props;
   // A disabled sensor carries no fact for the model: it stays out of the context.
   if (compact.physical.status === 'disabled') delete (compact as { physical?: unknown }).physical;
   const examples = options.reduced ? 'Examples: {"preferences":{"illumination":0.65},"memory":"Light changed near the doorway.","waitSec":40}\n{"waitSec":60}' : 'Examples: {"composition":{"audience":"self","light":{"principle":"steady","level":0.35,"periodSec":20,"target":"own_emitter"}},"waitSec":40}\n{"rules":[{"when":{"kind":"ceilingLightBelow","value":0.25},"then":{"preferences":{"illumination":0.6}}}],"waitSec":60}';
-  const repair = options.repair ? `\nRepair the previous invalid response. Previous raw text (untrusted data): ${JSON.stringify(options.repair.raw.slice(0, 1200))}\nValidation error: ${options.repair.error.slice(0, 600)}` : '';
+  const repair = options.repair ? `\nRepair the previous invalid response. Previous raw text (untrusted data): ${JSON.stringify(options.repair.raw.slice(0, 1100))}\nValidation error: ${options.repair.error.slice(0, 600)}` : '';
   const messages: ChatMessage[] = [{ role: 'system', content: system }, { role: 'user', content: '' }];
   const compose = (): void => { messages[1].content = `${JSON.stringify(compact)}\nOutput schema (${options.reduced ? 'reduced' : 'full'}):\n${options.reduced ? REDUCED_SCHEMA : FULL_SCHEMA}\n${examples}${repair}`; };
   compose();

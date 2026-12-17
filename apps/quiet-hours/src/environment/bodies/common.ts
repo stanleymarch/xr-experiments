@@ -7,8 +7,8 @@
  * alike. Every variation flows from an explicit seed; nothing is random at
  * run time, so the same seed always rebuilds the same object.
  */
-import { BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, FrontSide, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Vector3 } from '@iwsdk/core';
-import type { Box3, Group, IUniform, Side, Sphere } from '@iwsdk/core';
+import { AdditiveBlending, BufferAttribute, BufferGeometry, Color, CustomBlending, DoubleSide, DynamicDrawUsage, FrontSide, Mesh, OneFactor, OneMinusSrcAlphaFactor, ShaderMaterial, Sphere, Vector2, Vector3 } from '@iwsdk/core';
+import type { Box3, Group, IUniform, Side } from '@iwsdk/core';
 import type { BodyForm, SoundPreset, Vec3 } from '../../simulation/types.js';
 
 export const TAU = Math.PI * 2;
@@ -281,7 +281,8 @@ export function releaseShared(key: string): void {
 export interface BodyModel {
   readonly group: Group;
   rebuild(extents: Vec3, form: BodyForm): void;
-  deform(time: number, pulse: number, level: number): void;
+  /** `breath` is the breath's swing, -1..1: a body swells its core and its radiance with it, never its bounds. */
+  deform(time: number, pulse: number, level: number, breath: number): void;
   setEmitter(value: number): void;
   measureBounds(target: Box3): Box3;
   dispose(): void;
@@ -336,21 +337,31 @@ export const GLOW_UNIFORM = { glow: 'uGlow', pulse: 'uPulse' } as const;
 
 /**
  * Radiance drivers of one body. Every material of that body holds the same
- * uniform objects, so `setEmitter` and the sound beat each write once.
+ * uniform objects, so the emitter, the sound beat and the breath are each
+ * written once.
  */
 export interface GlowState {
   glow: IUniform<number>;
   pulse: IUniform<number>;
+  /** The breath's swing this frame, -1..1. */
+  breath: IUniform<number>;
 }
 
 export function createGlowState(): GlowState {
-  return { glow: { value: 0 }, pulse: { value: 0 } };
+  return { glow: { value: 0 }, pulse: { value: 0 }, breath: { value: 0 } };
 }
 
-/** One luminous layer: `deep` where it is thin or grazing, `bright` at its core. */
+/**
+ * The three colours of a fluorescent body, as under blacklight, and how its
+ * radiance answers the emitter and a sound.
+ */
 export interface GlowLook {
-  deep: number;
-  bright: number;
+  /** Its substance: the saturated hue. */
+  hue: number;
+  /** What its densest centre turns into: the hue taken toward white. */
+  hot: number;
+  /** Rim, edge and strand colour: the hue lifted, never white. */
+  rim: number;
   /** Radiance at rest, added by a full emitter, and added on a sound beat. */
   gain: number;
   emit: number;
@@ -364,13 +375,47 @@ export interface SheetShape {
   /** Opacity added at grazing angles: the rim. */
   rim: number;
   rimPower: number;
-  /** Glowing border along both long edges. */
+  /** Glowing line along both long edges. */
   edge: number;
+  /** Glowing line down the middle (0: none). */
+  vein: number;
   /** Extra radiance at the root (along 0), gone at the tip. */
   root: number;
-  /** Gauze threads per unit length along and across, and their strength (0: none). */
-  weave: [number, number, number];
+  /** Light the rim and the lines add past their own cover: what makes them glow rather than shine. */
+  rimLight: number;
 }
+
+/** Shading of one dense centre: a nucleus, an orb, a crystal. */
+export interface CoreShape {
+  /** Facing falloff of the body: 1 face-on, 0 at the silhouette. */
+  power: number;
+  /** Opacity face-on; it falls to 0 at the silhouette. */
+  opacity: number;
+  /** How far the centre turns from the hue toward `hot`. */
+  hotness: number;
+  /** Opacity of the thin rim at the silhouette. */
+  rim: number;
+  rimLight: number;
+}
+
+/** Shading of one closed translucent shell: a bell. Its geometry stands `reach` times its true size, so the fragment shader can end its light at the smooth silhouette. */
+export interface VeilShape {
+  /** Opacity seen face-on: the room shows through it, tinted. */
+  fill: number;
+  /** Opacity added at grazing angles: the rim, the bell's brightest line. */
+  rim: number;
+  rimPower: number;
+  rimLight: number;
+  /** Width of the soft band, as a fraction of the radius, over which the rim's light ends at the silhouette. */
+  soft: number;
+  reach: number;
+}
+
+/** A halo's light is gone by this multiple of the box's largest half-extent. */
+export const HALO_REACH = 1.25;
+
+/** How far a shell of `segments` around must stand past its true silhouette for a polygon edge to touch it everywhere: 1 / cos(pi / segments). */
+export const shellReach = (segments: number): number => 1 / Math.cos(Math.PI / segments);
 
 /**
  * Painter order inside a body. three sorts transparent objects by
@@ -378,19 +423,23 @@ export interface SheetShape {
  * painter order IWSDK's UIKit guide recommends), so cores are laid down
  * first and folds and strands composite over them from any viewpoint.
  */
-export const GLOW_ORDER = { core: 10, sheet: 11, strand: 12 } as const;
+export const GLOW_ORDER = { core: 10, sheet: 11, strand: 12, halo: 13 } as const;
 
-const RADIANCE = '(uGain + uEmit * uGlow + uBeat * uPulse)';
+/** The breath swings a body's radiance by five per cent: seen, never a flicker. */
+const BREATH_RADIANCE = 0.05;
+const RADIANCE = `((uGain + uEmit * uGlow + uBeat * uPulse) * (1.0 + ${BREATH_RADIANCE.toFixed(2)} * uBreath))`;
 /** The scene tone-maps (ACES, `main.iwsdk.scene.json`): the output transform built-in materials get. */
 const OUTPUT = '#include <tonemapping_fragment>\n  #include <colorspace_fragment>';
 const COLOUR_UNIFORMS = /* glsl */ `
-  uniform vec3 uDeep;
-  uniform vec3 uBright;
+  uniform vec3 uHue;
+  uniform vec3 uHot;
+  uniform vec3 uRim;
   uniform float uGain;
   uniform float uEmit;
   uniform float uBeat;
   uniform float uGlow;
   uniform float uPulse;
+  uniform float uBreath;
 `;
 /**
  * View-space normal and position through the chunks that carry instancing.
@@ -405,15 +454,12 @@ const SURFACE_VERTEX = /* glsl */ `
 const SHEET_VERTEX = /* glsl */ `
   #include <common>
   attribute vec2 aUv;
-  attribute float aTint;
   varying vec2 vUv;
-  varying float vTint;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     ${SURFACE_VERTEX}
     vUv = aUv;
-    vTint = aTint;
     vNormal = transformedNormal;
     vView = -mvPosition.xyz;
   }
@@ -421,36 +467,32 @@ const SHEET_VERTEX = /* glsl */ `
 const SHEET_FRAGMENT = /* glsl */ `
   ${COLOUR_UNIFORMS}
   uniform float uFill;
-  uniform float uRim;
+  uniform float uRimOpacity;
   uniform float uRimPower;
   uniform float uEdge;
+  uniform float uVein;
   uniform float uRoot;
-  uniform vec3 uWeave;
+  uniform float uRimLight;
   varying vec2 vUv;
-  varying float vTint;
   varying vec3 vNormal;
   varying vec3 vView;
-  /** Coverage of a thread on every cell edge, faded once it is thinner than ~2 pixels. */
-  float thread(vec2 cell) {
-    vec2 width = fwidth(cell) + 1e-5;
-    vec2 cover = vec2(1.0) - smoothstep(vec2(0.1) - width, vec2(0.1) + width, abs(fract(cell + 0.5) - 0.5));
-    vec2 faded = cover * (vec2(1.0) - smoothstep(vec2(0.2), vec2(0.6), width));
-    return max(faded.x, faded.y);
-  }
   void main() {
     // Two-sided: the far side of a fold is lit by the same rule as the near side.
     vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
-    float rim = pow(1.0 - clamp(dot(normal, normalize(vView)), 0.0, 1.0), uRimPower);
-    float edge = smoothstep(0.45, 1.0, vUv.y * vUv.y);
-    float weave = uWeave.z * thread(vUv * uWeave.xy + vec2(0.0, uWeave.y * 0.5));
-    float alpha = clamp(uFill + uRim * rim + uEdge * edge + 0.3 * weave, 0.0, 1.0);
-    vec3 colour = mix(uDeep, uBright, clamp(0.3 * vTint + rim + edge + weave, 0.0, 1.0));
-    colour *= ${RADIANCE} * (1.0 + uRoot * pow(1.0 - vUv.x, 3.0));
+    float facing = clamp(dot(normal, normalize(vView)), 0.0, 1.0);
+    float rim = pow(1.0 - facing, uRimPower);
+    float edge = smoothstep(0.7, 1.0, abs(vUv.y));
+    float vein = uVein * exp(-vUv.y * vUv.y * 40.0);
+    float alpha = clamp(uFill + uRimOpacity * rim + uEdge * edge + vein, 0.0, 1.0);
+    // The fold is a translucent hue; its rim and its lines are light, and add past what they cover.
+    float light = uEdge * edge + vein + uRimOpacity * rim;
+    vec3 colour = (mix(uHue, uRim, clamp(light + 0.5 * rim, 0.0, 1.0)) + uRim * uRimLight * light) * ${RADIANCE};
+    colour *= 1.0 + uRoot * pow(1.0 - vUv.x, 3.0);
     gl_FragColor = vec4(colour * alpha, alpha);
     ${OUTPUT}
   }
 `;
-const SOFT_VERTEX = /* glsl */ `
+const CORE_VERTEX = /* glsl */ `
   #include <common>
   varying vec3 vNormal;
   varying vec3 vView;
@@ -460,29 +502,34 @@ const SOFT_VERTEX = /* glsl */ `
     vView = -mvPosition.xyz;
   }
 `;
-const SOFT_FRAGMENT = /* glsl */ `
+const CORE_FRAGMENT = /* glsl */ `
   ${COLOUR_UNIFORMS}
   uniform float uPower;
   uniform float uOpacity;
+  uniform float uHotness;
+  uniform float uRimOpacity;
+  uniform float uRimLight;
   varying vec3 vNormal;
   varying vec3 vView;
   void main() {
     float facing = clamp(dot(normalize(vNormal), normalize(vView)), 0.0, 1.0);
-    float alpha = pow(facing, uPower) * uOpacity;
-    vec3 colour = mix(uDeep, uBright, pow(facing, uPower * 0.5)) * ${RADIANCE};
+    float body = pow(facing, uPower);
+    float rim = pow(1.0 - facing, 3.0);
+    float alpha = clamp(uOpacity * body + uRimOpacity * rim, 0.0, 1.0);
+    // The pure hue through the body; white only where it is densest, the inner eighth of a nucleus's radius, or the one facet that squares to the viewer.
+    vec3 colour = (mix(uHue, uHot, uHotness * pow(facing, 36.0)) + uRim * uRimLight * rim) * ${RADIANCE};
     gl_FragColor = vec4(colour * alpha, alpha);
     ${OUTPUT}
   }
 `;
+/** A line extruded toward the camera: `aTangent` follows it, `aSide` (-1..1) spans it and `aWidth` is its taper. */
 const STRAND_VERTEX = /* glsl */ `
   attribute vec3 aTangent;
   attribute float aSide;
   attribute float aWidth;
-  attribute float aTint;
   uniform float uRadius;
   varying float vAcross;
   varying float vWidth;
-  varying float vTint;
   void main() {
     vec4 centre = modelViewMatrix * vec4(position, 1.0);
     vec3 tangent = normalize((modelViewMatrix * vec4(aTangent, 0.0)).xyz);
@@ -493,25 +540,24 @@ const STRAND_VERTEX = /* glsl */ `
     gl_Position = projectionMatrix * centre;
     vAcross = aSide;
     vWidth = aWidth;
-    vTint = aTint;
   }
 `;
 const STRAND_FRAGMENT = /* glsl */ `
   ${COLOUR_UNIFORMS}
   varying float vAcross;
   varying float vWidth;
-  varying float vTint;
   void main() {
     float core = exp(-vAcross * vAcross * 16.0);
-    float alpha = (0.8 * core + 0.22 * exp(-vAcross * vAcross * 3.0)) * vWidth;
-    vec3 colour = mix(uDeep, uBright, clamp(core + 0.4 * vTint, 0.0, 1.0)) * ${RADIANCE};
+    float alpha = (0.85 * core + 0.2 * exp(-vAcross * vAcross * 3.0)) * vWidth;
+    // A white-hot thread inside a softer skirt of the hue.
+    vec3 colour = mix(uHue, uHot, core * core) * ${RADIANCE} * (1.0 + 0.8 * core);
     gl_FragColor = vec4(colour * alpha, alpha);
     ${OUTPUT}
   }
 `;
 
 function glowMaterial(vertexShader: string, fragmentShader: string, uniforms: Record<string, IUniform>, side: Side): ShaderMaterial {
-  return new ShaderMaterial({
+  const material = new ShaderMaterial({
     vertexShader,
     fragmentShader,
     uniforms,
@@ -523,43 +569,216 @@ function glowMaterial(vertexShader: string, fragmentShader: string, uniforms: Re
     blendSrc: OneFactor,
     blendDst: OneMinusSrcAlphaFactor,
   });
+  // Both faces of a fold in one draw: the folds are too faint for their order to show.
+  material.forceSinglePass = true;
+  return material;
 }
 
 function glowUniforms(look: GlowLook, state: GlowState): Record<string, IUniform> {
   return {
-    uDeep: { value: new Color(look.deep) },
-    uBright: { value: new Color(look.bright) },
+    uHue: { value: new Color(look.hue) },
+    uHot: { value: new Color(look.hot) },
+    uRim: { value: new Color(look.rim) },
     uGain: { value: look.gain },
     uEmit: { value: look.emit },
     uBeat: { value: look.beat },
     uGlow: state.glow,
     uPulse: state.pulse,
+    uBreath: state.breath,
   };
 }
 
-/** An open translucent fold: fresnel rim, glowing edges, optional gauze threads. Two-sided, so the far side of a fold shows through the near one. */
+/** An open translucent fold: saturated where it is thin, a bright rim, glowing lines. Two-sided, so the far side of a fold shows through the near one. */
 export function createSheet(look: GlowLook, state: GlowState, shape: SheetShape): ShaderMaterial {
   return glowMaterial(SHEET_VERTEX, SHEET_FRAGMENT, {
     ...glowUniforms(look, state),
     uFill: { value: shape.fill },
-    uRim: { value: shape.rim },
+    uRimOpacity: { value: shape.rim },
     uRimPower: { value: shape.rimPower },
     uEdge: { value: shape.edge },
+    uVein: { value: shape.vein },
     uRoot: { value: shape.root },
-    uWeave: { value: new Vector3(shape.weave[0], shape.weave[1], shape.weave[2]) },
+    uRimLight: { value: shape.rimLight },
   }, DoubleSide);
 }
 
-/** A soft radiance shell, brightest where it faces the viewer and gone at its silhouette. */
-export function createSoftShell(look: GlowLook, state: GlowState, power: number, opacity: number): ShaderMaterial {
-  return glowMaterial(SOFT_VERTEX, SOFT_FRAGMENT, {
+/** A dense centre: the pure hue at its edge, turning toward white where it faces the viewer. */
+export function createCore(look: GlowLook, state: GlowState, shape: CoreShape): ShaderMaterial {
+  return glowMaterial(CORE_VERTEX, CORE_FRAGMENT, {
     ...glowUniforms(look, state),
-    uPower: { value: power },
-    uOpacity: { value: opacity },
+    uPower: { value: shape.power },
+    uOpacity: { value: shape.opacity },
+    uHotness: { value: shape.hotness },
+    uRimOpacity: { value: shape.rim },
+    uRimLight: { value: shape.rimLight },
   }, FrontSide);
 }
 
-/** A glowing strand extruded toward the camera: `aTangent` follows it, `aSide` (-1..1) and `aWidth` (its taper) give it width. */
+/** A glowing line `radius` metres wide in the view, whatever the body's scale: a filament or a ribbon. */
 export function createStrand(look: GlowLook, state: GlowState, radius: number): ShaderMaterial {
   return glowMaterial(STRAND_VERTEX, STRAND_FRAGMENT, { ...glowUniforms(look, state), uRadius: { value: radius } }, DoubleSide);
+}
+
+const VEIL_VERTEX = /* glsl */ `
+  #include <common>
+  attribute vec3 aUnit;
+  attribute vec3 aRadius;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  varying vec3 vUnit;
+  varying vec3 vSight;
+  void main() {
+    ${SURFACE_VERTEX}
+    vNormal = transformedNormal;
+    vView = -mvPosition.xyz;
+    vUnit = aUnit;
+    // The camera as the shell's own ellipsoid sees it: in that space the shell is a unit sphere and its silhouette is radius 1.
+    vec3 toCamera = -(inverse(mat3(modelViewMatrix)) * modelViewMatrix[3].xyz) - position;
+    vSight = normalize(toCamera / aRadius);
+  }
+`;
+const VEIL_FRAGMENT = /* glsl */ `
+  ${COLOUR_UNIFORMS}
+  uniform float uFill;
+  uniform float uRimOpacity;
+  uniform float uRimPower;
+  uniform float uRimLight;
+  uniform float uSoft;
+  uniform float uReach;
+  varying vec3 vNormal;
+  varying vec3 vView;
+  varying vec3 vUnit;
+  varying vec3 vSight;
+  void main() {
+    vec3 normal = normalize(vNormal) * (gl_FrontFacing ? 1.0 : -1.0);
+    float facing = clamp(dot(normal, normalize(vView)), 0.0, 1.0);
+    float rim = pow(1.0 - facing, uRimPower);
+    // The polygon stands to uReach, past the true silhouette (radius 1 across the sight line): its light ends at the smooth one.
+    vec3 sight = normalize(vSight);
+    float across = length(vUnit - sight * dot(vUnit, sight));
+    float edge = 1.0 - smoothstep(1.0 - uSoft, uReach, across);
+    float alpha = (uFill + uRimOpacity * rim) * edge;
+    // A tint one sees through; a rim that is light and adds past what it covers.
+    vec3 colour = (mix(uHue, uRim, rim) + uRim * uRimLight * rim) * ${RADIANCE};
+    gl_FragColor = vec4(colour * alpha, alpha);
+    ${OUTPUT}
+  }
+`;
+const HALO_VERTEX = /* glsl */ `
+  uniform vec2 uReach;
+  varying vec2 vUv;
+  void main() {
+    // A billboard: laid across the view around the anchor quad's centre, as wide as the anchor is in the world.
+    vec4 centre = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+    centre.xy += position.xy * vec2(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz)) * uReach;
+    gl_Position = projectionMatrix * centre;
+    vUv = position.xy;
+  }
+`;
+const HALO_FRAGMENT = /* glsl */ `
+  uniform vec3 uHue;
+  uniform float uGlow;
+  uniform float uBreath;
+  varying vec2 vUv;
+  void main() {
+    // A rim of light around the silhouette: the body's edge is at 0.8 of the reach. Over the body itself the halo stays low,
+    // so what the body is made of keeps its own contrast; outside it falls to nothing by the reach.
+    float r = length(vUv);
+    float halo = smoothstep(0.2, 0.8, r) * (1.0 - smoothstep(0.8, 1.0, r)) + 0.16 * (1.0 - smoothstep(0.0, 0.8, r));
+    vec3 colour = uHue * (0.6 + 0.6 * uGlow) * (1.0 + ${BREATH_RADIANCE.toFixed(2)} * uBreath) * halo;
+    gl_FragColor = vec4(colour, 0.25 + 0.55 * uGlow);
+    ${OUTPUT}
+    // A dark room shows 8-bit steps in a soft falloff: half a step of noise hides them.
+    gl_FragColor.rgb += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+  }
+`;
+
+/**
+ * A closed translucent bell, two-sided in one draw: a tint one sees through, a bright rim that follows the smooth
+ * silhouette whatever the tessellation. The geometry carries `aUnit` (each vertex as the bell's own unit sphere
+ * places it, times the reach) and `aRadius` (the bell's radii).
+ */
+export function createVeil(look: GlowLook, state: GlowState, shape: VeilShape): ShaderMaterial {
+  return glowMaterial(VEIL_VERTEX, VEIL_FRAGMENT, {
+    ...glowUniforms(look, state),
+    uFill: { value: shape.fill },
+    uRimOpacity: { value: shape.rim },
+    uRimPower: { value: shape.rimPower },
+    uRimLight: { value: shape.rimLight },
+    uSoft: { value: shape.soft },
+    uReach: { value: shape.reach },
+  }, DoubleSide);
+}
+
+/**
+ * The body's halo: one additive billboard, full over the body and gone by HALO_REACH times the box's largest
+ * half-extent. Its mesh is a unit quad scaled to the box's cross-section, so a measurement of the body still
+ * finds the box; the vertex shader lays the light around that anchor, across the view.
+ */
+export function createHalo(look: GlowLook, state: GlowState): { mesh: Mesh; place(extents: Vec3): void; dispose(): void } {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  // The light is wider than its anchor: keep the quad in the frustum while any of it can show.
+  geometry.boundingSphere = new Sphere(new Vector3(), Math.SQRT2 * HALO_REACH);
+  const reach = new Vector2(HALO_REACH, HALO_REACH);
+  const material = new ShaderMaterial({
+    vertexShader: HALO_VERTEX,
+    fragmentShader: HALO_FRAGMENT,
+    uniforms: { uHue: { value: new Color(look.hue) }, uGlow: state.glow, uBreath: state.breath, uReach: { value: reach } },
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+  });
+  const mesh = new Mesh(geometry, material);
+  mesh.name = 'body-halo';
+  mesh.renderOrder = GLOW_ORDER.halo;
+  return {
+    mesh,
+    place(extents) {
+      mesh.scale.set(extents.x / 2, extents.y / 2, 1);
+      mesh.position.set(0, extents.y / 2, 0);
+      // Across the view the wider horizontal half-extent counts, whichever way the body is seen from.
+      reach.set((HALO_REACH * Math.max(extents.x, extents.z)) / extents.x, HALO_REACH);
+    },
+    dispose() { geometry.dispose(); material.dispose(); },
+  };
+}
+
+/**
+ * Geometry for `count` lines of `rows` segments, two vertices per row: the
+ * strand shader spans each line from `aSide` -1 to 1. `taper` gives a line's
+ * width along it, 0..1, so a line can leave its root whole and fade at its tip.
+ */
+export function strandGeometry(count: number, rows: number, taper: (along: number) => number): BufferGeometry {
+  const vertexCount = count * (rows + 1) * 2;
+  const side = new Float32Array(vertexCount);
+  const width = new Float32Array(vertexCount);
+  const index = new Uint32Array(count * rows * 6);
+  let cursor = 0;
+  for (let line = 0; line < count; line++) {
+    const base = line * (rows + 1) * 2;
+    for (let r = 0; r <= rows; r++) {
+      const w = taper(r / rows);
+      side[base + r * 2] = -1;
+      side[base + r * 2 + 1] = 1;
+      width[base + r * 2] = w;
+      width[base + r * 2 + 1] = w;
+      if (r === rows) continue;
+      const a = base + r * 2;
+      index[cursor++] = a;
+      index[cursor++] = a + 1;
+      index[cursor++] = a + 3;
+      index[cursor++] = a;
+      index[cursor++] = a + 3;
+      index[cursor++] = a + 2;
+    }
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(vertexCount * 3), 3).setUsage(DynamicDrawUsage));
+  geometry.setAttribute('aTangent', new BufferAttribute(new Float32Array(vertexCount * 3), 3).setUsage(DynamicDrawUsage));
+  geometry.setAttribute('aSide', new BufferAttribute(side, 1));
+  geometry.setAttribute('aWidth', new BufferAttribute(width, 1));
+  geometry.setIndex(new BufferAttribute(index, 1));
+  return geometry;
 }

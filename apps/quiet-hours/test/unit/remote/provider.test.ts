@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { OpenRouterProvider } from '../../../src/inference/remote/openrouter-provider.js';
+import type { KeyCheckResult, OpenRouterProvider } from '../../../src/inference/remote/openrouter-provider.js';
 
 const SENTINEL = 'test-private-sentinel-not-a-real-key';
 const model = (id = 'example/model:free', pricing: unknown = { prompt: '0', completion: '0' }, parameters: string[] = []) => ({
@@ -485,5 +485,65 @@ describe('credential lifetime and exclusive session lock', () => {
     await p.initialize();
     expect(p.getStatus().lockHeld).toBeNull();
     expect(p.getStatus().detail).toContain('not coordinated across tabs');
+  });
+});
+
+describe('the key check', () => {
+  const check = (key: string, timeoutMs?: number) => import('../../../src/inference/remote/openrouter-provider.js')
+    .then((module) => module.checkOpenRouterKey(key, timeoutMs));
+
+  it('is one read of the key at OpenRouter, with the key as its only credential and nothing else of the visitor', async () => {
+    expect(await check(SENTINEL)).toEqual({ result: 'accepted', freeRemaining: 40 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toBe('https://openrouter.ai/api/v1/key');
+    expect(init).toMatchObject({ method: 'GET', headers: { Authorization: `Bearer ${SENTINEL}` }, credentials: 'omit', redirect: 'error', cache: 'no-store' });
+    expect(init.body).toBeUndefined();
+  });
+
+  it('takes the quota as unknown when the service reports none', async () => {
+    quota = { data: {} };
+    expect(await check(SENTINEL)).toEqual({ result: 'accepted', freeRemaining: null });
+  });
+
+  it.each([[401, 'invalid-key'], [402, 'declined'], [403, 'declined'], [408, 'declined'], [500, 'declined'], [503, 'declined']] as const)('reads HTTP %i as the service refusing the key (%s)', async (status, reason) => {
+    fetchMock.mockResolvedValueOnce(json({ error: { message: SENTINEL } }, status));
+    expect(await check(SENTINEL)).toEqual({ result: 'refused', reason });
+  });
+
+  it('reads 429 as a rate limit, not as a wrong key', async () => {
+    fetchMock.mockResolvedValueOnce(json({ error: { message: SENTINEL } }, 429));
+    expect(await check(SENTINEL)).toEqual({ result: 'refused', reason: 'rate-limit' });
+  });
+
+  it('reads a service that cannot be reached as exactly that: the key is neither accepted nor refused', async () => {
+    fetchMock.mockImplementationOnce(() => Promise.reject(new TypeError(`Failed to fetch ${SENTINEL}`)));
+    expect(await check(SENTINEL)).toEqual({ result: 'unreachable' });
+  });
+
+  it('reads an answer it cannot make sense of as unreadable', async () => {
+    fetchMock.mockResolvedValueOnce(json({ data: [SENTINEL] }));
+    expect(await check(SENTINEL)).toEqual({ result: 'unreadable' });
+  });
+
+  it('stops waiting on its own and calls the service unreachable', async () => {
+    vi.useRealTimers();
+    const held = Promise.withResolvers<Response>();
+    fetchMock.mockImplementationOnce((_url: string, init: RequestInit) => {
+      init.signal!.addEventListener('abort', () => held.reject(new DOMException('Aborted', 'AbortError')), { once: true });
+      return held.promise;
+    });
+    expect(await check(SENTINEL, 20)).toEqual({ result: 'unreachable' });
+    expect(fetchMock.mock.calls[0][1].signal?.aborted).toBe(true);
+  });
+
+  it('never lets the key into what it returns or throws', async () => {
+    const outcomes: KeyCheckResult[] = [];
+    for (const [answer, status] of [[quota, 200], [{ error: { message: SENTINEL } }, 401], [{ data: [SENTINEL] }, 200], [{ data: { free_model_daily_requests: { remaining: SENTINEL } } }, 200]] as const) {
+      fetchMock.mockResolvedValueOnce(json(answer, status));
+      outcomes.push(await check(SENTINEL));
+    }
+    expect(outcomes.map((outcome) => outcome.result)).toEqual(['accepted', 'refused', 'unreadable', 'unreadable']);
+    expect(JSON.stringify(outcomes)).not.toContain(SENTINEL);
   });
 });

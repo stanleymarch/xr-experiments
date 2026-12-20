@@ -88,12 +88,14 @@ export function buildScriptedDemo(seed = 1): SessionEnvelope {
   // The narrow entrance cannot hold another full-size resident body.
   issue(B, { action: 'MOVE', target: 'entrance_zone' }, 'scripted/entrance-occupied', 'OCCUPIED');
   issue(B, { action: 'RESIZE_BODY', value: 0.6 }, 'scripted/body-resize');
-  // RESIDENT//01 has walked to the entrance: the switch is in reach.
-  issue(A, { action: 'SET_LIGHT', target: 'ceiling_light', value: 0.9 }, 'scripted/light-up');
+  // RESIDENT//01 has walked to the entrance: the switch is in reach. It is a rocker: with one press the lit room goes dark.
+  issue(A, { action: 'SET_LIGHT', target: 'ceiling_light', value: 0 }, 'scripted/light-off');
   tick(clock + LIMITS.lightMinIntervalMs - 1000);
   // Deliberate rejection 2: a second shared-light change inside the 2 s safety interval.
-  issue(A, { action: 'SET_LIGHT', target: 'ceiling_light', value: 0.7 }, 'scripted/light-too-soon', 'RATE_LIMITED');
+  issue(A, { action: 'SET_LIGHT', target: 'ceiling_light', value: 1 }, 'scripted/light-too-soon', 'RATE_LIMITED');
   tick(clock + 1500);
+  // The two seconds past, the press that was refused lights the room again.
+  issue(A, { action: 'SET_LIGHT', target: 'ceiling_light', value: 1 }, 'scripted/light-on');
   issue(B, { action: 'STOP_SOUND', target: B }, 'scripted/hum-stop');
   issue(B, { action: 'MOVE', target: 'window_zone' }, 'scripted/to-window');
   settle(2000);

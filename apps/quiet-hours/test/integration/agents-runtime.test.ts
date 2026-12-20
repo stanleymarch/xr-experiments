@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { HUMAN_ACTOR_ID, LIMITS } from '../../src/simulation/types.js';
+import { lampOn } from '../../src/environment/room/lighting.js';
 import { findFreeSpot, isValidPropPosition, planPath } from '../../src/simulation/spatial.js';
 import { ZONES } from '../../src/environment/room-layout.js';
 import { A, B, MockProvider, rig } from '../unit/agents/fixtures.js';
@@ -206,16 +207,42 @@ describe('hybrid scheduling and cancellation', () => {
 });
 
 describe('embodied realization through the shared executor', () => {
-  it('moves to the switch approach before changing shared light, never OUT_OF_REACH', async () => {
+  it('moves to the switch approach before switching the shared light on, never OUT_OF_REACH', async () => {
     const test = setup();
+    // A dark room; RESIDENT//01 wants the light and RESIDENT//02 keeps out of its way.
+    test.state.controls.ceiling_light = 0;
     test.state.agents[A].profile.preferences.illumination = 0.95;
+    test.state.agents[B].profile.preferences.illumination = 0.5;
     await test.tick(0);
     expect(test.events.filter((event) => event.layer === 'behaviour' && event.actorId === A).map((event) => event.action)).toEqual(['MOVE']);
     expect(test.state.agents[A].motion?.reservedZone).toBe('entrance_zone');
     await test.tick(test.state.agents[A].motion!.durationMs);
-    expect(test.state.controls.ceiling_light).toBe(0.95);
+    expect(test.state.controls.ceiling_light).toBe(1);
     expect(test.events.some((event) => event.reasonCode === 'OUT_OF_REACH')).toBe(false);
     expect(test.runtime.getLab().behaviour[0]).toMatchObject({ action: 'SET_LIGHT', status: 'accepted', motive: 'drive:illumination' });
+  });
+  it('works the shared lamp as a rocker through a whole session: every press a body makes carries 0 or 1 and flips the lamp, whatever the bodies come to want', async () => {
+    const wants: Record<string, readonly string[]> = {
+      [A]: ['{"preferences":{"illumination":0.2},"memory":"The dark.","waitSec":20}', '{"rules":[{"when":{"kind":"always"},"then":{"preferences":{"illumination":0.3}}}],"waitSec":20}', '{"preferences":{"illumination":0.9},"waitSec":20}'],
+      [B]: ['{"preferences":{"illumination":0.85},"waitSec":20}', '{"preferences":{"illumination":0.45},"memory":"Half is still lit.","waitSec":20}', '{"preferences":{"illumination":0.1},"waitSec":20}'],
+    };
+    const turns: Record<string, number> = {};
+    const provider = new MockProvider('local', (request) => {
+      const input: unknown = JSON.parse(request.messages[1].content.split('\n')[0]);
+      const actorId = typeof input === 'object' && input !== null && 'actorId' in input && typeof input.actorId === 'string' ? input.actorId : '';
+      return wants[actorId][turns[actorId] = (turns[actorId] ?? 0) % wants[actorId].length];
+    });
+    const test = setup(provider);
+    for (let time = 0; time <= 240_000; time += 250) await test.tick(time);
+    const presses = test.events.filter((event) => event.layer === 'behaviour' && event.action === 'SET_LIGHT' && event.motive === 'drive:illumination');
+    expect(presses.filter((event) => event.status === 'accepted').length, 'the bodies work the switch').toBeGreaterThan(2);
+    for (const event of presses) expect([0, 1], `${event.actorId} at ${event.simulationTimeMs} ms pressed ${event.value}`).toContain(event.value);
+    for (const event of presses.filter((item) => item.status === 'accepted')) {
+      // An accepted press is a whole throw of the rocker, from whatever level the lamp was at.
+      const change = event.changes.find((item) => item.kind === 'control')!;
+      if (change.kind === 'control') expect([change.after === event.value, lampOn(change.before) !== lampOn(change.after)], `${event.actorId} at ${event.simulationTimeMs} ms`).toEqual([true, true]);
+    }
+    expect(presses.filter((event) => event.status === 'rejected').map((event) => event.reasonCode).every((code) => code === 'RATE_LIMITED')).toBe(true);
   });
   it('realizes acoustic modulation and stops its source when the composition is removed', async () => {
     const test = setup();
@@ -329,6 +356,8 @@ describe('embodied realization through the shared executor', () => {
   });
   it('answers a short sound from notified history after the source has already expired', async () => {
     const test = setup();
+    // RESIDENT//02 is silent by inclination: only the short sound under test reaches RESIDENT//01.
+    test.state.agents[B].profile.preferences.acousticActivity = 0.5;
     test.host.applyRevision(A, { composition: { audience: 'self', acoustic: { principle: 'call-response', gain: 0.06, frequencyHz: 180, periodSec: 8 } }, waitSec: 60 });
     test.host.submit(B, { action: 'PLAY_SOUND', target: B, value: { preset: 'pulse', gain: 0.08, frequencyHz: 400, durationSec: 0.2 } });
     await test.tick(2500);

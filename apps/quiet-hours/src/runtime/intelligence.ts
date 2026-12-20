@@ -18,7 +18,7 @@ import type { RecordingDescriptor } from '../replay/index.js';
 import type { ModelCacheView, RemoteView, StoredSession } from './contracts.js';
 import type { SessionSummary as StoredSessionSummary } from '../simulation/types.js';
 
-export type ViewpointId = 'floor_standing' | 'floor_seated' | 'door' | 'lower_bed' | 'window_bed' | 'upper_bed';
+export type ViewpointId = 'floor_standing' | 'floor_seated' | 'door' | 'ladder' | 'nightstands' | 'lower_bed' | 'window_bed' | 'upper_bed';
 
 export interface SessionStoreSource {
   open(): Promise<SessionStoreHandle>;
@@ -77,10 +77,20 @@ export interface RemoteProviderOptions {
 export interface RemoteIntel {
   view(): RemoteView;
   refreshCatalog(): Promise<void>;
-  connect(key: string): Promise<boolean>;
+  /**
+   * Checks a key with OpenRouter. One it accepts is kept for this page and
+   * saved in this browser; the verdict is `view().key`, and nothing is thrown.
+   */
+  connect(key: string): Promise<void>;
+  /**
+   * Connects the key this browser saved, if there is one and none is in use.
+   * True when a check was run; false when there was nothing to reconnect.
+   */
+  restore(): Promise<boolean>;
+  /** Forgets the key: this page's copy and the one saved in this browser. */
   disconnect(): void;
   setCap(cap: number): void;
-  /** null until a key is connected and the free catalog is loaded. */
+  /** null until a key is in use. */
   createProvider(options: RemoteProviderOptions): DecisionProvider | null;
   subscribe(listener: () => void): () => void;
 }

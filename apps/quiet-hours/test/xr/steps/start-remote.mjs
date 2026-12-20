@@ -19,7 +19,7 @@ export default async function run({ frame }) {
   await frame.evaluate(() => {
     [...document.querySelectorAll('button')].find((button) => /^(Connect key|Подключить ключ)$/u.test(button.textContent.trim()))?.click();
   });
-  await frame.waitForFunction(() => /OpenRouter key connected in memory|Ключ OpenRouter подключён в памяти/u
+  await frame.waitForFunction(() => /OpenRouter key connected and saved in this browser|Ключ OpenRouter подключён и сохранён в этом браузере/u
     .test(document.querySelector('#ui-root .qh-notices')?.textContent ?? ''), { timeout: 20000 });
   const keyFieldAfter = await frame.locator('#ui-root input[type="password"]').inputValue();
   await frame.evaluate(() => { (document.querySelector('input[name="qh-mode"][value="C"]'))?.click(); });

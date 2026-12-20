@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { Dexie } from 'dexie';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionStore } from '../../../src/runtime/contracts.js';
-import { exportSession, openSessionStore, readPreferences, writePreferences } from '../../../src/storage/index.js';
+import { exportSession, forgetRemoteKey, openSessionStore, readPreferences, readRemoteKey, writePreferences, writeRemoteKey } from '../../../src/storage/index.js';
 import { storedFixture } from './fixtures.js';
 
 let store: SessionStore | undefined;
@@ -159,5 +159,73 @@ describe('honest memory-only fallback', () => {
     } finally {
       raw.close();
     }
+  });
+});
+
+/** What the database itself holds in `secrets`, read without the application. */
+async function rawSecrets(): Promise<unknown[]> {
+  const opened = Promise.withResolvers<IDBDatabase>();
+  const request = indexedDB.open('quiet-hours');
+  request.onsuccess = () => opened.resolve(request.result);
+  request.onerror = () => opened.reject(request.error);
+  const database = await opened.promise;
+  try {
+    const read = Promise.withResolvers<unknown[]>();
+    const query = database.transaction('secrets', 'readonly').objectStore('secrets').getAll();
+    query.onsuccess = () => read.resolve(query.result);
+    query.onerror = () => read.reject(query.error);
+    return await read.promise;
+  } finally {
+    database.close();
+  }
+}
+
+describe('the remembered OpenRouter key', () => {
+  const KEY = 'unit-storage-key-0123456789abcdef';
+
+  it('is saved in a table of its own, read again once the browser reopens the database, and kept out of sessions, preferences and exports', async () => {
+    store = await openSessionStore();
+    expect(await readRemoteKey(), 'nothing is remembered before a key was saved').toBeNull();
+    expect(await writeRemoteKey(KEY), 'saved on disk').toBe(true);
+    store!.close();
+    store = await openSessionStore();
+    expect(await readRemoteKey()).toBe(KEY);
+    expect(await rawSecrets(), 'the database holds exactly this one secret').toEqual([{ name: 'openrouter-key', value: KEY }]);
+    const fixture = storedFixture();
+    await store!.create(fixture.metadata, fixture.initialState);
+    await store!.setSurvey(fixture.metadata.id, fixture.survey!);
+    const loaded = (await store!.load(fixture.metadata.id))!;
+    expect(JSON.stringify([await readPreferences(), await store!.list(), loaded]), 'preferences and sessions').not.toContain(KEY);
+    expect(await exportSession(loaded, { includePhysical: true }).text(), 'export').not.toContain(KEY);
+  });
+
+  it('is deleted when forgotten, on disk as well as in this page', async () => {
+    store = await openSessionStore();
+    await writeRemoteKey(KEY);
+    await forgetRemoteKey();
+    expect(await readRemoteKey()).toBeNull();
+    store!.close();
+    store = await openSessionStore();
+    expect(await readRemoteKey(), 'nothing is left for the next load to reconnect').toBeNull();
+    expect(await rawSecrets()).toEqual([]);
+  });
+
+  it('is kept for the page only, and writing says so, when there is no IndexedDB', async () => {
+    vi.stubGlobal('indexedDB', undefined);
+    store = await openSessionStore();
+    expect(store!.isPersistent()).toBe(false);
+    expect(await writeRemoteKey(KEY), 'not saved on disk').toBe(false);
+    expect(await readRemoteKey(), 'kept for this page').toBe(KEY);
+    await forgetRemoteKey();
+    expect(await readRemoteKey()).toBeNull();
+  });
+
+  it('is kept for the page only, and writing says so, when the disk refuses the write', async () => {
+    store = await openSessionStore();
+    const transaction = vi.spyOn(Dexie.prototype, 'transaction').mockRejectedValue(new DOMException('Storage full', 'QuotaExceededError'));
+    expect(await writeRemoteKey(KEY), 'the disk refused').toBe(false);
+    transaction.mockRestore();
+    expect(store!.isPersistent()).toBe(false);
+    expect(await readRemoteKey(), 'kept for this page').toBe(KEY);
   });
 });

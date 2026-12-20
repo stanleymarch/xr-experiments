@@ -11,16 +11,16 @@ import {
 import type { ViewpointDef } from '../environment/room-layout.js';
 import { humanCanReach } from '../simulation/spatial.js';
 import type { ActionCommand, Vec3 } from '../simulation/types.js';
-import type { AimView } from '../runtime/contracts.js';
+import { sameAim, type AimView } from '../runtime/contracts.js';
 import { commandForAnchor } from './commands.js';
 import { VeilFade, isInsideUpperEnvelope } from './envelope.js';
 import { restingPreview } from './prop-preview.js';
 import { canReachAnchor } from './reach.js';
 import { TELEPORT_TARGETS, teleportTarget } from './teleport-targets.js';
 import { DESKTOP_WALK_SPEED, walkStep } from './walk.js';
-import { CLIMB, CLIMB_HANDS, ClimbHold, climbDriver, climbLimits, climbPull, climbStep, descentStep, reachesBerth, releaseTarget } from './climb.js';
+import { CLIMB, CLIMB_HANDS, ClimbHold, TRAVERSE, climbDriver, climbLimits, climbPull, climbStep, descentStep, ladderInLook, ladderTrip, reachesBerth, releaseTarget, traverseStep } from './climb.js';
 import { eyeTranslation, viewpoint } from './viewpoints.js';
-import type { ClimbHand } from './climb.js';
+import type { ClimbHand, TraverseStep } from './climb.js';
 import type { ViewpointId } from './viewpoints.js';
 import type { InteractionController, InteractionHost } from './types.js';
 
@@ -28,8 +28,12 @@ type Target = { kind: 'control' | 'teleport'; id: string; source: Object3D; enti
 type PropBinding = { id: string; entity: Entity; preview: Entity; material: MeshBasicMaterial; held: boolean; cancelled: boolean; origin: Vec3 | null; position: Vec3 | null; down: () => void };
 type Tint = { originals: Map<Mesh, Material | Material[]>; materials: Material[] };
 /** A ladder rail or rung: one grab entity; its visible mesh and its invisible grab volume both lead back to it. */
-type Climbable = { entity: Entity; meshes: Mesh[] };
+type Climbable = { entity: Entity; meshes: Mesh[]; tint: Tint; glow: 'none' | 'ready' | 'far' };
 type Grip = { part: Climbable; hold: ClimbHold };
+/** The desktop visitor's trip along the ladder under way: the corners still ahead, and on a level stretch the look it is turning from. */
+type Traversal = { corners: Vec3[]; up: boolean; lookFrom: { yaw: number; pitch: number; x: number; z: number } | null };
+/** Where a trip looks on its level stretch: at the boards it sets out to climb, or down them. */
+const LADDER_LOOK = { up: { yaw: Math.PI / 2, pitch: 0.18 }, down: { yaw: Math.PI / 2, pitch: -0.3 } } as const;
 
 /** Clone only materials: restore them before the caller disposes its mesh. */
 function installTint(root: Object3D): Tint {
@@ -64,11 +68,6 @@ function setGlow(tint: Tint, state: Target['glow']): void {
     material.emissiveIntensity = state === 'ready' ? 0.55 : 0.3;
   }
 }
-function sameAim(a: AimView | null, b: AimView | null): boolean {
-  if (a === b) return true;
-  if (!a || !b || a.kind !== b.kind) return false;
-  return a.kind === 'prop' || (b.kind === 'control' && a.anchorId === b.anchorId && a.reachable === b.reachable);
-}
 function restoreTint(tint: Tint): void {
   for (const [mesh, material] of tint.originals) mesh.material = material;
   for (const material of tint.materials) material.dispose();
@@ -93,6 +92,8 @@ export function createInteractionController(world: World, host: InteractionHost)
     private readonly props = new Map<Entity, PropBinding>();
     private readonly climbables: Climbable[] = [];
     private readonly climbableOf = new Map<Object3D, Climbable>();
+    private readonly climbableOfEntity = new Map<Entity, Climbable>();
+    private traversal: Traversal | null = null;
     /** Per hand, in `CLIMB_HANDS` order: the ladder part it holds and where that hand last pulled from. */
     private readonly grips: (Grip | null)[] = [null, null];
     private readonly lengths = [0, 0];
@@ -130,7 +131,9 @@ export function createInteractionController(world: World, host: InteractionHost)
         }
       };
       const up = (event: PointerEvent): void => { if (event.button === 2) this.rightDrag = false; };
-      const move = (event: MouseEvent): void => {
+      // Pointer events, not mouse events: the right press is cancelled for the relay below, and a
+      // cancelled pointerdown suppresses the compatibility mouse events, mousemove included.
+      const move = (event: PointerEvent): void => {
         if (!this.isDesktop() || !this.active || host.isPaused()
           || (document.pointerLockElement !== canvas && !this.rightDrag)) return;
         this.player.rotateY(-event.movementX * 0.0025);
@@ -179,7 +182,7 @@ export function createInteractionController(world: World, host: InteractionHost)
       canvas.addEventListener('pointerdown', down);
       canvas.addEventListener('contextmenu', context);
       document.addEventListener('pointerup', up);
-      document.addEventListener('mousemove', move);
+      document.addEventListener('pointermove', move);
       document.addEventListener('keydown', key);
       this.cleanupFuncs.push(
         () => canvas.removeEventListener('pointermove', relayLockedPointer, true),
@@ -189,7 +192,7 @@ export function createInteractionController(world: World, host: InteractionHost)
         () => canvas.removeEventListener('pointerdown', down),
         () => canvas.removeEventListener('contextmenu', context),
         () => document.removeEventListener('pointerup', up),
-        () => document.removeEventListener('mousemove', move),
+        () => document.removeEventListener('pointermove', move),
         () => document.removeEventListener('keydown', key),
         this.world.visibilityState.subscribe((visibility) => {
           if (visibility !== VisibilityState.NonImmersive && document.pointerLockElement === canvas) document.exitPointerLock();
@@ -273,9 +276,9 @@ export function createInteractionController(world: World, host: InteractionHost)
       this.temporary.copy(layoutToWorld({ ...next, y: 0 }));
       this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
     }
-    /** A climb owns the origin: a hand holds the ladder, or a release is still easing back to the floor. */
+    /** A climb owns the origin: a hand holds the ladder, the page's trip along it is under way, or a release is still easing back to the floor. */
     private get climbing(): boolean {
-      return this.grips[0] !== null || this.grips[1] !== null || this.descent !== null;
+      return this.grips[0] !== null || this.grips[1] !== null || this.descent !== null || this.traversal !== null;
     }
     /**
      * Makes one ladder part holdable. `mesh` is a parentless mesh in `parent`'s
@@ -294,12 +297,18 @@ export function createInteractionController(world: World, host: InteractionHost)
       mesh.add(volume);
       const entity = this.world.createTransformEntity(mesh, parent);
       entity.addComponent(TwoHandsGrabbable, { rotate: false, translate: false, scale: false });
-      const part = { entity, meshes: [mesh, volume] };
+      // The page has no hands: there the aim rests on the same parts too, and a press on one is the trip along the ladder.
+      entity.addComponent(RayInteractable);
+      entity.object3D!.addEventListener('pointerdown', () => { if (this.isDesktop()) this.takeLadder(true); });
+      const part: Climbable = { entity, meshes: [mesh, volume], tint: installTint(mesh), glow: 'none' };
       this.climbables.push(part);
+      this.climbableOfEntity.set(entity, part);
       for (const object of part.meshes) this.climbableOf.set(object, part);
     }
     private removeClimbable(part: Climbable): void {
       this.world.getSystem(GrabSystem)?.forceRelease(part.entity);
+      restoreTint(part.tint);
+      this.climbableOfEntity.delete(part.entity);
       // The wood material is the room's; only the part's own geometries go.
       for (const object of part.meshes) object.geometry.dispose();
       part.entity.dispose({ disposeResources: false });
@@ -349,10 +358,81 @@ export function createInteractionController(world: World, host: InteractionHost)
       }
       this.applyMotionPolicy();
     }
-    /** Ends a climb where it stands (a stance change, the end of a session): hands let go and nothing eases back. The caller places the visitor. */
+    /** Ends a climb where it stands (a stance change, the end of a session): hands let go, a trip is forgotten, and nothing eases back. The caller places the visitor. */
     private endClimb(): void {
       for (let index = 0; index < CLIMB_HANDS.length; index += 1) this.letGo(index);
       this.descent = null;
+      this.traversal = null;
+    }
+    /**
+     * The ladder taken on the page: one press is the whole trip. From the floor it ends seated on
+     * the berth, from the berth back at the ladder foot. In XR the hands do this.
+     *
+     * Seated on the berth only the top of the upright is in sight, a small stub between the end
+     * of the mid-rail and the window-end rail: there, as at the ladder's foot, the ladder is also
+     * taken without aiming at a part, by E with nothing else under the aim (`aimed` false). A
+     * part aimed at from too far is refused in words.
+     */
+    private takeLadder(aimed: boolean): void {
+      if (this.traversal !== null || !this.requireReady()) return;
+      const way = this.ladderWay(this.active && !host.isPaused());
+      if (!way) { if (aimed && this.active && !host.isPaused()) host.onNotice('reach.rejected'); return; }
+      this.endClimb();
+      // Off the berth the visitor is a climber, not a seated guest: no seated envelope guards the trip.
+      if (way === 'down') { this.stance = 'floor'; this.desktopView = 'floor_standing'; host.onSeatedUpper(false); this.clearVeil(); }
+      this.traversal = { corners: ladderTrip(way === 'up'), up: way === 'up', lookFrom: null };
+      this.applyMotionPolicy();
+      this.aim = null;
+      host.onAim(null);
+    }
+    /**
+     * Which way the ladder would take the visitor from where they are: nothing when they are neither
+     * at its foot nor on the berth above it, nor looking toward it. By proximity the ladder is theirs
+     * only while its top is in their look: beside the foot, a look down at a nightstand is not a look
+     * at the ladder, and E there must not become a climb.
+     */
+    private ladderWay(canAct: boolean): 'up' | 'down' | null {
+      if (!canAct || !this.isDesktop() || this.traversal !== null) return null;
+      if (this.stance !== 'floor' && this.stance !== 'upper_bed') return null;
+      const here = worldToLayout(this.player.position);
+      if (this.stance === 'floor' && Math.hypot(here.x - CLIMB.foot.x, here.z - CLIMB.foot.z) > TRAVERSE.reach) return null;
+      return ladderInLook(this.readEyes(), yawToLayout(this.angles.y), this.angles.x) ? (this.stance === 'floor' ? 'up' : 'down') : null;
+    }
+    /** One frame of the trip: the origin follows its corners; the trip ends seated on the berth, or standing at the foot. */
+    private stepTraversal(delta: number): void {
+      const trip = this.traversal;
+      if (!trip || host.isPaused()) return;
+      const here = worldToLayout(this.player.position);
+      const step = traverseStep(here, trip.corners, delta);
+      this.temporary.copy(layoutToWorld(step.position));
+      this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
+      if (step.done) {
+        this.traversal = null;
+        if (trip.up) { this.enterUpperBerth(); host.onNotice('ladder.top', undefined); }
+        else this.applyMotionPolicy();
+        return;
+      }
+      this.turnAlong(trip, step, here);
+      trip.corners = step.corners;
+    }
+    /**
+     * On a level stretch of the trip the look turns to where the trip is heading, in step with the
+     * distance covered; on the boards it stays the visitor's own. Up: to the boards, then, over the
+     * rail, to the room the berth looks out on. Down: from the room to the boards.
+     */
+    private turnAlong(trip: Traversal, step: TraverseStep, here: Vec3): void {
+      if (!step.level) { trip.lookFrom = null; return; }
+      const from = trip.lookFrom ?? { yaw: this.player.rotation.y, pitch: this.desktopPitch, x: here.x, z: here.z };
+      trip.lookFrom = from;
+      const target = step.corners[0];
+      const to = trip.up && step.corners.length === 1 ? viewpoint('upper_bed') : LADDER_LOOK[trip.up ? 'up' : 'down'];
+      const length = Math.hypot(target.x - from.x, target.z - from.z);
+      const covered = length > 0 ? Math.min(1, Math.hypot(here.x - from.x, here.z - from.z) / length) : 1;
+      const weight = covered * covered * (3 - 2 * covered);
+      const turn = Math.atan2(Math.sin(-to.yaw - from.yaw), Math.cos(-to.yaw - from.yaw));
+      this.player.rotation.set(0, from.yaw + turn * weight, 0);
+      this.camera.rotation.y = 0;
+      this.camera.rotation.x = this.desktopPitch = from.pitch + ((to.pitch ?? 0) - from.pitch) * weight;
     }
     private stepDescent(delta: number): void {
       const target = releaseTarget();
@@ -422,15 +502,21 @@ export function createInteractionController(world: World, host: InteractionHost)
       this.clearVeil();
     }
     /**
-     * On the desktop page a viewpoint turns the visitor the way it looks, so the aim starts where
-     * the viewpoint means it: on the switch, on the sash, out over the room from a berth.
+     * The desktop visitor's look set at once: a layout yaw on the player and a scene pitch on the
+     * camera. The camera keeps the project's own look offset; an authored yaw lives on the player alone.
+     */
+    private look(yaw: number, pitch: number): void {
+      if (!this.isDesktop()) return;
+      this.player.rotation.set(0, -yaw, 0);
+      this.camera.rotation.y = 0;
+      this.camera.rotation.x = this.desktopPitch = pitch;
+    }
+    /**
+     * On the desktop page a viewpoint turns the visitor the way it looks, so the aim starts where it
+     * means it: on the switch, on the sash, out over the room from a berth, up the ladder's boards.
      */
     private turnTo(view: ViewpointDef): void {
-      if (!this.isDesktop()) return;
-      // The camera keeps the project's own look offset; here the authored yaw lives on the player alone.
-      this.player.rotation.set(0, -view.yaw, 0);
-      this.camera.rotation.y = 0;
-      this.camera.rotation.x = this.desktopPitch = view.pitch ?? 0;
+      this.look(view.yaw, view.pitch ?? 0);
     }
     enterUpperBerth(): void {
       if (!this.active || !this.requireReady()) return;
@@ -681,15 +767,22 @@ export function createInteractionController(world: World, host: InteractionHost)
       // One aim: the first control or loose object under the ray. Reach is judged where a press would
       // be made, the eyes on the desktop page and the pointing hand in XR, where nothing is out of reach
       // until the hand tries.
-      let aimed: Target | null = null, aimedProp = false;
+      let aimed: Target | null = null, aimedProp = false, aimedLadder: Climbable | null = null;
       for (const entity of this.queries.hovered.entities) {
         const target = this.targets.get(entity);
         if (target?.kind === 'control') { aimed = target; break; }
+        const ladder = this.climbableOfEntity.get(entity);
+        if (ladder) { aimedLadder = ladder; break; }
         if (this.props.has(entity)) { aimedProp = true; break; }
       }
+      // Where the visitor looks, read before the aim: the ladder is theirs by proximity only while they look toward it.
+      (this.isDesktop() ? this.camera : this.player.head).getWorldQuaternion(this.rotation);
+      this.angles.setFromQuaternion(this.rotation, 'YXZ');
       const session = host.getSession();
-      const canAct = this.active && !host.isPaused() && session !== null;
+      // A trip along the ladder owns the visitor: nothing is aimed at while it lasts.
+      const canAct = this.active && !host.isPaused() && session !== null && this.traversal === null;
       const reachable = !aimed ? false : !this.isDesktop() || canReachAnchor(session!.state, this.readEyes(), aimed.id);
+      const way = this.ladderWay(canAct);
       for (const target of this.targets.values()) {
         this.syncProxy(target);
         if (target.kind === 'teleport') {
@@ -701,15 +794,21 @@ export function createInteractionController(world: World, host: InteractionHost)
           if (target.glow !== glow) { target.glow = glow; setGlow(target.tint!, glow); }
         }
       }
-      const nextAim: AimView | null = !canAct || !this.isDesktop() ? null : aimed ? { kind: 'control', anchorId: aimed.id, reachable } : aimedProp ? { kind: 'prop' } : null;
+      for (const part of this.climbables) {
+        const glow = part === aimedLadder && canAct ? way ? 'ready' : 'far' : 'none';
+        if (part.glow !== glow) { part.glow = glow; setGlow(part.tint, glow); }
+      }
+      // Nothing else under the aim, the ladder is still captioned where it is the visitor's to take: at its foot, or from the berth above it.
+      const nextAim: AimView | null = !canAct || !this.isDesktop() ? null
+        : aimed ? { kind: 'control', anchorId: aimed.id, reachable }
+          : aimedProp ? { kind: 'prop' } : way || aimedLadder ? { kind: 'ladder', way } : null;
       if (!sameAim(nextAim, this.aim)) { this.aim = nextAim; host.onAim(nextAim); }
       if (!this.active) return;
-      (this.isDesktop() ? this.camera : this.player.head).getWorldQuaternion(this.rotation);
-      this.angles.setFromQuaternion(this.rotation, 'YXZ');
       // Walking moves the origin first; the pose reports where the eyes ended up.
       if (this.isDesktop() && this.stance === 'floor' && !host.isPaused() && !this.climbing) { this.walk(delta); this.stillness = null; }
       else if (this.isDesktop()) this.explainStillness();
       this.updateClimb(delta);
+      this.stepTraversal(delta);
       const position = this.readEyes();
       // Seated on a bed the eyes sit below standing height; only eyes under
       // the floor mean the visitor has left the room's solid ground.
@@ -723,16 +822,22 @@ export function createInteractionController(world: World, host: InteractionHost)
       if (this.isDesktop() && !host.isPaused()) {
         if (this.input.keyboard.getKeyDown('KeyE')) {
           if (this.desktopHold) this.finishGrab(this.desktopHold.entity);
-          else for (const entity of this.queries.hovered.entities) {
-            const target = this.targets.get(entity);
-            if (target) { this.activate(target); break; }
-            const prop = this.props.get(entity);
-            if (prop) {
-              prop.origin = position;
-              this.startGrab(entity);
-              if (!prop.cancelled) this.desktopHold = prop;
-              break;
+          else {
+            let acted = false;
+            for (const entity of this.queries.hovered.entities) {
+              const target = this.targets.get(entity);
+              if (target) { this.activate(target); acted = true; break; }
+              if (this.climbableOfEntity.has(entity)) { this.takeLadder(true); acted = true; break; }
+              const prop = this.props.get(entity);
+              if (prop) {
+                prop.origin = position;
+                this.startGrab(entity);
+                if (!prop.cancelled) this.desktopHold = prop;
+                acted = true;
+                break;
+              }
             }
+            if (!acted && this.ladderWay(this.active && !host.isPaused())) this.takeLadder(false);
           }
         }
         if (this.input.keyboard.getKeyDown('KeyP')) {

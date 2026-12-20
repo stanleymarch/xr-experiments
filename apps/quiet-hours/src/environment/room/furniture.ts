@@ -19,6 +19,8 @@ export function buildFurniture(m: RoomMaterials): {
   const centerX = (b.x[0] + b.x[1]) / 2, centerZ = (b.z[0] + b.z[1]) / 2;
   for (const x of [b.x[0] + b.postSize / 2, b.x[1] - b.postSize / 2]) {
     for (const z of [b.z[0] + b.postSize / 2, b.z[1] - b.postSize / 2]) {
+      // The aisle-side foot post is the ladder's far upright: it is built with the ladder, as its own hold.
+      if (x < centerX && z > centerZ) continue;
       bunk.box({ x, y: 0.93, z }, { x: b.postSize, y: 1.86, z: b.postSize }, m.wood, true);
     }
     for (const y of [b.lowerMattressY, b.upperMattressY]) {
@@ -34,10 +36,20 @@ export function buildFurniture(m: RoomMaterials): {
     // its edges, and a slat at the plane shows through it or shimmers against it at depth precision.
     for (let i = 0; i < 13; i++) bunk.box({ x: centerX, y: y - 0.026, z: b.z[0] + 0.1 + i * (b.z[1] - b.z[0] - 0.2) / 12 }, { x: b.x[1] - b.x[0] - 2 * (b.postSize + 0.044), y: 0.032, z: 0.085 }, m.wood);
   }
-  for (const y of [b.railY, b.railY - 0.15]) {
-    // Both side rails run the whole length: the ladder hangs inside the aisle rail's line and never breaks it.
-    for (const x of [b.x[0] + 0.035, b.x[1] - 0.035]) bunk.box({ x, y, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
-    for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) bunk.box({ x: centerX, y, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
+  const mattressRail = b.railY - 0.15;
+  // The guard rail runs the whole length on both sides: over the ladder it is the handhold at the top.
+  for (const x of [b.x[0] + 0.035, b.x[1] - 0.035]) bunk.box({ x, y: b.railY, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
+  // The mattress-level rail stops at the ladder's upright on the aisle: between the upright and the
+  // foot post the bunk is open, and that is the way up. On the wall side it runs the whole length.
+  const mattressFrom = b.z[0] + 0.0575;
+  const aisleTo = ROOM.bunk.ladder.z[0] - 0.03;
+  bunk.box({ x: b.x[0] + 0.035, y: mattressRail, z: (mattressFrom + aisleTo) / 2 }, { x: 0.045, y: 0.07, z: aisleTo - mattressFrom }, m.wood, true);
+  bunk.box({ x: b.x[1] - 0.035, y: mattressRail, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
+  for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) {
+    bunk.box({ x: centerX, y: b.railY, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
+    bunk.box({ x: centerX, y: mattressRail, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
+    // Slats between the two rails, as on the room's bunk: they sit 3 mm short of each rail's face.
+    for (let x = b.x[0] + 0.1; x <= b.x[1] - 0.1; x += 0.11) bunk.box({ x, y: (mattressRail + b.railY) / 2, z }, { x: 0.022, y: 0.074, z: 0.028 }, m.wood, true);
   }
   // Each ladder part stays its own named mesh instead of merging into the
   // batch: the interaction layer makes every upright and tread a separate hold.

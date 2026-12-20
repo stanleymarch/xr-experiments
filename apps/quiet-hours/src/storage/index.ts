@@ -37,6 +37,20 @@ export async function writePreferences(patch: UiPreferences): Promise<void> {
   await (await getStore()).writePreferences(patch);
 }
 
+/** The OpenRouter key this browser was asked to remember; null when none is. */
+export async function readRemoteKey(): Promise<string | null> {
+  return (await getStore()).readRemoteKey();
+}
+
+/** Remembers the OpenRouter key in this browser; false when it could only be kept for this page. */
+export async function writeRemoteKey(key: string): Promise<boolean> {
+  return (await getStore()).writeRemoteKey(key);
+}
+
+export async function forgetRemoteKey(): Promise<void> {
+  await (await getStore()).forgetRemoteKey();
+}
+
 type ImportSessionResult = { ok: true; envelope: SessionEnvelope } | { ok: false; failure: ImportFailure; detail: string };
 
 export async function importSession(data: string | Blob, expectedLayoutVersion: number): Promise<ImportSessionResult> {

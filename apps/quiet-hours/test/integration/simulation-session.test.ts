@@ -144,13 +144,15 @@ describe('recorded transitions and deterministic seeks', () => {
 describe('operational metrics', () => {
   it('counts opposing shared changes by another actor within thirty seconds', () => {
     const state = start(), events: WorldEvent[] = [];
+    // The lamp is a rocker: a hand that opposes a body returns it to the state before the body's press, which is what a cancelled change is.
+    state.controls.ceiling_light = 0;
     // Use real reachable commands: the resident is at the switch and the
     // human uses an explicit reachable hand origin.
     applyAction(state, B, { action: 'MOVE', target: 'entrance_zone' }, ctx);
     advanceWorld(state, state.agents[B].motion!.durationMs);
     events.push(applyAction(state, B, { action: 'SET_LIGHT', target: 'ceiling_light', value: 1 }, { ...ctx, motive: 'drive:illumination' }).event);
     advanceWorld(state, state.simulationTimeMs + 2000);
-    events.push(applyAction(state, HUMAN_ACTOR_ID, { action: 'SET_LIGHT', target: 'ceiling_light', value: 0.6 }, { mode: 'C', layer: 'human', humanOrigin: { x: 0.95, y: 1.5, z: 0.2 } }).event);
+    events.push(applyAction(state, HUMAN_ACTOR_ID, { action: 'SET_LIGHT', target: 'ceiling_light', value: 0 }, { mode: 'C', layer: 'human', humanOrigin: { x: 0.95, y: 1.5, z: 0.2 } }).event);
     advanceWorld(state, state.simulationTimeMs + 31000);
     events.push(applyAction(state, B, { action: 'SET_LIGHT', target: 'ceiling_light', value: 1 }, ctx).event);
     const metrics = computeMetrics(events);

@@ -16,9 +16,11 @@ import {
   glareTextureData,
   indirectLevels,
   lampLevel,
+  lampOn,
   lampOutput,
   lampPoolData,
   roomIbl,
+  roomIblIntensity,
   windowLight,
 } from '../../../src/environment/room/lighting.js';
 import { ROOM, VIEWPOINTS, dist } from '../../../src/environment/room-layout.js';
@@ -35,6 +37,11 @@ describe('ceiling lamp output', () => {
 
   it('gives nothing up to a tenth of the control, so the bottom of the range is darkness', () => {
     for (const value of [0, 0.03, 0.07, LAMP_CUT_IN]) expect(lampOutput(value)).toEqual(lampOutput(0));
+  });
+
+  it('reads as on exactly from the cut-in up: the one state of the rocker that every press, every body and the switch itself go by', () => {
+    for (const value of [0, 0.03, 0.07, LAMP_CUT_IN, -1, Number.NaN]) expect(lampOn(value), `at ${value}`).toBe(false);
+    for (const value of [LAMP_CUT_IN + 1e-6, 0.25, 0.4, 0.75, 1, 2]) expect(lampOn(value), `at ${value}`).toBe(true);
   });
 
   it('leaves the cut-in without a jump and reaches half its output at the control\'s half', () => {
@@ -158,6 +165,14 @@ describe('evening overcast sky', () => {
     // The ceiling band is the warm one.
     expect(on.sky[0]).toBeGreaterThan(on.sky[2]);
     expect(roomIbl(Number.NaN, Number.NaN).intensity).toBe(0);
+  });
+
+  it('moves its intensity with the lamp while it fades: mid-fade the same number the settled bands come with', () => {
+    for (const [lamp, aperture] of [[0, 0], [1, 0], [0, 1], [0.5, 0], [0.25, 0.6], [LAMP_CUT_IN, 1], [0.9, 0]] as const) {
+      expect(roomIblIntensity(lamp, aperture), `lamp ${lamp}, aperture ${aperture}`).toBe(roomIbl(lamp, aperture).intensity);
+    }
+    expect(roomIblIntensity(0.5, 0)).toBeCloseTo(0.22, 12);
+    expect(roomIblIntensity(Number.NaN, 2)).toBe(0.03);
   });
 
   it('lets the sky in only through an open sash and an open curtain', () => {

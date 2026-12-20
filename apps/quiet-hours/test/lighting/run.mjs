@@ -21,7 +21,7 @@
  *   follow the shared level, it is exactly off at 0, and at most one light
  *   casts shadows;
  * - the picture follows the light: for each viewpoint the room gets brighter
- *   from lamp off to half to full, the sash and the curtain gate the sky's
+ *   from lamp off to full (the lamp hangs on a rocker), the sash and the curtain gate the sky's
  *   light, and the evening sky keeps its tone in the window;
  * - with the lamp off the room is darkness, not a muted grey: seen from the
  *   entrance the frame outside the window stays dark while the sky in the
@@ -259,11 +259,11 @@ try {
   /** A statistic of the frame without the window's rectangle: the room around the sky, as the entrance sees it. */
   const outside = (name, stat) => captures.find((entry) => entry.name === name)?.image.outside[stat];
 
-  // 1. The shared lamp at three levels, seen from the floor and from the upper berth.
+  // 1. The shared lamp on its rocker, off and full, seen from the floor and from the upper berth.
   await viewpoint('standing');
-  // The switch advances a quarter and wraps to zero; the light may change once every two seconds.
+  // The switch swaps the lamp's state; the light may change once every two seconds.
   const presses = [];
-  for (const [level, count, label] of [[0, 1, 'off'], [0.5, 2, 'half'], [1, 2, 'full']]) {
+  for (const [level, count, label] of [[0, 1, 'off'], [1, 1, 'full']]) {
     for (let index = 0; index < count; index += 1) { await sleep(2300); presses.push(await press('light_switch')); }
     const floor = await capture(`entrance-lamp-${label}`, 'standing');
     check(`entrance: lamp at ${level}`, Math.abs(lamp(floor) / 36 - level) < 0.02, { spot: lamp(floor) });
@@ -273,7 +273,7 @@ try {
     await viewpoint('floor');
     await viewpoint('standing');
   }
-  check('every switch press was accepted', presses.length === 5 && presses.every((entry) => entry.pressed && entry.notices.length === 0), presses);
+  check('every switch press was accepted', presses.length === 2 && presses.every((entry) => entry.pressed && entry.notices.length === 0), presses);
   if (process.env.QH_LIGHTING_ONLY) console.log(JSON.stringify(presses));
 
   if (!process.env.QH_LIGHTING_ONLY) {
@@ -316,7 +316,7 @@ try {
 
   // 4. The pictures.
   for (const [place, view] of [['entrance', 'entrance-lamp'], ['upper berth', 'upper-lamp']]) {
-    check(`${place}: picture brightens off < half < full`, mean(`${view}-off`) < mean(`${view}-half`) && mean(`${view}-half`) < mean(`${view}-full`), { off: mean(`${view}-off`), half: mean(`${view}-half`), full: mean(`${view}-full`) });
+    check(`${place}: picture brightens off < full`, mean(`${view}-off`) < mean(`${view}-full`), { off: mean(`${view}-off`), full: mean(`${view}-full`) });
   }
   check('the sky alone reaches the picture: with the sash open its patch lightens the dark room, with the sash shut or the curtain drawn nothing does', outside('entrance-sky-only', 'mean') > outside('entrance-lamp-off', 'mean') + 0.005 && ['window-night-sash-shut', 'window-sky-curtain-drawn'].every((name) => mean(name) <= 0.05), { sashShut: outside('entrance-lamp-off', 'mean'), sashOpen: outside('entrance-sky-only', 'mean'), night: mean('window-night-sash-shut'), drawn: mean('window-sky-curtain-drawn') });
   // The evening sky keeps its tone: never a white rectangle in the window, seen from the entrance.
@@ -330,12 +330,12 @@ try {
   check('the room\'s image-based light follows the lamp and is gone with it off',
     captures.every((entry) => entry.state.ibl !== null)
       && captures.filter((entry) => lamp(entry) > 0).every((entry) => entry.state.ibl >= 0.2 && entry.state.ibl <= 0.6)
-      && iblOf('entrance-lamp-full') > iblOf('entrance-lamp-half') && iblOf('entrance-lamp-half') > iblOf('entrance-lamp-off')
+      && iblOf('entrance-lamp-full') > iblOf('entrance-lamp-off')
       && captures.filter((entry) => lamp(entry) === 0 && daylight(entry) === 0).every((entry) => entry.state.ibl === 0)
       && iblOf('entrance-sky-only') > 0 && iblOf('entrance-sky-only') <= 0.1
       && iblOf('entrance-sky-only') > iblOf('window-night-sash-shut'),
-    ['off', 'half', 'full'].map((suffix) => [suffix, iblOf(`entrance-lamp-${suffix}`)]).concat([['night', iblOf('window-night-sash-shut')], ['sky', iblOf('entrance-sky-only')]]));
-  for (const suffix of ['off', 'half', 'full']) {
+    ['off', 'full'].map((suffix) => [suffix, iblOf(`entrance-lamp-${suffix}`)]).concat([['night', iblOf('window-night-sash-shut')], ['sky', iblOf('entrance-sky-only')]]));
+  for (const suffix of ['off', 'full']) {
     const entrance = captures.find((entry) => entry.name === `entrance-lamp-${suffix}`);
     const upper = captures.find((entry) => entry.name === `upper-lamp-${suffix}`);
     check(`glare at the upper berth is stronger than at the entrance (${suffix})`, (upper.state.glare.opacity ?? 0) > (entrance.state.glare.opacity ?? 0) || suffix === 'off', { entrance: entrance.state.glare, upper: upper.state.glare });

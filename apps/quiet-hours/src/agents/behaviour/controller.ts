@@ -8,6 +8,7 @@ import { HUMAN_ACTOR_ID, LIMITS } from '../../simulation/types.js';
 import type { ActionCommand, ActorId, AgentState, Composition, IntentionKind, PreferenceKey, Preferences, ReasonCode, SharedControl, Vec3, WorldEvent, WorldState } from '../../simulation/types.js';
 import type { AgentHost, BehaviourLogEntry, SalientReason } from '../../runtime/contracts.js';
 import { effectivePreferences, RuleActivationEdges } from '../cognition/rules.js';
+import { lampOn } from '../../environment/room/lighting.js';
 import { heardSounds, perceivedLight } from '../observation.js';
 
 /** `addressee`: the body a raised voice or flare is aimed at. `expected`: the refusal a plan is put in for, so that a wait is on record. */
@@ -148,7 +149,7 @@ export class BehaviourController {
     if (actor.motion || now - this.lastCommandMs < LIMITS.behaviourCooldownMs) return;
     this.events = events;
     let plan: Plan | null = null;
-    // A strong want of light comes before the composition a body is busy with.
+    // A lamp the wrong way for its body comes before the composition the body is busy with.
     const urgent = composition !== null && this.urgentLight(state, actor, events);
     // A lit flare goes out first; a guest asked to leave goes before it answers anybody; an answer to its own raised voice ends its wait; a body spoken to answers before it goes on with its own affairs.
     const answer = this.flareFrom !== null ? null : this.answeredWait();
@@ -554,11 +555,18 @@ export class BehaviourController {
     return step ? { ...step, channel: 'storage' } : null;
   }
 
-  /** A strong mismatch between the light a body wants and the light on its surface comes before whatever composition it is busy with. */
+  /**
+   * A strong want of light that the switch can answer comes before whatever composition a body is
+   * busy with: the lamp is the wrong way for it. A body that is itself composing the lamp is
+   * hurried only by another body undoing it twice.
+   */
   private urgentLight(state: WorldState, actor: AgentState, events: readonly WorldEvent[]): boolean {
     const now = state.simulationTimeMs;
     const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events });
-    return Math.max(this.contests.get('ceiling_light')?.quietUntil ?? 0, this.lightRestUntil) <= now && Math.abs(prefs.illumination - perceivedLight(state, this.actorId, now)) > LIMITS.driveDeadband + 0.05;
+    if (Math.max(this.contests.get('ceiling_light')?.quietUntil ?? 0, this.lightRestUntil) > now || Math.abs(prefs.illumination - 0.5) <= LIMITS.driveDeadband) return false;
+    if (actor.profile.composition?.light?.target === 'ceiling_light') return (this.contests.get('ceiling_light')?.reversions ?? 0) >= 2;
+    // Only the switch can answer: with the lamp already on the side the body wants, the shade it rests in is its own.
+    return Math.abs(prefs.illumination - perceivedLight(state, this.actorId, now)) > LIMITS.driveDeadband + 0.05 && lampOn(state.controls.ceiling_light) !== (prefs.illumination >= 0.5);
   }
 
   /**
@@ -591,14 +599,25 @@ export class BehaviourController {
     return wait(WAIT_REST_MS);
   }
 
-  /** The light a body wants against the light on its surface: the first drive, and the only one that interrupts a composition. */
+  /**
+   * The light a body wants against the light on its surface: the first drive, and the only one
+   * that interrupts a composition. The switch is a rocker: a body that wants the lamp dark or
+   * lit presses it to exactly that and then leaves it, and a body composing the lamp leaves it to
+   * the composition for as long as that lasts.
+   */
   private lightDrive(state: WorldState, actor: AgentState, events: readonly WorldEvent[]): Plan | null {
-    const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events }), deadband = LIMITS.driveDeadband, now = state.simulationTimeMs;
+    const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events }), now = state.simulationTimeMs;
     const contest = this.contests.get('ceiling_light');
-    if (Math.max(contest?.quietUntil ?? 0, this.lightRestUntil) > now || Math.abs(prefs.illumination - 0.5) <= deadband) return null;
+    if (Math.max(contest?.quietUntil ?? 0, this.lightRestUntil) > now || Math.abs(prefs.illumination - 0.5) <= LIMITS.driveDeadband) return null;
     const perceived = perceivedLight(state, this.actorId, now);
     if (contest && contest.reversions >= 2) return this.settle('ceiling_light', contest, state, prefs, perceived, now);
-    if (Math.abs(prefs.illumination - perceived) <= deadband) return null;
+    // A body composing the shared lamp has said what it wants of it: the lamp is the composition's while it lasts.
+    if (actor.profile.composition?.light?.target === 'ceiling_light') return null;
+    if (Math.abs(prefs.illumination - perceived) <= LIMITS.driveDeadband) return null;
+    // The rocker has two states, on from half up and off below; with the lamp already that way, a
+    // press would only undo it, whatever the light that reaches this body.
+    const wanted = prefs.illumination >= 0.5;
+    if (lampOn(state.controls.ceiling_light) === wanted) return null;
     // The switch is one place in a crowded corner. Somebody standing where this body would have to stand is not its failure and not its answer: counted, until it has lasted long enough to do without the switch.
     const switchAnchor = ANCHORS.find((item) => item.control === 'ceiling_light')!;
     if (!actorCanReach(state, this.actorId, switchAnchor.position)) {
@@ -609,7 +628,7 @@ export class BehaviourController {
         if (now - this.lightRefusedMs >= LIGHT_LOCKOUT_MS) return this.withoutSwitch(state, actor, prefs, perceived, now);
       }
     } else this.lightRefusedMs = -1;
-    return this.reach(state, { action: 'SET_LIGHT', target: 'ceiling_light', value: prefs.illumination }, 'ceiling_light', 'illumination', 'drive');
+    return this.reach(state, { action: 'SET_LIGHT', target: 'ceiling_light', value: wanted ? 1 : 0 }, 'ceiling_light', 'illumination', 'drive');
   }
 
   /**

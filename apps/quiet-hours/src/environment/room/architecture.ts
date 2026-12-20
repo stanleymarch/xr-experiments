@@ -54,21 +54,23 @@ export function buildArchitecture(m: RoomMaterials): Architecture {
   const leafWidth = dx[1] - dx[0] - 0.008, side = ROOM.door.hingeX === dx[1] ? -1 : 1, lt = ROOM.door.leafThickness;
   const leaf = placedBox('room-door-leaf', { x: side * leafWidth / 2, y: ROOM.door.height / 2, z: 0 }, { x: leafWidth, y: ROOM.door.height - 0.008, z: lt }, m.door); leaf.castShadow = true;
   door.add(leaf);
-  // A steel door as in the room: one flat graphite leaf; a long stainless pull plate, and a lever
-  // over a key cylinder on each face. The room-side lever is the hold (local -z faces the room).
-  const far = leafWidth - 0.085, out = (face: number) => face * (lt / 2 + 0.006);
-  const lever = (face: number, name: string) => placedBox(name, { x: side * (far - 0.055), y: 1.02, z: face * (lt / 2 + 0.03) }, { x: 0.13, y: 0.02, z: 0.05 }, m.steel);
-  const faces = [-1, 1], levers = faces.map((face) => lever(face, face < 0 ? 'door_handle' : 'room-door-lever'));
+  // A steel door as in the room: one flat graphite leaf; a long stainless pull plate on its corridor
+  // face, and a lever over a key cylinder on each face. The room-side lever is the hold, the mesh a
+  // hand or a ray takes. placedBox and the batch both take layout axes, where the room is +z: the
+  // hold has to come out on the room's face, in sight of the hand and of its own glow.
+  const far = leafWidth - 0.085, rose = lt / 2 + 0.006, grip = lt / 2 + 0.03;
+  const lever = { x: 0.13, y: 0.02, z: 0.05 };
   const hardware = new GeometryBatch(), locks = new GeometryBatch();
-  hardware.box({ x: side * far, y: 1.38, z: out(-1) }, { x: 0.034, y: 0.3, z: 0.012 }, m.steel);
-  for (const [index, face] of faces.entries()) {
-    hardware.box({ x: side * far, y: 1.02, z: out(face) }, { x: 0.05, y: 0.05, z: 0.012 }, m.steel);
-    locks.box({ x: side * far, y: 0.93, z: out(face) }, { x: 0.028, y: 0.028, z: 0.012 }, m.brass);
-    if (face > 0) hardware.box({ x: side * (far - 0.055), y: 1.02, z: face * (lt / 2 + 0.03) }, { x: 0.13, y: 0.02, z: 0.05 }, m.steel);
-    else door.add(levers[index]);
+  hardware.box({ x: side * far, y: 1.38, z: -rose }, { x: 0.034, y: 0.3, z: 0.012 }, m.steel);
+  for (const toward of [1, -1]) {
+    hardware.box({ x: side * far, y: 1.02, z: toward * rose }, { x: 0.05, y: 0.05, z: 0.012 }, m.steel);
+    locks.box({ x: side * far, y: 0.93, z: toward * rose }, { x: 0.028, y: 0.028, z: 0.012 }, m.brass);
   }
+  // The corridor-side lever goes with the rest of the hardware: from inside the room nobody takes it.
+  hardware.box({ x: side * (far - 0.055), y: 1.02, z: -grip }, lever, m.steel);
+  const hold = placedBox('door_handle', { x: side * (far - 0.055), y: 1.02, z: grip }, lever, m.steel);
+  door.add(hold);
   door.add(hardware.finish('room-door-hardware')); door.add(locks.finish('room-door-locks')); root.add(door);
-  const handle = levers[0];
   const sash = new Group(); sash.name = 'room-window-sash'; const sp = toScene({ x: wx[0] + 0.05, y: wy[0] + 0.05, z: d }); sash.position.set(sp.x, sp.y, sp.z);
   const sw = wx[1] - wx[0] - 0.1, sh = wy[1] - wy[0] - 0.1;
   const sashBatch = new GeometryBatch();
@@ -98,5 +100,5 @@ export function buildArchitecture(m: RoomMaterials): Architecture {
   corridor.box({ x: 1.04, y: -0.035, z: -0.8 }, { x: 1.65, y: 0.06, z: 1.6 }, m.corridor);
   corridor.box({ x: 1.04, y: 1.2, z: -1.6 }, { x: 1.65, y: 2.4, z: 0.08 }, m.corridor);
   root.add(corridor.finish('room-corridor'));
-  return { root, door, sash, curtain, curtainPanel: panel, curtainGeometries, interactions: { door_handle: handle, window_latch: latch, curtain_pull: pull } };
+  return { root, door, sash, curtain, curtainPanel: panel, curtainGeometries, interactions: { door_handle: hold, window_latch: latch, curtain_pull: pull } };
 }

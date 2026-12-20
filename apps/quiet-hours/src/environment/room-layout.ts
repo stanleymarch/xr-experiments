@@ -148,14 +148,17 @@ export const ROOM = {
     postSize: 0.07,
     frameThickness: 0.06,
     /**
-     * The ladder hung on the bunk's aisle side by its foot, where a climber in
-     * the aisle takes it: two uprights of the rail stock in the plane of the
-     * guard rails, from the floor to the mattress-level rail, and flat treads
-     * between them that run out into the aisle for a foot. The guard rail above
-     * stays whole, as on the room's own bunk. `x` is that plane (buildFurniture
-     * puts the aisle rails at `x[0] + 0.035` too); the climb volume uses it.
+     * The bunk's own ladder, as in the room: at the foot, on the aisle side,
+     * where a climber in the aisle takes it. One upright stands at `z[0]` in
+     * the plane of the guard rails; the far side of the ladder is the bunk's
+     * foot post on the aisle (`z[1]`), which the furniture builds as the
+     * ladder's second upright. Four flat boards run between them out into the
+     * aisle for a foot. The mattress-level rail stops at the upright, so the
+     * ladder is an opening; only the guard rail above runs on across it, the
+     * handhold at the top. `x` is that plane (buildFurniture puts the aisle
+     * rails at `x[0] + 0.035` too); the climb volume uses it.
      */
-    ladder: { z: [1.8, 2.19] as [number, number], x: 1.335, rungs: 4 },
+    ladder: { z: [1.885, 2.265] as [number, number], x: 1.335, rungs: 4 },
   },
   farBed: {
     x: [0.15, 2.15] as [number, number],
@@ -482,6 +485,13 @@ export const VIEWPOINTS: readonly ViewpointDef[] = [
   // the visitor's reach: both hang over the far bed, a metre past the aisle's end.
   // It faces the window, so the sash and the curtain start under the aim.
   { id: 'window_bed', stance: 'lower_bed', eyes: v(0.95, 1.08, 2.78), yaw: 0, seated: true },
+  // At the foot of the bunk ladder, facing its boards: the aim starts on a rail, and from here one
+  // press climbs. A climb is the whole body's, so the visitor stands.
+  { id: 'ladder', stance: 'floor', eyes: v(0.86, 1.6, 2.075), yaw: 1.95, pitch: -0.35, seated: false },
+  // In the aisle abreast of the first nightstand, looking down at its drawer: the handle starts under
+  // the aim, within a stooped body's reach. From the doorway a look straight down draws the drawers
+  // under the safety panel, where no cursor reaches them.
+  { id: 'nightstands', stance: 'floor', eyes: v(0.93, 1.6, 1.45), yaw: -Math.PI / 2, pitch: -1.2, seated: false },
   { id: 'upper_bed', stance: 'upper_bed', eyes: v(1.68, 2.05, 1.05), yaw: -Math.PI / 2, seated: true },
 ];
 

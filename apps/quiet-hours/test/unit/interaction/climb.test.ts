@@ -8,7 +8,7 @@ import { ROOM, VIEWPOINTS } from '../../../src/environment/room-layout.js';
 import { LADDER_X, ladderParts } from '../../../src/environment/room/ladder.js';
 import { humanFits } from '../../../src/interaction/walk.js';
 import {
-  CLIMB, ClimbHold, climbDriver, climbLimits, climbPull, climbStep, descentStep, reachesBerth, releaseTarget,
+  CLIMB, ClimbHold, TRAVERSE, climbDriver, climbLimits, climbPull, climbStep, descentStep, ladderInLook, ladderTrip, reachesBerth, releaseTarget, traverseStep,
 } from '../../../src/interaction/climb.js';
 import type { Vec3 } from '../../../src/simulation/types.js';
 
@@ -36,7 +36,7 @@ describe('climb limits', () => {
   it('confines the body to the ladder footprint and opens the berth side only above the guard rail', () => {
     const l = limits();
     expect(CLIMB.footprint.x).toEqual([LADDER_X - 0.45, ROOM.bunk.x[0] + 0.35]);
-    expect(CLIMB.footprint.z).toEqual([ROOM.bunk.ladder.z[0] - 0.03, ROOM.bunk.ladder.z[1] + 0.03]);
+    expect(CLIMB.footprint.z).toEqual([ROOM.bunk.ladder.z[0] - 0.03, ROOM.bunk.ladder.z[1] + 0.035]);
     expect(l.ledge.clearY).toBeCloseTo(ROOM.bunk.railY + 0.035 + 0.12 - 1.6);
     expect(l.ledge.rect.x[0]).toBe(ROOM.bunk.x[0]);
   });
@@ -326,9 +326,92 @@ describe('the ladder parts a hand holds', () => {
       expect(rung.position.z - rung.size.z / 2).toBeGreaterThan(ROOM.bunk.ladder.z[0]);
       expect(rung.position.z + rung.size.z / 2).toBeLessThan(ROOM.bunk.ladder.z[1]);
     }
-    expect(rungs.map((rung) => rung.position.y.toFixed(3))).toEqual(['0.280', '0.620', '0.960', '1.300']);
+    expect(rungs.map((rung) => rung.position.y.toFixed(3))).toEqual(['0.300', '0.600', '0.900', '1.200']);
     // The top tread is taken from the one below it: chest height, within an arm's reach.
     expect(rungs.at(-1)!.position.y).toBeGreaterThan(1);
     expect(rungs.at(-1)!.position.y).toBeLessThan(1.4);
+  });
+});
+
+describe('the climb taken with E on the page', () => {
+  const foot = CLIMB.foot;
+  const upper = VIEWPOINTS.find((view) => view.id === 'upper_bed')!;
+  /** The origin that seats the eyes where the upper berth's viewpoint has them. */
+  const landing: Vec3 = { x: upper.eyes.x, y: upper.eyes.y - TRAVERSE.eye, z: upper.eyes.z };
+  const between = (a: Vec3, b: Vec3, tolerance = 0.005) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) <= tolerance;
+  /** The origin's path over one trip, a frame at a time, until the last corner is reached. */
+  function trip(up: boolean, frameSeconds: number, start: Vec3): { path: Vec3[]; done: boolean } {
+    let position = start, ahead = ladderTrip(up), done = false;
+    const path: Vec3[] = [position];
+    for (let frame = 0; frame < 60 * 120 && !done; frame += 1) {
+      const step = traverseStep(position, ahead, frameSeconds);
+      position = step.position;
+      ahead = step.corners;
+      done = step.done;
+      path.push(position);
+    }
+    return { path, done };
+  }
+  /** The longest move any single frame carries the origin. */
+  const longest = (path: Vec3[]) => Math.max(...path.slice(1).map((point, index) => Math.hypot(point.x - path[index].x, point.y - path[index].y, point.z - path[index].z)));
+  /** The samples spent on the boards: above the floor and below the berth. */
+  const boards = (path: Vec3[]) => path.filter((point) => point.y > 0.01 && point.y < landing.y - 0.01);
+
+  it('up: to the foot, straight up the boards, then over the rail onto the berth, at a climber\'s pace', () => {
+    const { path, done } = trip(true, 1 / 60, { x: foot.x - 0.23, y: 0, z: foot.z });
+    expect(done, 'the trip ends').toBe(true);
+    expect(path.at(-1)).toEqual(landing);
+    // A deliberate climb of some five seconds, not a cut.
+    expect(path.length - 1).toBeGreaterThan(4 * 60);
+    expect(path.length - 1).toBeLessThan(8 * 60);
+    // No frame carries the origin further than its pace allows: nothing jumps.
+    expect(longest(path)).toBeLessThan(TRAVERSE.level / 60 + 1e-6);
+    // The boards are climbed straight up over the ladder's foot.
+    expect(boards(path).length).toBeGreaterThan(60);
+    for (const point of boards(path)) expect(between(point, { x: foot.x, y: point.y, z: foot.z })).toBe(true);
+    // The eyes are level with the berth while the body is still over the foot: only then does it cross onto the berth.
+    const top = path.findIndex((point) => point.y >= landing.y - 0.005);
+    expect(between(path[top], { x: foot.x, y: landing.y, z: foot.z })).toBe(true);
+  });
+
+  it('down: off the berth to the ladder\'s top at its height, straight down the boards, and out at the foot', () => {
+    const { path, done } = trip(false, 1 / 60, landing);
+    expect(done, 'the trip ends').toBe(true);
+    expect(path.at(-1)).toEqual({ x: foot.x, y: foot.y, z: foot.z });
+    expect(longest(path)).toBeLessThan(TRAVERSE.level / 60 + 1e-6);
+    expect(boards(path).length).toBeGreaterThan(60);
+    for (const point of boards(path)) expect(between(point, { x: foot.x, y: point.y, z: foot.z })).toBe(true);
+    // The body keeps the berth's height until it is over the ladder's top.
+    const firstDown = path.findIndex((point) => point.y < landing.y - 0.005);
+    expect(between(path[firstDown - 1], { x: foot.x, y: landing.y, z: foot.z })).toBe(true);
+  });
+
+  it('a long frame carries the climb no further than a tenth of a second of it, so a stalled tab cannot finish the climb', () => {
+    const { path, done } = trip(true, 5, { x: foot.x - 0.23, y: 0, z: foot.z });
+    expect(done, 'the trip still ends').toBe(true);
+    expect(path.at(-1)).toEqual(landing);
+    expect(longest(path)).toBeLessThanOrEqual(TRAVERSE.level * 0.1 + 1e-9);
+    expect(path.length - 1).toBeGreaterThan(40);
+  });
+
+  it('is the visitor\'s by proximity only while they look toward it', () => {
+    const look = (id: string) => {
+      const view = VIEWPOINTS.find((item) => item.id === id)!;
+      return ladderInLook(view.eyes, view.yaw, view.pitch ?? 0);
+    };
+    // Seated on the berth and facing the room, the top of the upright is 69 degrees to the right: in view, and offered.
+    expect(look('upper_bed'), 'the berth').toBe(true);
+    expect(look('ladder'), 'the ladder\'s own viewpoint').toBe(true);
+    // Beside the foot, a look straight down at a nightstand's drawer: the ladder is out of the look, and E there is no climb.
+    expect(ladderInLook({ x: 0.95, y: 1.6, z: 2.3 }, 0, -(Math.PI / 2 - 0.01)), 'down at the nightstand').toBe(false);
+    // From the foot, turned away from the boards toward the window: not offered until the visitor turns back.
+    expect(ladderInLook({ x: 0.86, y: 1.6, z: 2.075 }, 0, 0), 'the foot, facing the window').toBe(false);
+  });
+
+  it('counts a stretch as level within a centimetre of rise: the eyes come back from the scene in single precision, and the grounded origin rests a few millimetres up', () => {
+    const level = (from: Vec3, to: Vec3) => traverseStep(from, [to], 1 / 60).level;
+    expect(level({ x: 1.68, y: 0.4500000119, z: 1.05 }, { x: 1.09, y: 0.45, z: 2.075 }), 'the berth to the ladder top').toBe(true);
+    expect(level({ x: 0.86, y: 0.00695, z: 2.075 }, { x: 1.09, y: 0, z: 2.075 }), 'the floor to the ladder foot').toBe(true);
+    expect(level({ x: 1.09, y: 0.45, z: 2.075 }, { x: 1.09, y: 0, z: 2.075 }), 'down the boards').toBe(false);
   });
 });

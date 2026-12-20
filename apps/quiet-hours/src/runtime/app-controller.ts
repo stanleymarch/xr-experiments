@@ -11,6 +11,7 @@ import { FREE_ROUTER_ID } from '../inference/remote/catalog.js';
 import { createInitialState } from '../simulation/state.js';
 import { completeState, seekToTime } from '../simulation/replay.js';
 import { bunkSensations } from '../simulation/sensations.js';
+import { sampleActorPosition } from '../simulation/advance.js';
 import {
   HUMAN_ACTOR_ID,
   LIMITS,
@@ -60,6 +61,7 @@ import type {
   StoredSession,
   WorldView,
 } from './contracts.js';
+import { sameAim } from './contracts.js';
 import type {
   AudioSource,
   LocalIntel,
@@ -120,6 +122,12 @@ const disabledFeatures = (reason: string): PhysicalFeatures => ({ status: 'disab
 
 const clampCap = (cap: number): number =>
   Math.min(LIMITS.remoteSessionCapMax, Math.max(1, Math.round(cap || LIMITS.remoteSessionCapDefault)));
+
+/** The toasts that carry a verdict about the key: a new one replaces the old instead of stacking over the start screen's copy. */
+const KEY_NOTICES: Record<string, true> = {
+  'notice.remoteConnected': true, 'notice.remoteConnectedPageOnly': true, 'notice.remoteKeyUnchecked': true,
+  'notice.remoteKeyRefused': true, 'notice.remoteKeyCheckFailed': true, 'notice.remoteDisconnected': true,
+};
 
 function storedToEnvelope(stored: StoredSession): SessionEnvelope {
   return {
@@ -286,6 +294,19 @@ export class AppController implements AppBridge {
     this.notice(interactionNoticeKey(code), 'warn', { detail: detail ?? code }, 3500);
   }
 
+  /**
+   * The visitor's pose is transient and never an event (`SessionRuntime.setHumanPose`). The
+   * interface hears of it when they cross into another zone: the LAB's record then says where
+   * they are, and a climb by the ladder shows on its way, between the floor and the berth.
+   */
+  setHumanPose(pose: Parameters<SessionRuntime['setHumanPose']>[0]): void {
+    const session = this.activeSession;
+    if (!session) return;
+    const zoneBefore = session.state.human.zoneId;
+    session.setHumanPose(pose);
+    if (zoneBefore !== pose.zoneId) { this.refreshWorldView(); this.emit(true); }
+  }
+
   private refreshWorldView(): void {
     const session = this.session;
     if (!session) {
@@ -307,7 +328,8 @@ export class AppController implements AppBridge {
             kind: agent.kind,
             present: agent.present,
             zoneId: agent.zoneId,
-            position: { ...agent.position },
+            // Where the body stands in the scene: an actor under way is partway along its path, not where it set out from.
+            position: sampleActorPosition(state, agent.actorId, now),
             scale: agent.body.scale,
             form: agent.body.form,
             emitter: agent.emitter,
@@ -509,6 +531,7 @@ export class AppController implements AppBridge {
         });
         return { ok: true };
       }
+      await this.restoreRemote();
       const view = this.deps.remote.view();
       const remoteAttempts = { used: 0, cap: clampCap(options.remoteSessionCap ?? view.attemptsCap) };
       const metadata = this.makeMetadata(mode, 'live-remote', FREE_ROUTER_ID);
@@ -556,6 +579,7 @@ export class AppController implements AppBridge {
       provider = this.deps.local.provider();
       if (provider?.getStatus().state !== 'ready') return { ok: false, failure: 'model-not-ready' };
     } else if (options.intelligence === 'remote') {
+      await this.restoreRemote();
       provider = this.deps.remote.createProvider({
         sessionId: metadata.id,
         getAttemptsUsed: () => remoteAttempts.used,
@@ -848,12 +872,11 @@ export class AppController implements AppBridge {
     }
     session.agents?.dispose();
     session.unsubscribeProvider();
-    // Explicit exit ends non-local providers and clears the remote key/lock;
-    // a later remote session asks for the key again.
+    // Explicit exit ends non-local providers, which releases the remote session
+    // lock; the key stays connected for the next session, here and in this browser.
     if (session.provider && session.provider.id !== 'local') {
       void session.provider.dispose().catch(() => undefined);
     }
-    this.deps.remote.disconnect();
     this.lastEnded = {
       id: session.runtime.metadata.id,
       at: new Date().toISOString(),
@@ -962,9 +985,7 @@ export class AppController implements AppBridge {
 
   /** What the visitor's aim rests on; the interface captions it, nothing in the room depends on it. */
   setAim(aim: AimView | null): void {
-    const current = this.snapshot.aim;
-    const same = current === aim || (!!current && !!aim && current.kind === aim.kind
-      && (current.kind === 'prop' || (aim.kind === 'control' && current.anchorId === aim.anchorId && current.reachable === aim.reachable)));
+    const same = sameAim(this.snapshot.aim, aim);
     if (same) return;
     this.snapshot = { ...this.snapshot, aim };
     this.emit(true);
@@ -1101,23 +1122,46 @@ export class AppController implements AppBridge {
 
   // --- remote ------------------------------------------------------------------------
 
+  /** REMOTE was chosen or asked for again: the free catalog is read, and the key this browser saved reconnects by itself. */
   async refreshRemoteCatalog(): Promise<void> {
+    const restored = this.restoreRemote();
     try {
       await this.deps.remote.refreshCatalog();
     } catch {
       this.notice('notice.remoteCatalogUnavailable', 'warn', undefined, 6000);
     }
+    await restored;
   }
 
   async connectRemote(key: string): Promise<boolean> {
-    const ok = await this.deps.remote.connect(key).catch(() => false);
-    this.notice(ok ? 'notice.remoteConnected' : 'notice.remoteUnavailable', ok ? 'info' : 'error', undefined, 6000);
-    return ok;
+    await this.deps.remote.connect(key);
+    this.announceKey();
+    const state = this.deps.remote.view().key.state;
+    return state === 'connected' || state === 'unverified';
   }
 
   disconnectRemote(): void {
     this.deps.remote.disconnect();
-    this.notice('notice.remoteDisconnected', 'info', undefined, 4000);
+    this.keyNotice('notice.remoteDisconnected', 'info', 4000);
+  }
+
+  /** The badge under the key field is the sign of a key; one toast repeats its latest verdict. */
+  private announceKey(): void {
+    const key = this.deps.remote.view().key;
+    if (key.state === 'connected') this.keyNotice(key.saved ? 'notice.remoteConnected' : 'notice.remoteConnectedPageOnly', 'info', 6000);
+    else if (key.state === 'unverified') this.keyNotice('notice.remoteKeyUnchecked', 'warn', 8000);
+    else if (key.state === 'refused') this.keyNotice('notice.remoteKeyRefused', 'error', 6000);
+    else if (key.state === 'error') this.keyNotice('notice.remoteKeyCheckFailed', 'error', 6000);
+  }
+
+  private keyNotice(code: TranslationKey, level: NoticeLevel, ttlMs: number): void {
+    this.snapshot = { ...this.snapshot, notices: this.snapshot.notices.filter((notice) => KEY_NOTICES[notice.code] !== true) };
+    this.notice(code, level, undefined, ttlMs);
+  }
+
+  /** A key this browser saved connects again before a remote session needs one, and says so once it was checked. */
+  private async restoreRemote(): Promise<void> {
+    if (await this.deps.remote.restore()) this.announceKey();
   }
 
   setRemoteCap(cap: number): void {
@@ -1216,6 +1260,7 @@ export class AppController implements AppBridge {
       if (provider?.getStatus().state !== 'ready') return { ok: false, failure: 'model-not-ready' };
       provenance = 'live-local';
     } else if (intelligence === 'remote') {
+      await this.restoreRemote();
       const view = this.deps.remote.view();
       remoteAttempts = { used: 0, cap: clampCap(view.attemptsCap) };
       const id = newId();

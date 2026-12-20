@@ -39,11 +39,9 @@ function storage(state: WorldState, actorId: string, target: 'wardrobe' | 'drawe
     ? applyAction(state, actorId, command, { mode: 'C', layer: 'human', humanOrigin: origin })
     : applyAction(state, actorId, command, ctx);
 }
-/** A standing visitor's hand, bent toward a control at `point` as far as a back and an arm allow. */
-const hand = (eyes: Vec3, point: Vec3): Vec3 => ({ x: eyes.x, y: Math.max(point.y, eyes.y - 0.75), z: eyes.z });
 /** The visitor at `eyes` opens or closes the wardrobe, reaching whichever handle is nearest. */
 function visitorWardrobe(state: WorldState, value: 0 | 1, eyes: Vec3) {
-  return storage(state, HUMAN_ACTOR_ID, 'wardrobe', value, hand(eyes, storageHandle('wardrobe', state.controls, eyes)));
+  return storage(state, HUMAN_ACTOR_ID, 'wardrobe', value, eyes);
 }
 const AISLE_BY_THE_WARDROBE = { x: 1.1, y: 1.6, z: 0.7 }, AISLE_PAST_THE_WARDROBE = { x: 1.1, y: 1.6, z: 1.3 };
 
@@ -111,7 +109,7 @@ describe('the wardrobe and the drawers in the simulation', () => {
     arriveAt(state, B, 'floor_zone_01');
     expect(applyAction(state, B, { action: 'MOVE', target: 'floor_zone_02' }, ctx).status).toBe('accepted');
     expect(state.agents[B].motion).not.toBeNull();
-    const opened = storage(state, HUMAN_ACTOR_ID, 'drawer_b', 1, hand({ x: 0.93, y: 1.6, z: 2.0 }, storageHandle('drawer_b', state.controls)));
+    const opened = storage(state, HUMAN_ACTOR_ID, 'drawer_b', 1, { x: 0.93, y: 1.6, z: 2.0 });
     expect(opened.status, opened.event.reasonCode).toBe('accepted');
     const cut = opened.derived!.find((event) => event.action === 'MOVE' && event.actorId === B);
     expect(cut, 'the route past the drawer is stopped where the body last stood firm').toBeDefined();
@@ -144,7 +142,7 @@ describe('the wardrobe and the drawers in the simulation', () => {
     expect(applyAction(state, V, { action: 'RESIZE_BODY', value: 0.9 }, ctx).status).toBe('accepted');
     expect(planPath(state, V, 'floor_zone_02').ok).toBe(true);
     // Closed again, the aisle is everybody's.
-    expect(storage(state, HUMAN_ACTOR_ID, 'drawer_b', 0, hand({ x: 0.93, y: 1.6, z: 2.0 }, storageHandle('drawer_b', state.controls))).status).toBe('accepted');
+    expect(storage(state, HUMAN_ACTOR_ID, 'drawer_b', 0, { x: 0.93, y: 1.6, z: 2.0 }).status).toBe('accepted');
     expect(planPath(state, B, 'floor_zone_02').ok).toBe(true);
   });
 
@@ -172,7 +170,7 @@ describe('the wardrobe and the drawers in the simulation', () => {
       advanceWorld(state, motion.startTimeMs + motion.durationMs, { onDerived: (event) => events.push(event) });
     };
     const open = (actorId: string, target: 'wardrobe' | 'drawer_a' | 'drawer_b', value: 0 | 1, eyes?: Vec3): void => {
-      const result = storage(state, actorId, target, value, eyes ? hand(eyes, storageHandle(target, state.controls, eyes)) : undefined);
+      const result = storage(state, actorId, target, value, eyes);
       expect(result.status, `${actorId} ${target} ${value}: ${result.event.reasonCode ?? ''} ${result.event.reasonDetail ?? ''}`).toBe('accepted');
       events.push(result.event, ...(result.derived ?? []));
     };

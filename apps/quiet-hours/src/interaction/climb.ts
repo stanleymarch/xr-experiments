@@ -19,7 +19,7 @@
 import { ROOM, UPPER_SEATED_ENVELOPE, VIEWPOINTS, ceilingY, rectContains } from '../environment/room-layout.js';
 import type { Rect } from '../environment/room-layout.js';
 import type { Vec3 } from '../simulation/types.js';
-import { LADDER_X } from '../environment/room/ladder.js';
+import { LADDER_X, ladderParts } from '../environment/room/ladder.js';
 
 const ladder = ROOM.bunk.ladder;
 /** The upper berth's own footprint: the ladder is hung on its aisle side. */
@@ -38,7 +38,7 @@ export const CLIMB = {
    */
   footprint: {
     x: [LADDER_X - 0.45, ROOM.bunk.x[0] + 0.35] as [number, number],
-    z: [ladder.z[0] - 0.03, ladder.z[1] + 0.03] as [number, number],
+    z: [ladder.z[0] - 0.03, ladder.z[1] + 0.035] as [number, number],
   },
   /** Eye height that clears the guard rail (rail top + head margin) before the head may cross onto the berth. */
   ledgeClearEyesY: ROOM.bunk.railY + 0.035 + 0.12,
@@ -254,4 +254,99 @@ export class ClimbHold {
     this.anchor.y = hand.y;
     this.anchor.z = hand.z;
   }
+}
+
+/**
+ * The desktop visitor's climb. A page has no hands: the aim takes the ladder
+ * and one press is the whole trip, up the boards and over the rail onto the
+ * berth, or back down, at the pace of a deliberate climb. Its corners are the
+ * ones hands take the body through (the foot, straight up, over the rail).
+ */
+export const TRAVERSE = {
+  /** Origin speed on the boards (m/s). */
+  speed: 0.32,
+  /** Origin speed on the level: to the ladder foot, and over the rail at the top (m/s). */
+  level: 0.5,
+  /** How far from the ladder foot the ladder may be taken from (m). */
+  reach: 0.9,
+  /**
+   * How far off the look, in degrees, the top of the ladder may be and still make the ladder the
+   * visitor's by proximity: the berth's own view keeps it 69 degrees to the right, while a look
+   * straight down at a nightstand beside the ladder's foot puts it out.
+   */
+  coneDeg: 75,
+  /** A standing visitor's eye height above the origin on the desktop page (m). */
+  eye: 1.6,
+} as const;
+
+const UPPER = VIEWPOINTS.find((item) => item.id === 'upper_bed')!;
+/** The origin on the boards when the eyes are level with the berth: straight above the ladder foot. */
+function ladderTop(): Vec3 {
+  return { x: CLIMB.foot.x, y: UPPER.eyes.y - TRAVERSE.eye, z: CLIMB.foot.z };
+}
+/** The origin that puts the eyes where the upper berth's viewpoint seats them. */
+function landing(): Vec3 {
+  return { x: UPPER.eyes.x, y: UPPER.eyes.y - TRAVERSE.eye, z: UPPER.eyes.z };
+}
+
+/**
+ * The corners of a trip in layout metres, the first one being where it sets
+ * out from or arrives at: up goes the foot, the top of the boards, the landing;
+ * down takes the same corners the other way.
+ */
+export function ladderTrip(up: boolean): Vec3[] {
+  return up ? [{ ...CLIMB.foot }, ladderTop(), landing()] : [landing(), ladderTop(), { ...CLIMB.foot }];
+}
+
+/** The top of the aisle-side upright: the part of the ladder a visitor looks to, and the only one in sight from the berth. */
+export const LADDER_MARK: Vec3 = (() => {
+  const rail = ladderParts()[0];
+  return { x: rail.position.x, y: rail.position.y + rail.size.y / 2, z: rail.position.z };
+})();
+
+/**
+ * Whether the look, from `eyes` turned by layout `yaw` and pitched by `pitch` (negative down),
+ * takes in the ladder: the top of its upright lies within `TRAVERSE.coneDeg` of where the
+ * visitor looks. By proximity the ladder is offered only then.
+ */
+export function ladderInLook(eyes: Vec3, yaw: number, pitch: number): boolean {
+  const dx = LADDER_MARK.x - eyes.x, dy = LADDER_MARK.y - eyes.y, dz = LADDER_MARK.z - eyes.z;
+  const toward = Math.cos(pitch) * (Math.sin(yaw) * dx + Math.cos(yaw) * dz) + Math.sin(pitch) * dy;
+  return toward / Math.hypot(dx, dy, dz) >= Math.cos((TRAVERSE.coneDeg * Math.PI) / 180);
+}
+
+export interface TraverseStep {
+  position: Vec3;
+  /** The corners still ahead. */
+  corners: Vec3[];
+  /** True on the frame the last corner is reached. */
+  done: boolean;
+  /** True while the stretch under way is level (no climb in it). */
+  level: boolean;
+}
+
+/**
+ * One frame of the trip: toward the next corner at the stretch's pace, easing
+ * out over the last 15 cm so a corner is turned rather than hit. A corner
+ * reached within 4 mm counts as reached and is left behind. A long frame is
+ * capped at 0.1 s, so a hidden tab cannot finish the climb in one leap.
+ */
+export function traverseStep(from: Vec3, corners: Vec3[], deltaSec: number): TraverseStep {
+  const target = corners[0];
+  const dx = target.x - from.x, dy = target.y - from.y, dz = target.z - from.z;
+  const remaining = Math.hypot(dx, dy, dz);
+  // Level within a centimetre: the eyes' height comes back from the scene in single precision, and the grounded origin rests a few millimetres up.
+  const level = Math.abs(dy) < 0.01;
+  if (remaining <= 0.004) {
+    const rest = corners.slice(1);
+    return { position: { ...target }, corners: rest, done: rest.length === 0, level };
+  }
+  const speed = level ? TRAVERSE.level : TRAVERSE.speed;
+  const pace = speed * Math.min(1, Math.max(0.35, remaining / 0.15));
+  const travel = Math.min(remaining, pace * Math.min(Math.max(deltaSec, 0), 0.1));
+  const scale = travel / remaining;
+  return {
+    position: { x: from.x + dx * scale, y: from.y + dy * scale, z: from.z + dz * scale },
+    corners, done: false, level,
+  };
 }

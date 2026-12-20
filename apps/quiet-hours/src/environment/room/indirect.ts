@@ -86,8 +86,13 @@ export class RoomIndirect {
   private lights: Light[] = [];
   enabled = true;
   private baked = false;
+  /** Set while the lamp fades: the volume still holds the room the lamp has left, so nothing samples it until the next bake. */
+  private hidden = false;
   private disposed = false;
-  /** True once a bake has filled the volume and the grid is mounted under the room. */
+  /**
+   * True once a bake has filled the volume: the room is lit by the baked bounce rather than by the
+   * analytic fill, except while the volume is hidden for a fading lamp.
+   */
   get active(): boolean { return this.enabled && this.baked; }
 
   constructor(options: {
@@ -172,6 +177,7 @@ export class RoomIndirect {
     const seconds = (performance.now() - started) / 1000;
     this.scene.remove(this.grid);
     this.baked = true;
+    this.hidden = false;
     if (this.enabled) this.mount.add(this.grid);
     return seconds;
   }
@@ -179,8 +185,14 @@ export class RoomIndirect {
   /** A disabled grid is out of the scene: nothing is baked into it and no shader samples it. */
   setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (!enabled) this.grid.removeFromParent();
+    if (!enabled || this.hidden) this.grid.removeFromParent();
     else if (this.baked) this.mount.add(this.grid);
+  }
+
+  /** Takes the volume out until the next bake, which puts it back: the room it holds is no longer the room. */
+  hide(): void {
+    this.hidden = true;
+    this.grid.removeFromParent();
   }
 
   dispose(): void {

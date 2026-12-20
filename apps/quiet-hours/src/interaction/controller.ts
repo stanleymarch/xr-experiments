@@ -133,12 +133,16 @@ export function createInteractionController(world: World, host: InteractionHost)
       const up = (event: PointerEvent): void => { if (event.button === 2) this.rightDrag = false; };
       // Pointer events, not mouse events: the right press is cancelled for the relay below, and a
       // cancelled pointerdown suppresses the compatibility mouse events, mousemove included.
-      const move = (event: PointerEvent): void => {
-        if (!this.isDesktop() || !this.active || host.isPaused()
-          || (document.pointerLockElement !== canvas && !this.rightDrag)) return;
+      const look = (event: PointerEvent): void => {
         this.player.rotateY(-event.movementX * 0.0025);
         this.desktopPitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, this.desktopPitch - event.movementY * 0.0025));
         this.camera.rotation.x = this.desktopPitch;
+      };
+      // The pointer free: a drag with the right button turns the look. While the pointer is locked the
+      // relay below turns it from the trusted move itself: the event it re-dispatches carries no movement.
+      const move = (event: PointerEvent): void => {
+        if (!event.isTrusted || !this.isDesktop() || !this.active || host.isPaused() || !this.rightDrag) return;
+        look(event);
       };
       const key = (event: KeyboardEvent): void => {
         if (!this.active || event.code !== 'Escape') return;
@@ -167,6 +171,8 @@ export function createInteractionController(world: World, host: InteractionHost)
         }
         if (!event.isTrusted || document.pointerLockElement !== canvas || !this.isDesktop()) return;
         event.stopImmediatePropagation();
+        // The relayed event carries no movement, so the trusted move turns the look itself.
+        if (event.type === 'pointermove' && this.active && !host.isPaused()) look(event);
         centredPointer(event.type, event);
       };
       const lockChanged = (): void => {
@@ -417,8 +423,8 @@ export function createInteractionController(world: World, host: InteractionHost)
     }
     /**
      * On a level stretch of the trip the look turns to where the trip is heading, in step with the
-     * distance covered; on the boards it stays the visitor's own. Up: to the boards, then, over the
-     * rail, to the room the berth looks out on. Down: from the room to the boards.
+     * distance covered; on the boards it stays the visitor's own. Up: to the boards, then, in through
+     * the opening, then along the berth, to the room it looks out on. Down: from the room to the boards.
      */
     private turnAlong(trip: Traversal, step: TraverseStep, here: Vec3): void {
       if (!step.level) { trip.lookFrom = null; return; }

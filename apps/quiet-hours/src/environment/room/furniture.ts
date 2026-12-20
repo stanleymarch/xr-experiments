@@ -1,7 +1,7 @@
 import { Group, Mesh } from '@iwsdk/core';
 import { ROOM, STORAGE, toScene } from '../room-layout.js';
 import { GeometryBatch, partBoxGeometry, placedBox } from './geometry.js';
-import { ladderParts } from './ladder.js';
+import { aisleRailSpans, ladderParts } from './ladder.js';
 import type { RoomMaterials } from './materials.js';
 import type { Vec3 } from '../../simulation/types.js';
 export type StorageHandle = 'wardrobe_handle' | 'drawer_a_handle' | 'drawer_b_handle';
@@ -37,14 +37,16 @@ export function buildFurniture(m: RoomMaterials): {
     for (let i = 0; i < 13; i++) bunk.box({ x: centerX, y: y - 0.026, z: b.z[0] + 0.1 + i * (b.z[1] - b.z[0] - 0.2) / 12 }, { x: b.x[1] - b.x[0] - 2 * (b.postSize + 0.044), y: 0.032, z: 0.085 }, m.wood);
   }
   const mattressRail = b.railY - 0.15;
-  // The guard rail runs the whole length on both sides: over the ladder it is the handhold at the top.
-  for (const x of [b.x[0] + 0.035, b.x[1] - 0.035]) bunk.box({ x, y: b.railY, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
-  // The mattress-level rail stops at the ladder's upright on the aisle: between the upright and the
-  // foot post the bunk is open, and that is the way up. On the wall side it runs the whole length.
-  const mattressFrom = b.z[0] + 0.0575;
-  const aisleTo = ROOM.bunk.ladder.z[0] - 0.03;
-  bunk.box({ x: b.x[0] + 0.035, y: mattressRail, z: (mattressFrom + aisleTo) / 2 }, { x: 0.045, y: 0.07, z: aisleTo - mattressFrom }, m.wood, true);
-  bunk.box({ x: b.x[1] - 0.035, y: mattressRail, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
+  // Both long rails of the upper berth, as on the room's bunk. On the wall side each runs the whole
+  // length; on the aisle each stops at the ladder's upright, which rises to the top of the guard rail
+  // (`aisleRailSpans`): over the ladder, between the upright and the foot post, the bunk is open from
+  // the mattress up, and that is the way onto it.
+  for (const rail of [b.railY, mattressRail]) {
+    bunk.box({ x: b.x[1] - 0.035, y: rail, z: centerZ }, { x: 0.045, y: 0.07, z: b.z[1] - b.z[0] - 0.08 }, m.wood, true);
+  }
+  for (const rail of aisleRailSpans()) {
+    bunk.box({ x: b.x[0] + 0.035, y: rail.y, z: (rail.z[0] + rail.z[1]) / 2 }, { x: 0.045, y: 0.07, z: rail.z[1] - rail.z[0] }, m.wood, true);
+  }
   for (const z of [b.z[0] + 0.035, b.z[1] - 0.035]) {
     bunk.box({ x: centerX, y: b.railY, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);
     bunk.box({ x: centerX, y: mattressRail, z }, { x: b.x[1] - b.x[0] - 0.1, y: 0.07, z: 0.045 }, m.wood, true);

@@ -4,7 +4,7 @@ import { createBedding, createCurtain, createDayClothes } from '../environment/s
 import type { BeddingView, CurtainView } from '../environment/soft-goods/index.js';
 import { COLLIDERS, toScene } from '../environment/room-layout.js';
 import {
-  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_SKY_ROTATION_Y, ROOM_TEXTURE_IDS, SKY_INTENSITY, roomIbl,
+  createRoomView, ROOM_MODEL_IDS, ROOM_SKY_ID, ROOM_SKY_ROTATION_Y, ROOM_TEXTURE_IDS, SKY_INTENSITY, roomIbl, roomIblIntensity,
 } from '../environment/room/room-view.js';
 import type { QualityPreset, RoomTextures, RoomView } from '../environment/room/room-view.js';
 import { createInitialState } from '../simulation/state.js';
@@ -46,17 +46,16 @@ function installSkyEnvironment(world: World): (lamp: number, aperture: number, c
   levelRoot.getVectorView(DomeTexture, 'rotation').set([0, ROOM_SKY_ROTATION_Y, 0]);
   const first = roomIbl(0, 0);
   levelRoot.addComponent(IBLGradient, { sky: first.sky, equator: first.equator, ground: first.ground, intensity: first.intensity });
-  // Edits apply next frame. A colour change rebuilds the PMREM target, so this runs once per
-  // settled lamp state, never per frame of a fade.
+  // Edits apply next frame. A colour change rebuilds the PMREM target, so the bands move once per
+  // settled lamp state; the intensity is the lamp's own bounce and follows its fade frame by frame.
   return (lamp, aperture, colours) => {
-    const next = roomIbl(lamp, aperture);
-    // A colour change rebuilds the PMREM target; an immersive session only moves the intensity.
     if (colours) {
+      const next = roomIbl(lamp, aperture);
       levelRoot.getVectorView(IBLGradient, 'sky').set(next.sky);
       levelRoot.getVectorView(IBLGradient, 'equator').set(next.equator);
       levelRoot.getVectorView(IBLGradient, 'ground').set(next.ground);
     }
-    levelRoot.setValue(IBLGradient, 'intensity', next.intensity);
+    levelRoot.setValue(IBLGradient, 'intensity', roomIblIntensity(lamp, aperture));
   };
 }
 
@@ -133,6 +132,8 @@ export function createStage(world: World): Stage {
   for (const target of Object.keys(controls) as SharedControl[]) room.setControl(target, controls[target]);
   room.update(1, 0);
   room.bakeIndirect();
+  /** The lamp level the image-based light was last set for: it is set again only when the lamp's fade has moved it. */
+  let fadedLamp = room.lampControl;
   return {
     room, entity, indirect,
     get quality() { return quality; },
@@ -160,6 +161,9 @@ export function createStage(world: World): Stage {
     },
     update(dt, time) {
       room.update(dt, time);
+      // The image-based light is the lamp's own bounce: it follows the lamp's fade, frame by frame, so a lamp that goes out leaves no glow behind it.
+      const lamp = room.lampControl;
+      if (lamp !== fadedLamp) { fadedLamp = lamp; setRoomIbl(lamp, controls.window * controls.curtain, false); }
       soft.bedding.update(dt, time);
       soft.curtain.update(dt, time);
     },

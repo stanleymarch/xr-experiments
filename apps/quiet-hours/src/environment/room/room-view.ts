@@ -39,6 +39,7 @@ import {
   glareIntensity,
   glareTextureData,
   indirectLevels,
+  lampOn,
   lampOutput,
   lampPoolData,
   windowLight,
@@ -57,6 +58,7 @@ export {
   ROOM_SKY_ROTATION_Y,
   SKY_INTENSITY,
   roomIbl,
+  roomIblIntensity,
 } from './lighting.js';
 /** Pooled native scene-space lights, parented to root. Position via toScene(). */
 export type LocalLight = PointLight;
@@ -68,11 +70,13 @@ export interface RoomView {
   localLights: LocalLight[];
   setVeil(active: boolean): void;
   update(dt: number, time: number): void;
-  /** True while the baked irradiance volume lights the room; it replaces the analytic hemisphere fill. */
+  /** True while the baked irradiance volume stands in for the analytic hemisphere fill. */
   readonly indirect: boolean;
   /** Probes in the baked volume and the seconds the last bake took. */
   readonly probeCount: number;
   readonly lastBakeSeconds: number;
+  /** The lamp's shared control as it stands this frame (0..1): a second's fade behind the switch, so the room's bounced light can follow it. */
+  readonly lampControl: number;
   /** Soft goods that bounce light and live outside the root: the next bake copies them. */
   setIndirectExtras(roots: () => readonly Object3D[]): void;
   /** Switches the baked bounce on or off: flat sessions bake, an immersive session keeps the analytic fill. */
@@ -196,6 +200,7 @@ export function createRoomView(options: {
       indirectSeconds = indirect.bake(options.renderer, indirectSources(), architecture.door.rotation.y, indirectExtras());
       shadowDirty = true;
     }
+    lampSettled = true;
     for (const listener of settleListeners) listener();
   }
   function syncIndirect(): void {
@@ -216,6 +221,8 @@ export function createRoomView(options: {
   const elapsed: Record<SharedControl, number> = { ceiling_light: 1, curtain: 1, window: 1, door: 1, laptop_lid: 1, laptop_screen: 1, wardrobe: 1, drawer_a: 1, drawer_b: 1 };
   let camera = options.camera ?? null;
   let veilTarget = 0, disposed = false;
+  /** False from a change of the lamp until the room is baked again: meanwhile the baked volume is out and the fill carries the lamp's bounce. */
+  let lampSettled = true;
   // Object3D has no scene accessor: find the owning scene by walking up once parented.
   let scene: Scene | null = null;
   const findScene = (): Scene | null => {
@@ -251,8 +258,9 @@ export function createRoomView(options: {
     for (const [index, leaf] of furniture.leaves.entries()) leaf.rotation.y = storage.leaves[index];
     for (const [index, drawer] of furniture.drawers.entries()) drawer.position.x = storage.drawers[index];
     materials.screen.emissiveIntensity = values.laptop_screen * 0.8;
-    // The rocker rocks for whoever presses it, the visitor's hand or a body beside it.
-    fixtures.rocker.rotation.x = ROCKER_TILT.off + (ROCKER_TILT.on - ROCKER_TILT.off) * Math.min(1, Math.max(0, values.ceiling_light));
+    // The rocker has two rests and rocks at the press, for whoever presses it, the visitor's hand
+    // or a body beside it; the lamp follows at its own fade.
+    fixtures.rocker.rotation.x = lampOn(targets.ceiling_light) ? ROCKER_TILT.on : ROCKER_TILT.off;
     const lamp = lampOutput(values.ceiling_light);
     materials.bulb.emissiveIntensity = lamp.emissive;
     ceiling.intensity = lamp.light;
@@ -265,8 +273,8 @@ export function createRoomView(options: {
     if (daylight.castShadow !== daylightShadows || ceiling.castShadow !== lampShadows) shadowDirty = true;
     daylight.castShadow = daylightShadows;
     ceiling.castShadow = lampShadows;
-    // Under the baked bounce the hemisphere is off; only a room without a bake keeps the analytic fill.
-    fill.intensity = indirect.active ? 0 : lamp.ambient + throughWindow.fill;
+    // Under the baked bounce of a settled lamp the hemisphere is off. A room without a bake keeps the analytic fill, and so does a room whose lamp is fading: the volume still holds the room the lamp has left, and the fill follows the lamp frame by frame, so nothing of a lamp that is out outlives it.
+    fill.intensity = indirect.active && lampSettled ? 0 : lamp.ambient + throughWindow.fill;
     poolMaterial.opacity = ceilingPool(values.ceiling_light);
     corridor.intensity = corridorLight(values.door);
     // The one active caster re-renders its map only while a moving part is in flight.
@@ -304,6 +312,7 @@ export function createRoomView(options: {
     get indirect() { return indirect.active; },
     get probeCount() { return indirect.probeCount; },
     get lastBakeSeconds() { return indirectSeconds; },
+    get lampControl() { return values.ceiling_light; },
     bakeIndirect,
     setIndirectEnabled(on) { if (on === indirectWanted) return; indirectWanted = on; syncIndirect(); },
     setIndirectExtras(roots) { indirectExtras = roots; },
@@ -315,6 +324,8 @@ export function createRoomView(options: {
       if (next === targets[target]) return;
       starts[target] = values[target]; elapsed[target] = 0; targets[target] = next;
       if ((INDIRECT_CONTROLS as readonly SharedControl[]).includes(target)) { indirectPending = true; indirectQuiet = 0; }
+      // The lamp is the one source whose light changes without a thing in the room moving: its bounce is the fill's until the room is baked again.
+      if (target === 'ceiling_light') { lampSettled = false; indirect.hide(); }
     },
     setCamera(next) { camera = next; },
     setVeil(active) { veilTarget = active ? 1 : 0; },

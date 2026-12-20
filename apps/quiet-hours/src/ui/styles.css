@@ -251,6 +251,18 @@
 #ui-root .qh-route { display: grid; gap: var(--qh-s-1); padding: var(--qh-s-3) var(--qh-s-4); background: var(--qh-surface); border: 1px solid var(--qh-line); border-radius: var(--qh-r-panel); }
 #ui-root .qh-route strong { font: 600 14px/20px var(--qh-text-font); }
 #ui-root .qh-route span { font: 400 14px/20px var(--qh-text-font); color: var(--qh-muted); }
+/* The key's badge: under the field for as long as the block is; its icon and colour follow the key's standing. */
+#ui-root .qh-key-badge {
+  display: flex; align-items: center; gap: var(--qh-s-3); margin: 0 0 var(--qh-s-3);
+  padding: var(--qh-s-2) var(--qh-s-4); border: 1px solid currentColor; border-left-width: 4px; border-radius: var(--qh-r-control);
+  font: 600 15px/22px var(--qh-text-font); color: var(--qh-text); overflow-wrap: anywhere;
+}
+#ui-root .qh-key-badge[data-state="none"] { color: var(--qh-muted); }
+#ui-root .qh-key-badge[data-state="checking"], #ui-root .qh-key-badge[data-state="unverified"] { color: var(--qh-accent-text); }
+#ui-root .qh-key-badge[data-state="connected"] { color: var(--qh-positive); }
+#ui-root .qh-key-badge[data-state="refused"], #ui-root .qh-key-badge[data-state="error"] { color: var(--qh-negative); }
+#ui-root .qh-key-badge[data-state="checking"] .qh-icon svg { animation: qh-key-check 1.4s linear infinite; }
+@keyframes qh-key-check { to { transform: rotate(360deg); } }
 #ui-root .qh-warning {
   padding: var(--qh-s-3) var(--qh-s-4); border-left: 3px solid var(--qh-warning); border-radius: 0 var(--qh-r-panel) var(--qh-r-panel) 0;
   background: color-mix(in srgb, var(--qh-warning) 10%, transparent); font: 400 15px/24px var(--qh-text-font); color: var(--qh-lede);
@@ -367,7 +379,18 @@
 
 /* --- Notices ------------------------------------------------------------------------------- */
 #ui-root .qh-notices { position: absolute; right: var(--qh-s-4); bottom: var(--qh-s-4); display: flex; flex-direction: column; gap: var(--qh-s-2); max-width: min(440px, calc(100% - 32px)); max-height: 45vh; overflow-y: auto; pointer-events: auto; }
-#ui-root > .qh-start:not([hidden]) ~ .qh-notices { bottom: auto; top: var(--qh-s-4); }
+/* On the start screen a notice is a row above the page, in the flow of the screen: the page gives way
+   while the notice lives, so no copy and no control is covered, wherever the page is scrolled. In a
+   session the notices float over the view, as above. */
+#ui-root:has(> .qh-start:not([hidden])) { display: flex; flex-direction: column; }
+#ui-root:has(> .qh-start:not([hidden])) > .qh-start { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; }
+#ui-root:has(> .qh-start:not([hidden])) > .qh-notices {
+  order: -1; position: relative; inset: auto; flex: none; align-items: flex-end; max-width: none;
+  padding: 0 var(--qh-gutter);
+  /* The prologue's own sideways gradient, so the row reads as the top of the page. */
+  background: linear-gradient(90deg, rgba(7, 11, 23, 0.97) 0%, rgba(7, 11, 23, 0.92) 34%, rgba(7, 11, 23, 0.74) 62%, rgba(7, 11, 23, 0.46) 100%);
+}
+#ui-root:has(> .qh-start:not([hidden])) > .qh-notices > * { margin-top: var(--qh-s-4); max-width: min(440px, 100%); }
 #ui-root .qh-notices > p[role="status"], #ui-root .qh-notice {
   pointer-events: auto; padding: var(--qh-s-3) var(--qh-s-4); border: 1px solid var(--qh-line); border-radius: var(--qh-r-panel);
   background: var(--qh-panel-solid); box-shadow: var(--qh-shadow); font: 400 14px/20px var(--qh-text-font); color: var(--qh-lede); overflow-wrap: anywhere;
@@ -419,7 +442,8 @@
   #ui-root .qh-lab { inset: var(--qh-s-2); width: auto; }
   #ui-root .qh-lab header, #ui-root .qh-lab > p { padding-inline: var(--qh-s-4); }
   #ui-root .qh-notices { right: var(--qh-s-2); left: var(--qh-s-2); max-width: none; }
-  #ui-root > .qh-start:not([hidden]) ~ .qh-notices { top: var(--qh-s-2); }
+  /* A phone gives a notice the whole width; the prologue's field there is one flat dark navy. */
+  #ui-root:has(> .qh-start:not([hidden])) > .qh-notices { align-items: stretch; padding-inline: var(--qh-s-2); background: rgba(7, 11, 23, 0.97); }
 }
 @media (prefers-reduced-motion: reduce) {
   #ui-root *, #ui-root *::before, #ui-root *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

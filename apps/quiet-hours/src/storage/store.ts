@@ -25,6 +25,9 @@ type SessionRow = Pick<SessionMetadata, 'id' | 'createdAt' | 'updatedAt' | 'mode
 interface EventRow { sessionId: string; seq: number; event: WorldEvent }
 type CheckpointRow = Checkpoint & { sessionId: string };
 interface PreferenceRow { key: keyof UiPreferences; value: UiPreferences[keyof UiPreferences] }
+/** One named secret; the only one is the OpenRouter key the visitor connected and OpenRouter accepted. */
+interface SecretRow { name: string; value: string }
+const REMOTE_KEY_NAME = 'openrouter-key';
 interface MemorySession {
   row: SessionRow;
   events: Map<number, WorldEvent>;
@@ -36,6 +39,7 @@ class SessionDatabase extends Dexie {
   events: Table<EventRow, [string, number]>;
   checkpoints: Table<CheckpointRow, [string, number]>;
   preferences: Table<PreferenceRow, string>;
+  secrets: Table<SecretRow, string>;
 
   constructor() {
     super('quiet-hours', { indexedDB: globalThis.indexedDB, IDBKeyRange: globalThis.IDBKeyRange });
@@ -45,10 +49,13 @@ class SessionDatabase extends Dexie {
       checkpoints: '[sessionId+seq],sessionId',
       preferences: 'key',
     });
+    // A table of its own: no session, preference or export ever reads it.
+    this.version(2).stores({ secrets: 'name' });
     this.sessions = this.table('sessions');
     this.events = this.table('events');
     this.checkpoints = this.table('checkpoints');
     this.preferences = this.table('preferences');
+    this.secrets = this.table('secrets');
   }
 }
 
@@ -64,6 +71,7 @@ export class BrowserSessionStore implements SessionStore {
   private database: SessionDatabase | null = null;
   private sessions = new Map<string, MemorySession>();
   private preferences: UiPreferences = {};
+  private remoteKey: string | null = null;
   private queue: Promise<unknown> = Promise.resolve();
 
   async open(): Promise<void> {
@@ -80,14 +88,16 @@ export class BrowserSessionStore implements SessionStore {
     try {
       const opened = await Promise.race([database.open().then(() => true), blockedOpening]);
       if (!opened || blocked) return;
-      const [sessions, events, checkpoints, preferences] = await database.transaction('r', database.tables, () => Promise.all([
+      const [sessions, events, checkpoints, preferences, secret] = await database.transaction('r', database.tables, () => Promise.all([
         database.sessions.toArray(), database.events.toArray(), database.checkpoints.toArray(), database.preferences.toArray(),
+        database.secrets.get(REMOTE_KEY_NAME),
       ]));
       for (const row of sessions) this.sessions.set(row.id, { row, events: new Map(), checkpoints: new Map() });
       for (const row of events) this.sessions.get(row.sessionId)?.events.set(row.seq, row.event);
       for (const { sessionId, ...checkpoint } of checkpoints) this.sessions.get(sessionId)?.checkpoints.set(checkpoint.seq, checkpoint);
       const parsed = UiPreferencesSchema.safeParse(Object.fromEntries(preferences.map(({ key, value }) => [key, value])));
       if (parsed.success) this.preferences = parsed.data;
+      this.remoteKey = secret?.value ?? null;
       this.database = database;
       database.on('versionchange', () => this.fallBack());
       database.on('close', () => { if (this.database === database) this.database = null; });
@@ -277,6 +287,27 @@ export class BrowserSessionStore implements SessionStore {
       this.preferences = { ...this.preferences, ...clean };
       const rows = Object.entries(clean).map(([key, value]) => ({ key: key as keyof UiPreferences, value }));
       if (rows.length) await this.persist((database) => database.preferences.bulkPut(rows));
+    }, undefined);
+  }
+
+  /** The OpenRouter key this browser was asked to remember; null when none is. */
+  readRemoteKey(): Promise<string | null> {
+    return this.schedule(() => this.remoteKey, null);
+  }
+
+  /** Remembers the key; false when it could only be kept for this page. */
+  writeRemoteKey(key: string): Promise<boolean> {
+    return this.schedule(async () => {
+      this.remoteKey = key;
+      await this.persist((database) => database.transaction('rw', database.secrets, () => database.secrets.put({ name: REMOTE_KEY_NAME, value: key })));
+      return this.isPersistent();
+    }, false);
+  }
+
+  forgetRemoteKey(): Promise<void> {
+    return this.schedule(async () => {
+      this.remoteKey = null;
+      await this.persist((database) => database.transaction('rw', database.secrets, () => database.secrets.delete(REMOTE_KEY_NAME)));
     }, undefined);
   }
 

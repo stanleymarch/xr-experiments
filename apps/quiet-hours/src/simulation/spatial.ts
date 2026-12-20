@@ -130,8 +130,22 @@ export function actorCanReach(state: WorldState, actorId: ActorId, point: Vec3):
   if (anchor) return false;
   return pointBoxDistance(point, bodyBox(actor.position, actor.body.extents)) <= LIMITS.reach + EPS;
 }
+/**
+ * Whether the visitor's hand reaches `point` from eyes at `origin`. A person
+ * bends: a drawer at knee height is out of an upright arm's reach from eyes
+ * 1.6 m up, and nobody kneels for what hangs at eye level. A point below the
+ * eyes is taken with a stooped body when it lies within 0.7 m of the feet and
+ * no lower than a stoop goes; a point at eye level or above keeps the arm's
+ * 0.85 m. What blocks the way is judged from where the stooped eyes end up:
+ * 0.35 m above the point, or at 0.8 m at the deepest, and never above the
+ * visitor's own eyes.
+ */
 export function humanCanReach(state: WorldState, origin: Vec3, point: Vec3): boolean {
-  if (!finiteVec(origin) || !finiteVec(point) || dist(origin, point) > LIMITS.humanReach + EPS) return false;
+  if (!finiteVec(origin) || !finiteVec(point)) return false;
+  const stoopReachM = 0.7, stoopLowestY = 0.15, stoopedEyeAboveM = 0.35, stoopedEyeLowestY = 0.8;
+  const stooped = point.y < origin.y && point.y >= stoopLowestY - EPS && Math.hypot(point.x - origin.x, point.z - origin.z) <= stoopReachM + EPS;
+  if (!stooped && dist(origin, point) > LIMITS.humanReach + EPS) return false;
+  const eye: Vec3 = stooped ? { x: origin.x, y: Math.min(origin.y, Math.max(point.y + stoopedEyeAboveM, stoopedEyeLowestY)), z: origin.z } : origin;
   const occluders = [
     ...COLLIDERS.filter((collider) => collider.occluder).map((collider) => collider.box),
     ...storageObstacles(state.controls),
@@ -139,8 +153,8 @@ export function humanCanReach(state: WorldState, origin: Vec3, point: Vec3): boo
   return !occluders.some((box) => {
     // Coarse furniture boxes contain their own controls; reaching a control
     // ends on that furniture rather than being occluded by its host.
-    if (pointBoxDistance(point, box) < EPS || pointBoxDistance(origin, box) < EPS) return false;
-    return segmentIntersectsBox(origin, point, box);
+    if (pointBoxDistance(point, box) < EPS || pointBoxDistance(eye, box) < EPS) return false;
+    return segmentIntersectsBox(eye, point, box);
   });
 }
 /** Whether a body with these extents would stand inside storage that is open. */

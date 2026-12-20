@@ -1,4 +1,4 @@
-import type { AppBridge, AppSnapshot, Intelligence, Language, StartOptions } from '../runtime/contracts.js';
+import type { AppBridge, AppSnapshot, Intelligence, Language, RemoteKeyState, RemoteKeyView, StartOptions } from '../runtime/contracts.js';
 import type { ExperienceMode, Survey } from '../simulation/types.js';
 import { translate, noticeText } from './i18n/index.js';
 import type { TranslationKey } from './i18n/index.js';
@@ -21,9 +21,41 @@ const ICONS = {
   shield: ['M12 3.5 5 6v5.5c0 4.3 3 7.6 7 9 4-1.4 7-4.7 7-9V6z', 'm9 12 2 2 4-4.5'],
   info: ['M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z', 'M12 11v5M12 8v.2'],
   fork: ['M6.5 4.5v13a2 2 0 0 0 2 2h1', 'M4.5 6.5a2 2 0 1 0 4 0 2 2 0 1 0-4 0z', 'M15.5 10a2 2 0 1 0 4 0 2 2 0 1 0-4 0z', 'M6.5 12c5.5 0 4-1.5 9-2'],
+  // The badge of the key: one standing, one icon; two paths each, so one slot serves them all.
+  keyNone: ['M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z', 'M8 12h8'],
+  keyCheck: ['M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z', 'M12 7.5V12l3 2'],
+  keyUnchecked: ['M5 10.5a10 10 0 0 1 3.5-2.2M15.5 8.5a10 10 0 0 1 3.5 2M8.5 13.5a6 6 0 0 1 3-1.6M14 12.3a6 6 0 0 1 1.5.9M11.3 16.3a2 2 0 0 1 1.4 0', 'm4.5 4.5 15 15'],
+  keyRefused: ['M12 4.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15z', 'm9.25 9.25 5.5 5.5M14.75 9.25l-5.5 5.5'],
+  keyError: ['M12 4 3.5 19h17z', 'M12 10v4M12 16.5v.2'],
 } as const;
 type IconName = keyof typeof ICONS;
 const SVG_NS = 'http://www.w3.org/2000/svg';
+
+export interface KeyBadge {
+  state: RemoteKeyState;
+  icon: IconName;
+  text: string;
+}
+
+const KEY_ICONS: Record<RemoteKeyState, IconName> = {
+  none: 'keyNone', checking: 'keyCheck', connected: 'shield', unverified: 'keyUnchecked', refused: 'keyRefused', error: 'keyError',
+};
+
+/** The badge under the key field: one sentence, one icon and one colour for each standing of the key. */
+export function keyBadge(key: RemoteKeyView | undefined, language: Language): KeyBadge {
+  const state = key?.state ?? 'none';
+  const reason: Record<string, string> = key?.reason === undefined ? {} : { reason: translate(language, `keyReason.${key.reason}`) };
+  let text = translate(language, `keyBadge.${state}`);
+  if (state === 'connected') {
+    if (!key?.saved) text = translate(language, 'keyBadge.connectedPageOnly');
+    if (key?.freeRemaining !== undefined) text += translate(language, 'keyBadge.quota', { remaining: key.freeRemaining });
+  } else if (state === 'unverified') {
+    text = translate(language, key?.saved ? 'keyBadge.unverifiedSaved' : 'keyBadge.unverified', reason);
+  } else if (state === 'refused') {
+    text = translate(language, 'keyBadge.refused', reason);
+  }
+  return { state, icon: KEY_ICONS[state], text };
+}
 
 /** Form drafts are local; every world/safety value comes from the bridge snapshot. */
 export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: string): UiBinding {
@@ -217,7 +249,6 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     if (intelligence.value === 'procedural') modeInputs[0].checked = true;
     else if (modeInputs[0].checked && ['local', 'remote'].includes(intelligence.value)) modeInputs[2].checked = true;
     refreshSelection();
-    if (intelligence.value === 'remote') void run(() => bridge.refreshRemoteCatalog());
     if (intelligence.value === 'local') void run(() => bridge.refreshModelStatus());
   });
 
@@ -239,16 +270,23 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   labelled('p', remoteBlock, 'remoteDisclosure');
   labelled('p', remoteBlock, 'keyPrivacy', 'qh-muted');
   const key = field(remoteBlock, 'key', 'password');
-  key.autocomplete = 'off'; key.spellcheck = false;
+  key.autocomplete = 'off'; key.spellcheck = false; key.required = true;
+  // The standing of the key, in view for as long as the block is: a toast passes, this stays.
+  const keyState = element('p', remoteBlock, 'qh-key-badge');
+  keyState.id = 'qh-key-badge';
+  const keyStateIcon = icon(keyState, 'keyNone');
+  const keyStateText = element('span', keyState);
+  key.setAttribute('aria-describedby', keyState.id);
   const remoteButtons = element('div', remoteBlock, 'qh-row');
-  action(remoteButtons, 'connect', () => {
+  const { button: connect, label: connectLabel } = build(remoteButtons, 'connect', () => {
     // Never keep a key in form state, snapshots, attributes, logs or StartOptions.
+    if (!key.reportValidity()) return;
     void run(() => {
       try { return bridge.connectRemote(key.value); }
       finally { key.value = ''; }
     });
   }, 'qh-primary');
-  action(remoteButtons, 'disconnect', () => { key.value = ''; bridge.disconnectRemote(); }, 'qh-bordered');
+  const forget = action(remoteButtons, 'disconnect', () => { key.value = ''; bridge.disconnectRemote(); }, 'qh-bordered');
   action(remoteButtons, 'refreshCatalog', () => void run(() => bridge.refreshRemoteCatalog()), 'qh-quiet');
   // OpenRouter's free router is the only route: the platform picks a free model per request.
   const route = element('div', remoteBlock, 'qh-route');
@@ -261,8 +299,8 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const cap = field(remoteBlock, 'cap', 'number');
   cap.min = '30'; cap.max = '50'; cap.step = '1'; cap.value = '30';
   listen(cap, 'change', () => { if (cap.reportValidity()) bridge.setRemoteCap(Number(cap.value)); });
-  const remoteStatus = element('p', remoteBlock);
-  const remoteLock = element('p', remoteBlock, 'qh-muted');
+  // The catalog's own failure, when it has one: the badge speaks of the key, this of the route.
+  const remoteCatalog = element('p', remoteBlock, 'qh-muted');
   const remoteSignals = checkbox(remoteBlock, 'remoteSignals');
 
   const replayBlock = section(intelligenceSection, 'replay');
@@ -362,7 +400,7 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const views = element('details', session, 'qh-hud qh-viewpoints');
   labelled('summary', views, 'viewpoints');
   const viewButtons = element('div', views, 'qh-row');
-  for (const [keyName, viewpoint] of [['standing', 'floor_standing'], ['seated', 'floor_seated'], ['door', 'door'], ['lower', 'lower_bed'], ['windowBed', 'window_bed']] as const) {
+  for (const [keyName, viewpoint] of [['standing', 'floor_standing'], ['seated', 'floor_seated'], ['door', 'door'], ['ladder', 'ladder'], ['nightstands', 'nightstands'], ['lower', 'lower_bed'], ['windowBed', 'window_bed']] as const) {
     action(viewButtons, keyName, () => bridge.setViewpoint(viewpoint), 'qh-bordered');
   }
   action(viewButtons, 'upper', () => { upperConfirmation.hidden = false; upperAccept.focus(); }, 'qh-bordered');
@@ -463,10 +501,16 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
       ...(selected === 'replay' ? { recordingId: recording.value } : {}),
     };
   }
+  /** REMOTE reached once is enough to read its catalog and to reconnect the key this browser saved. */
+  let remoteEntered = false;
   function refreshSelection(): void {
     if (intelligence.value !== 'remote') key.value = '';
     modelBlock.hidden = intelligence.value !== 'local';
     remoteBlock.hidden = intelligence.value !== 'remote';
+    if (!remoteBlock.hidden && !remoteEntered) {
+      remoteEntered = true;
+      void run(() => bridge.refreshRemoteCatalog());
+    }
     replayBlock.hidden = intelligence.value !== 'replay';
     persistPhysical.closest('label')!.hidden = intelligence.value === 'replay';
     writeText(provenanceText, translate(snapshot.language, intelligence.value === 'procedural' ? 'provenance.procedural-baseline' : intelligence.value === 'local' ? 'provenance.live-local' : intelligence.value === 'remote' ? 'provenance.live-remote' : 'replayDetail'));
@@ -495,13 +539,15 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   function updateAim(): void {
     const aimed = snapshot.aim;
     const desktop = snapshot.screen === 'session' && !snapshot.xrActive && !snapshot.labOpen && !snapshot.veilActive && snapshot.session?.replay !== true;
-    const state = !desktop || !aimed ? 'none' : aimed.kind === 'prop' ? 'prop' : aimed.reachable ? 'ready' : 'far';
+    const state = !desktop || !aimed ? 'none' : aimed.kind === 'prop' ? 'prop' : aimed.kind === 'ladder' ? aimed.way ? 'ready' : 'far' : aimed.reachable ? 'ready' : 'far';
     let text = '';
     if (desktop) {
       if (aimed?.kind === 'control') {
         text = translate(snapshot.language, aimed.reachable ? 'aim.ready' : 'aim.far', {
           name: translate(snapshot.language, `control.${aimed.anchorId}` as TranslationKey),
         });
+      } else if (aimed?.kind === 'ladder') {
+        text = translate(snapshot.language, aimed.way === 'up' ? 'aim.ladder.up' : aimed.way === 'down' ? 'aim.ladder.down' : 'aim.ladder.far');
       } else if (aimed?.kind === 'prop') text = translate(snapshot.language, 'aim.prop');
       else if (!snapshot.device?.touch && keysHintDue) text = translate(snapshot.language, 'aim.keys');
     }
@@ -588,8 +634,18 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     download.disabled = !model || ['downloading', 'compiling', 'initializing', 'ready'].includes(model.status.state);
     cancel.disabled = !model || !['downloading', 'compiling', 'initializing'].includes(model.status.state);
     const remote = snapshot.remote;
-    writeText(remoteStatus, remote ? `${t(`provider.${remote.status.state}`)} · ${translate(snapshot.language, 'attempts', { used: remote.attemptsUsed, cap: remote.attemptsCap })}${remote.status.detail ? `\n${remote.status.detail}` : ''}${remote.catalogError ? `\n${remote.catalogError}` : ''}` : t('remote-unavailable'));
-    writeText(remoteLock, t(remote?.lockHeld === null ? 'lockUnavailable' : remote?.lockHeld ? 'lockHeld' : 'lockMissing'));
+    const badge = keyBadge(remote?.key, snapshot.language);
+    if (keyState.dataset.state !== badge.state) {
+      keyState.dataset.state = badge.state;
+      keyStateIcon.set(badge.icon);
+    }
+    if (keyStateText.textContent !== badge.text) writeText(keyStateText, badge.text);
+    // A key in use cannot be replaced until it is forgotten; nothing to forget, nothing to press.
+    connect.disabled = badge.state === 'checking' || badge.state === 'connected';
+    forget.disabled = badge.state === 'none';
+    writeText(connectLabel, t(badge.state === 'connected' ? 'connectedLabel' : 'connect'));
+    remoteCatalog.hidden = remote?.catalogError === undefined;
+    writeText(remoteCatalog, remote?.catalogError ?? '');
     if (doc.activeElement !== cap) cap.value = String(remote?.attemptsCap ?? 30);
     const listKey = JSON.stringify(snapshot.sessions);
     if (listKey !== sessionListSignature || changedLanguage) {
@@ -644,6 +700,10 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
         snapshot.language, snapshot.session?.revision, snapshot.provider,
         records?.events.length, records?.events[records.events.length - 1]?.seq,
         records?.decisions.length, records?.behaviour.length, records?.scheduler,
+        // Where the visitor is, to a quarter of a metre and their zone: their pose is no event, and
+        // the record says where they are at the next update after they have moved.
+        snapshot.world?.human.zoneId,
+        ...(snapshot.world?.human.position ? [snapshot.world.human.position.x, snapshot.world.human.position.y, snapshot.world.human.position.z].map((value) => Math.round(value * 4)) : []),
       ]);
       if (signature !== labSignature) {
         const sections = formatLab(snapshot, records);

@@ -145,15 +145,26 @@ export interface RemoteCatalogEntry {
   structuredOutputs: boolean;
 }
 
+export type RemoteKeyState = 'none' | 'checking' | 'connected' | 'unverified' | 'refused' | 'error';
+
+/** How the OpenRouter key stands: whether a copy is saved and what OpenRouter said about it. Never the key itself. */
+export interface RemoteKeyView {
+  state: RemoteKeyState;
+  /** A copy of a key is saved in this browser's storage. */
+  saved: boolean;
+  /** Why the key is unverified or refused, as a word the interface translates. */
+  reason?: 'invalid-key' | 'rate-limit' | 'declined' | 'no-network';
+  /** Free requests OpenRouter reports for the connected key today; absent when it does not say. */
+  freeRemaining?: number;
+}
+
 export interface RemoteView {
-  status: ProviderStatus;
+  /** The standing of the key: what the badge under the key field says. */
+  key: RemoteKeyView;
   catalog: RemoteCatalogEntry[];
+  /** The free catalog's own failure, when it has one. */
   catalogError?: string;
-  attemptsUsed: number;
   attemptsCap: number;
-  keyConnected: boolean;
-  /** null when Web Locks are unavailable (quota not coordinated across tabs). */
-  lockHeld: boolean | null;
   lastResponseModel?: string;
 }
 
@@ -222,8 +233,17 @@ export interface Notice {
   ttlMs?: number;
 }
 
-/** What the visitor's aim rests on in a desktop session: a room control, within reach or not, or a loose object. */
-export type AimView = { kind: 'control'; anchorId: string; reachable: boolean } | { kind: 'prop' };
+/** What the visitor's aim rests on in a desktop session: a room control, within reach or not; the bunk ladder, with the way it would take the visitor or none when they are too far from it; or a loose object. */
+export type AimView = { kind: 'control'; anchorId: string; reachable: boolean } | { kind: 'ladder'; way: 'up' | 'down' | null } | { kind: 'prop' };
+
+/** Whether two aims caption the same thing: the interface is redrawn only when what the visitor aims at changes. */
+export function sameAim(a: AimView | null, b: AimView | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.kind === 'prop') return true;
+  if (a.kind === 'control') return b.kind === 'control' && a.anchorId === b.anchorId && a.reachable === b.reachable;
+  return b.kind === 'ladder' && a.way === b.way;
+}
 
 export interface AppSnapshot {
   screen: Screen;
@@ -350,7 +370,7 @@ export interface AppBridge {
   getLab(): LabView | null;
   dismissNotice(id: number): void;
 
-  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'door' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
+  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'door' | 'ladder' | 'nightstands' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
   returnToFloor(): void;
   /** Opt into the upper berth seated viewpoint; deliberate action only. */
   enterUpperBerth(): void;

@@ -201,7 +201,7 @@ export function formatLab(snapshot: AppSnapshot, lab: LabView | null): LabSectio
     const heard = observed?.observation.heard ?? [];
     const lastDecision = lab.decisions.find((decision) => decision.actorId === agent.actorId);
     sections.push({ id: `agent-${agent.actorId}`, title: agent.actorId, text: [
-      `${t('position')}: x ${agent.position.x.toFixed(2)}, y ${agent.position.y.toFixed(2)}, z ${agent.position.z.toFixed(2)} · ${agent.zoneId}`,
+      `${t('position')}: x ${agent.position.x.toFixed(2)}, y ${agent.position.y.toFixed(2)}, z ${agent.position.z.toFixed(2)} · ${agent.zoneId}${agent.moving ? ` · ${t('onTheWay')}` : ''}`,
       `${t('intention')}: ${agent.intention ?? t('none')}\n${t('source')}: ${lastDecision ? decisionSource({ layer: 'cognitive', provenance: { provider: lastDecision.provider, modelId: lastDecision.modelId } }) : t('noObservation')}`,
       `${t('preferences')}\n${PREFERENCE_KEYS.map((key) => `${t(key)}: ${agent.preferences[key].toFixed(3)}`).join('\n')}`,
       `${t('rules')}\n${text(rules)}`,

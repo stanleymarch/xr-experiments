@@ -37,6 +37,12 @@ const ACTIONS: Record<ActionType, true> = {
 /** A standing visitor at the shoulders: what a leaf or a drawer front would push through. */
 const HUMAN_EXTENTS: Vec3 = { x: 0.4, y: 1.7, z: 0.3 };
 const PROP_SIZES = { token: 0.06, cloth: 0.16, container: 0.1 } as const;
+/**
+ * The level the shared ceiling lamp takes from anybody, a hand, a body's drive, a composition or a
+ * model's word: it hangs on a rocker, so on from half up and off below, never a dim level. A body
+ * that wants dim light has its own emitter for that.
+ */
+export const rockerLevel = (level: number): 0 | 1 => (level >= 0.5 ? 1 : 0);
 /** Invitation failures that consume the intention (a later revision may raise a new one). */
 const TERMINAL_INVITE: Partial<Record<ReasonCode, true>> = { BLOCKED: true, LIMIT_VISITORS: true, DOOR_CLOSED: true, BUSY: true, CAPACITY: true };
 class Rejection extends Error {
@@ -159,7 +165,8 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       const mapping = { SET_LIGHT: ['ceiling_light', 'ceiling_light'], SET_CURTAIN: ['curtain', 'curtain'], SET_WINDOW: ['window', 'window'], SET_DOOR: ['door', 'door'], SET_LAPTOP: ['laptop', 'laptop_lid'] } as const;
       const [target, control] = mapping[command.action];
       if (command.target !== target) reject('UNKNOWN_TARGET');
-      const value = numeric(command.value, 0, 1), before = state.controls[control];
+      const asked = numeric(command.value, 0, 1), before = state.controls[control];
+      const value = control === 'ceiling_light' ? rockerLevel(asked) : asked;
       if (Math.abs(value - before) < 0.01) reject('NO_CHANGE');
       requireReach(state, actorId, control, ctx);
       if (control === 'ceiling_light' && now - state.lastLightChangeMs < LIMITS.lightMinIntervalMs - 1e-6) reject('RATE_LIMITED');
@@ -318,7 +325,9 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       if (input.audience !== 'self' && (input.audience === actorId || !state.agents[input.audience]?.present)) reject('UNKNOWN_TARGET');
       if (input.spatial && input.spatial.anchor !== 'actor' && !zoneById(input.spatial.anchor)) reject('UNKNOWN_TARGET');
       if (!input.spatial && !input.light && !input.acoustic) reject('MALFORMED_VALUE');
-      const after: Composition = { audience: input.audience, spatial: input.spatial ?? null, light: input.light ?? null, acoustic: input.acoustic ?? null, id: `comp-${String(state.counters.composition + 1).padStart(4, '0')}`, seq: event.seq, origin: originFor(ctx) };
+      // A composition of the shared lamp asks of it what anybody may, one of its two states: any other level would come back as no change every time it was due.
+      const light = input.light?.target === 'ceiling_light' ? { ...input.light, level: rockerLevel(input.light.level) } : input.light ?? null;
+      const after: Composition = { audience: input.audience, spatial: input.spatial ?? null, light, acoustic: input.acoustic ?? null, id: `comp-${String(state.counters.composition + 1).padStart(4, '0')}`, seq: event.seq, origin: originFor(ctx) };
       return [{ kind: 'composition', actorId, before: agent.profile.composition, after }];
     }
     case 'BEGIN_COHABITATION': {

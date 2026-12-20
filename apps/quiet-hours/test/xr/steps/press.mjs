@@ -25,9 +25,10 @@ export default async function run({ frame }) {
   // A held squeeze keeps that hand's pointer locked on its grab, and its ray still.
   await bridge.act('set_gamepad_state', { device, buttons: [{ index: 1, value: 0 }] });
   await bridge.act('look_at', { device, target, moveToDistance: distance });
-  await bridge.frames(4);
-  // Held across more than one drawn frame: at ~0.5 s a frame in software XR, a 250 ms press can fall between two.
-  await bridge.act('select', { device, duration: 1.5 });
+  await bridge.frames(6);
+  // Held across more than one drawn frame: at ~0.5 s a frame in software XR, a 250 ms press can fall between two;
+  // with two inhabitants about, a frame takes longer still.
+  await bridge.act('select', { device, duration: 2.5 });
   await bridge.frames(1);
   const notices = await frame.evaluate(() => [...document.querySelectorAll('.qh-notice')].map((row) => row.textContent.trim()));
   await bridge.frames(2);

@@ -1,3 +1,4 @@
+import { lampOn } from '../environment/room/lighting.js';
 import type { ActionCommand, SharedControls } from '../simulation/types.js';
 
 export const ANCHOR_COMMANDS = {
@@ -5,10 +6,14 @@ export const ANCHOR_COMMANDS = {
   curtain_pull: 'SET_CURTAIN', laptop: 'SET_LAPTOP', laptop_screen: 'SET_LOCAL_LIGHT',
   wardrobe_handle: 'SET_STORAGE', drawer_a_handle: 'SET_STORAGE', drawer_b_handle: 'SET_STORAGE',
 } as const;
-/** Apertures toggle; light levels advance by a quarter and wrap to zero. */
+/**
+ * Apertures toggle; the light switch is a rocker, so a press swaps the lamp between off and on
+ * for whoever presses it, whatever level a composition left it at; the laptop screen advances by
+ * a quarter and wraps to zero.
+ */
 export function commandForAnchor(anchorId: string, controls: SharedControls): ActionCommand | null {
   switch (anchorId) {
-    case 'light_switch': return { action: 'SET_LIGHT', target: 'ceiling_light', value: controls.ceiling_light >= 1 ? 0 : Math.min(1, controls.ceiling_light + 0.25) };
+    case 'light_switch': return { action: 'SET_LIGHT', target: 'ceiling_light', value: lampOn(controls.ceiling_light) ? 0 : 1 };
     case 'door_handle': return { action: 'SET_DOOR', target: 'door', value: controls.door >= 0.5 ? 0 : 1 };
     case 'window_latch': return { action: 'SET_WINDOW', target: 'window', value: controls.window >= 0.5 ? 0 : 1 };
     case 'curtain_pull': return { action: 'SET_CURTAIN', target: 'curtain', value: controls.curtain >= 0.5 ? 0 : 1 };

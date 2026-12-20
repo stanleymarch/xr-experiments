@@ -15,7 +15,7 @@ export interface InteractionHost {
   onNotice(code: string, detail?: string): void;
 }
 export interface InteractionController {
-  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'door' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
+  setViewpoint(id: 'floor_standing' | 'floor_seated' | 'door' | 'ladder' | 'nightstands' | 'lower_bed' | 'window_bed' | 'upper_bed'): void;
   enterUpperBerth(): void;
   returnToFloor(): void;
   reseat(): void;

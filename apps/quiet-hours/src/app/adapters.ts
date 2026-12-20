@@ -2,17 +2,19 @@
  * Integration adapters: the single implementation of each port declared in
  * `src/runtime/intelligence.ts`, each built on exactly one owned module. The
  * app controller sees the ports only. Nothing here keeps a second copy of the
- * room, and the remote credential lives no longer than its documented lifetime.
+ * room, and no view ever names the remote key: the storage layer keeps the
+ * browser's copy, the adapter keeps this page's, and nothing else does.
  */
 import { LAYOUT_VERSION } from '../environment/room-layout.js';
 import { LocalWebGPUProvider } from '../inference/local/local-webgpu-provider.js';
 import type { LocalProviderStatus } from '../inference/local/local-webgpu-provider.js';
 import { FREE_ROUTER_ID, RemoteCatalog } from '../inference/remote/catalog.js';
 import { RemoteProviderError } from '../inference/remote/errors.js';
-import { OpenRouterProvider } from '../inference/remote/openrouter-provider.js';
+import { checkOpenRouterKey, OpenRouterProvider } from '../inference/remote/openrouter-provider.js';
+import type { KeyCheckResult } from '../inference/remote/openrouter-provider.js';
 import type { RecordingDescriptor } from '../replay/index.js';
 import { createReplayProvider, listRecordings, loadRecording } from '../replay/index.js';
-import type { ModelCacheView, RemoteView } from '../runtime/contracts.js';
+import type { ModelCacheView, RemoteKeyView, RemoteView } from '../runtime/contracts.js';
 import type {
   ImportOutcome,
   LocalIntel,
@@ -31,12 +33,11 @@ import type {
   DecisionProvider,
   PhysicalFeatures,
   PhysicalSummary,
-  ProviderStatus,
   SessionEnvelope,
   Vec3,
 } from '../simulation/types.js';
 import { LIMITS } from '../simulation/types.js';
-import { importSession, openSessionStore, readPreferences, writePreferences } from '../storage/index.js';
+import { forgetRemoteKey, importSession, openSessionStore, readPreferences, readRemoteKey, writePreferences, writeRemoteKey } from '../storage/index.js';
 
 // ---------------------------------------------------------------------------
 // Local model
@@ -137,35 +138,35 @@ const KEY_PATTERN = /^[A-Za-z0-9_-]{20,200}$/u;
 const REMOTE_REQUEST = { allowFallbacks: true, reasoning: { effort: 'none' as const } };
 
 /**
- * One catalog for the page. `connect` only keeps the key in a private field;
- * a provider (and therefore any authenticated request) exists from the moment
- * a session starts until that session ends.
+ * One catalog for the page. A key is checked with OpenRouter as it is
+ * connected; one the service accepted is kept in a private field for this
+ * page and saved in this browser, where the next load finds it again. A
+ * provider (and therefore any authenticated generation) exists from the
+ * moment a session starts until that session ends.
  */
 export class RemoteIntelAdapter implements RemoteIntel {
   private readonly catalog = new RemoteCatalog();
   private readonly listeners = new Set<() => void>();
   private readonly live = new Set<OpenRouterProvider>();
+  /** The key in use this page; the copy this browser keeps lives in the storage layer alone. */
   #key = '';
-  #status: ProviderStatus = { state: 'idle' };
+  #keyView: RemoteKeyView = { state: 'none', saved: false };
+  /** Each connect or forget makes the check still in flight moot. */
+  #check = 0;
   #catalogError: string | undefined;
-  #attemptsUsed = 0;
   #attemptsCap: number = LIMITS.remoteSessionCapDefault;
-  #lockHeld: boolean | null = null;
   #lastResponseModel: string | undefined;
   #view: RemoteView | null = null;
 
   view(): RemoteView {
     if (this.#view === null) {
       this.#view = {
-        status: this.#status,
+        key: { ...this.#keyView },
         catalog: this.catalog.getModels().map((model) => ({
           id: model.id, name: model.name, structuredOutputs: model.structuredOutputs,
         })),
         ...(this.#catalogError === undefined ? {} : { catalogError: this.#catalogError }),
-        attemptsUsed: this.#attemptsUsed,
         attemptsCap: this.#attemptsCap,
-        keyConnected: this.#key !== '',
-        lockHeld: this.#lockHeld,
         ...(this.#lastResponseModel === undefined ? {} : { lastResponseModel: this.#lastResponseModel }),
       };
     }
@@ -185,24 +186,63 @@ export class RemoteIntelAdapter implements RemoteIntel {
     this.changed();
   }
 
-  async connect(key: string): Promise<boolean> {
+  async connect(key: string): Promise<void> {
     const candidate = key.trim();
-    if (!KEY_PATTERN.test(candidate)) return false;
-    // Without a free catalog there is nothing to route to; no request is ever sent.
-    if (this.catalog.getModels().length === 0) await this.refreshCatalog();
-    if (this.catalog.getModels().length === 0) return false;
-    this.#key = candidate;
-    this.#status = { state: 'idle' };
-    this.#lastResponseModel = undefined;
+    const check = ++this.#check;
+    this.#key = '';
+    let verdict: KeyCheckResult = { result: 'refused', reason: 'invalid-key' };
+    if (KEY_PATTERN.test(candidate)) {
+      this.#keyView = { state: 'checking', saved: this.#keyView.saved };
+      this.changed();
+      verdict = await checkOpenRouterKey(candidate);
+      if (check !== this.#check) return;
+    }
+    // Only a key OpenRouter accepted is saved, and only because it was just typed;
+    // a saved key the service now refuses stops being saved.
+    const stored = await readRemoteKey();
+    if (check !== this.#check) return;
+    let saved = stored !== null;
+    if (verdict.result === 'accepted' && candidate !== stored) saved = await writeRemoteKey(candidate);
+    else if (verdict.result === 'refused' && candidate === stored) {
+      await forgetRemoteKey();
+      saved = false;
+    }
+    if (check !== this.#check) return;
+    const view: RemoteKeyView = { state: 'error', saved };
+    switch (verdict.result) {
+      // Accepted, or nothing known against it for want of a network: the page may use it.
+      case 'accepted':
+        this.#key = candidate;
+        view.state = 'connected';
+        if (verdict.freeRemaining !== null) view.freeRemaining = verdict.freeRemaining;
+        break;
+      case 'unreachable':
+        this.#key = candidate;
+        view.state = 'unverified';
+        view.reason = 'no-network';
+        break;
+      case 'refused':
+        view.state = 'refused';
+        view.reason = verdict.reason;
+        break;
+    }
+    this.#keyView = view;
     this.changed();
+  }
+
+  async restore(): Promise<boolean> {
+    const stored = await readRemoteKey();
+    if (stored === null || this.#key !== '' || this.#keyView.state === 'checking') return false;
+    await this.connect(stored);
     return true;
   }
 
   disconnect(): void {
+    // Queued behind any save still in flight, the deletion lands after it.
+    this.#check += 1;
     this.#key = '';
-    this.#status = { state: 'idle' };
-    this.#lockHeld = null;
-    this.#lastResponseModel = undefined;
+    this.#keyView = { state: 'none', saved: false };
+    void forgetRemoteKey();
     this.changed();
   }
 
@@ -226,7 +266,7 @@ export class RemoteIntelAdapter implements RemoteIntel {
       getSessionCap: options.getSessionCap,
     });
     this.live.add(provider);
-    provider.subscribe((status) => this.reflect(provider, status));
+    provider.subscribe(() => this.reflect(provider));
     return provider;
   }
 
@@ -237,22 +277,20 @@ export class RemoteIntelAdapter implements RemoteIntel {
     };
   }
 
-  /** Terminal teardown: ends every live provider and forgets the key. */
+  /** Terminal teardown: ends every live provider and drops this page's copy of the key; the browser's copy stays for the next load. */
   async dispose(): Promise<void> {
     const providers = [...this.live];
     this.live.clear();
-    this.disconnect();
+    this.#check += 1;
+    this.#key = '';
     this.listeners.clear();
     await Promise.all(providers.map((provider) => provider.dispose()));
   }
 
-  private reflect(provider: OpenRouterProvider, status: ProviderStatus): void {
-    this.#status = status;
-    if (status.attemptsUsed !== undefined) this.#attemptsUsed = status.attemptsUsed;
-    if (status.attemptsCap !== undefined) this.#attemptsCap = status.attemptsCap;
-    const detail = provider.getStatus();
-    this.#lockHeld = detail.lockHeld;
-    if (detail.actualModelId !== undefined) this.#lastResponseModel = detail.actualModelId;
+  private reflect(provider: OpenRouterProvider): void {
+    const model = provider.getStatus().actualModelId;
+    if (model === undefined) return;
+    this.#lastResponseModel = model;
     this.changed();
   }
 

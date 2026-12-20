@@ -3,6 +3,9 @@
  * cohabitation, the LAB, Pause, Mute, Exit and the deliberate upper berth.
  * The simulation runs on real time; each test starts its own session.
  */
+import { ROOM, STORAGE } from '../../src/environment/room-layout.js';
+import { viewpoint } from '../../src/interaction/viewpoints.js';
+import type { Vec3 } from '../../src/simulation/types.js';
 import type { Page } from '@playwright/test';
 import sharp from 'sharp';
 import { COMPLETIONS_URL, SENTINEL_KEY, connectRemote, stubOpenRouter } from './fixtures.js';
@@ -218,5 +221,145 @@ test.describe('the desktop aim', () => {
     await ui.viewpoints(page).getByRole('button', { name: anyLanguage('standing') }).click();
     await page.mouse.move(x, y);
     await expect(ui.aim(page), 'named, and said to be out of reach').toHaveText(aimCaption('aim.far', 'control.laptop'));
+  });
+});
+
+/**
+ * Storage by hand on the desktop page. A drawer at knee height is in no authored stance's view, and
+ * the suite holds nothing of the page beyond what a person sees: the stance and the look are the
+ * authored ones, the cursor is put where the page's own camera (the project's 68-degree field) must
+ * draw a handle, and a look that has to turn is a right-drag, as the help says. The suite delivers
+ * a frame every 800 ms, so a key is held across a frame, and the LAB, which covers the aim, is read
+ * only around a press.
+ */
+/** Half the camera's vertical field, as a tangent: the field is 68 degrees tall. */
+const HALF_FIELD = Math.tan(34 * Math.PI / 180);
+/**
+ * The steps a cursor takes around a point it must land on, each a fresh pointer move: a handle is a
+ * finger wide (18 px at arm's length), and the page hovers a control only as a pointer event arrives,
+ * so a proxy still swinging into place under a cursor at rest is found by moving again.
+ */
+const STEPS: readonly (readonly [number, number])[] = [[0, 0], [4, 0], [-4, 0], [9, 0], [-9, 0], [0, 8], [0, -8], [14, 0], [-14, 0], [0, 18], [0, -18], [22, 0], [-22, 0]];
+
+/** Where the page's camera draws a layout point seen from `eyes` turned by layout `yaw` and pitched by `pitch` (negative down). */
+function drawnAt(point: Vec3, eyes: Vec3, yaw: number, pitch: number, width: number, height: number): { x: number; y: number } {
+  const forward = { x: Math.sin(yaw) * Math.cos(pitch), y: Math.sin(pitch), z: Math.cos(yaw) * Math.cos(pitch) };
+  const right = { x: Math.cos(yaw), y: 0, z: -Math.sin(yaw) };
+  const up = { x: -Math.sin(pitch) * Math.sin(yaw), y: Math.cos(pitch), z: -Math.sin(pitch) * Math.cos(yaw) };
+  const seen = { x: point.x - eyes.x, y: point.y - eyes.y, z: point.z - eyes.z };
+  const depth = seen.x * forward.x + seen.y * forward.y + seen.z * forward.z;
+  return {
+    x: width / 2 * (1 + (seen.x * right.x + seen.z * right.z) / depth / (HALF_FIELD * width / height)),
+    y: height / 2 * (1 - (seen.x * up.x + seen.y * up.y + seen.z * up.z) / depth / HALF_FIELD),
+  };
+}
+
+/** Centre of the wardrobe's door-side handle, the one a ray takes, at aperture `aperture`: it swings out into the aisle with its leaf. */
+function wardrobeHandle(aperture: number): Vec3 {
+  const config = STORAGE.wardrobe, leaf = config.leaves[0], angle = aperture * config.openAngleRad;
+  // The handle stands 2 cm off its leaf's hinge plane and hangs `leafDepth - handleInset` along the leaf (environment/room/furniture.ts).
+  const out = 0.02, along = config.leafDepth - config.handleInset;
+  return {
+    x: ROOM.wardrobe.x[1] - 0.02 + out * Math.cos(angle) + along * Math.sin(angle),
+    y: config.handleY,
+    z: leaf.hingeZ + leaf.toward * (along * Math.cos(angle) - out * Math.sin(angle)),
+  };
+}
+
+/** Centre of a nightstand's drawer handle at aperture `aperture`: it runs out into the aisle with the drawer. */
+function drawerHandle(stand: { x: [number, number]; z: [number, number] }, aperture: number): Vec3 {
+  // The handle stands 1 cm off the drawer front at 0.42 m (environment/room/furniture.ts).
+  return { x: stand.x[1] + 0.01 + STORAGE.drawer.travel * aperture, y: 0.42, z: (stand.z[0] + stand.z[1]) / 2 };
+}
+
+/** What the caption names under the aim: a control's name, or null while it is empty or keeps the hint that says nothing is. */
+async function namedUnderAim(page: Page): Promise<string | null> {
+  const caption = await ui.aim(page).textContent({ timeout: 2_500 }).catch(() => null);
+  return caption === null || caption === '' || anyLanguage('aim.keys').test(caption) ? null : caption;
+}
+
+/** Puts the cursor where the page must draw a layout point from `eyes` with layout `yaw` and `pitch`, stepping around it until a control is under the aim. */
+async function aimAt(page: Page, point: Vec3, eyes: Vec3, yaw: number, pitch: number): Promise<void> {
+  const { width, height } = page.viewportSize()!;
+  const at = drawnAt(point, eyes, yaw, pitch, width, height);
+  for (const [offsetX, offsetY] of STEPS) {
+    await page.mouse.move(at.x + offsetX, at.y + offsetY);
+    // One frame at least, so the caption answers to where the cursor is now, not to where it was.
+    await page.waitForTimeout(900);
+    if (await namedUnderAim(page) !== null) return;
+  }
+  throw new Error(`Nothing is under the aim at (${point.x}, ${point.y}, ${point.z}).`);
+}
+
+/** E held across a frame, as a finger's press is. */
+async function pressE(page: Page): Promise<void> {
+  await page.keyboard.down('KeyE');
+  await page.waitForTimeout(1000);
+  await page.keyboard.up('KeyE');
+}
+
+/** Chooses a viewpoint through its panel and folds the panel again, so it covers nothing a handle may be drawn under. */
+async function chooseViewpoint(page: Page, name: 'standing' | 'door' | 'nightstands'): Promise<void> {
+  await ui.viewpoints(page).locator(':scope > summary').click();
+  await ui.viewpoints(page).getByRole('button', { name: anyLanguage(name) }).click();
+  await ui.viewpoints(page).locator(':scope > summary').click();
+}
+
+/**
+ * How far the visitor's eyes are from a stance across the room's floor, in metres, as the LAB shows
+ * them. Height is not compared: the grounded origin rests a few millimetres above the floor.
+ */
+async function distanceFrom(page: Page, stance: Vec3): Promise<number> {
+  const { position } = (await readSnapshot(page)).world.human;
+  return Math.hypot(position.x - stance.x, position.z - stance.z);
+}
+
+test.describe('the storage by hand on the desktop', () => {
+  // Every look, step and reading waits for a frame (one every 800 ms), and each test starts its own session: twice the suite's time.
+  test.setTimeout(240_000);
+  test('the wardrobe opens with E from the door stance, and closes again by the handle of its open leaf', async ({ page }) => {
+    await openProcedural(page);
+    // Seated before the wardrobe and turned to the switch, the door stance has the handle in view, shut and open, and within reach (0.36 m).
+    // Under load a viewpoint pressed before walking is ready is refused instead of taken: the stance is taken again until the aim rests on the handle.
+    const door = viewpoint('door');
+    await expect(async () => {
+      await chooseViewpoint(page, 'door');
+      await aimAt(page, { ...wardrobeHandle(0), y: STORAGE.wardrobe.handleY + 0.035 }, door.eyes, door.yaw, door.pitch ?? 0);
+      await expect(ui.aim(page), 'the wardrobe is named, and within reach').toHaveText(aimCaption('aim.ready', 'control.wardrobe_handle'), { timeout: 5_000 });
+    }, 'the door stance is taken and the handle is under the aim').toPass({ timeout: 30_000 });
+    await pressE(page);
+    await expect.poll(async () => (await readSnapshot(page)).world.controls.wardrobe, 'the wardrobe opens').toBe(1);
+    await closeLab(page);
+    // The leaf takes a second of the page's time to swing, a frame or three here; then the steps below move the cursor until its handle rests under the aim.
+    await page.waitForTimeout(4_000);
+    await aimAt(page, { ...wardrobeHandle(1), y: STORAGE.wardrobe.handleY + 0.035 }, door.eyes, door.yaw, door.pitch ?? 0);
+    await expect(ui.aim(page), 'the open leaf is still the wardrobe').toHaveText(aimCaption('aim.ready', 'control.wardrobe_handle'));
+    await pressE(page);
+    await expect.poll(async () => (await readSnapshot(page)).world.controls.wardrobe, 'the wardrobe closes').toBe(0);
+  });
+
+  test('a nightstand drawer opens with E from the stance abreast of it, and closes again by its handle out in the aisle', async ({ page }) => {
+    await openProcedural(page);
+    // The stance abreast of the first nightstand looks down at its drawer: the handle is under the aim
+    // at once, within a stooped body's reach. Its bearings are taken from the authored stance, never
+    // from the LAB's record of the visitor: that lags a walk by up to a quarter of a metre.
+    const view = viewpoint('nightstands');
+    const { width, height } = page.viewportSize()!;
+    // Under load a viewpoint pressed before walking is ready is refused instead of taken: taken again until the aim rests on the drawer.
+    await expect(async () => {
+      await chooseViewpoint(page, 'nightstands');
+      await page.mouse.move(width / 2, height / 2);
+      await expect(ui.aim(page), 'the drawer is named, and within reach of a stooped body').toHaveText(aimCaption('aim.ready', 'control.drawer_a_handle'), { timeout: 5000 });
+    }, 'the stance is taken and the drawer is under the aim').toPass({ timeout: 30_000 });
+    await pressE(page);
+    await expect.poll(async () => (await readSnapshot(page)).world.controls.drawer_a, 'the drawer comes out').toBe(1);
+    await closeLab(page);
+    // The drawer runs out in a second of the page's time; the steps below keep moving the cursor until its handle rests under the aim.
+    await page.waitForTimeout(4_000);
+    // Out in the aisle, the handle is that much nearer the feet above it: taken where the page draws it now.
+    await aimAt(page, drawerHandle(ROOM.nightstandA, 1), view.eyes, view.yaw, view.pitch ?? 0);
+    await expect(ui.aim(page), 'the drawer out in the aisle is still the drawer').toHaveText(aimCaption('aim.ready', 'control.drawer_a_handle'));
+    await pressE(page);
+    await expect.poll(async () => (await readSnapshot(page)).world.controls.drawer_a, 'the drawer goes back in').toBe(0);
   });
 });

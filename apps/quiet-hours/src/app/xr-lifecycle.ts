@@ -63,7 +63,7 @@ export function installXrLifecycle(
       };
     },
     onHumanPose(pose) {
-      controller.activeSession?.setHumanPose(pose);
+      controller.setHumanPose(pose);
       Object.assign(frame.pose.position, pose.position);
       frame.pose.zoneId = pose.zoneId;
       frame.pose.stance = pose.stance;

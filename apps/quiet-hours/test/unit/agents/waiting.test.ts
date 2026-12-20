@@ -65,8 +65,8 @@ describe('a body in another body’s way', () => {
       expect(log.some((entry) => entry.actorId === B && entry.intention === 'hold')).toBe(false);
       expect(test.state.agents[B]).toMatchObject({ motion: { reservedZone: 'far_bed' }, body: { extents: travelExtents(B, 1, 'compact', 'entrance_zone', 'far_bed', 'posture') } });
       expect(buildObservation(test.state, B, { physical: disabled, events: test.events }).waiting).toEqual([A]);
-      // Once it is out of the aisle the way is open and the light is seen to.
-      const through = await until(test, 3000, 60_000, () => test.state.controls.ceiling_light === 0.25);
+      // Once it is out of the aisle the way is open and the light is seen to: one press of the rocker, and the lamp is out.
+      const through = await until(test, 3000, 60_000, () => test.state.controls.ceiling_light === 0);
       expect(through, 'RESIDENT//01 reaches the switch after RESIDENT//02 has given way').toBeGreaterThan(0);
       expect(test.state.agents[B].zoneId).toBe('far_bed');
       test.runtime.dispose();

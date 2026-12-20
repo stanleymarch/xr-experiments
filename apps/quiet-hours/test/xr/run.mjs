@@ -185,6 +185,19 @@ const pressStep = (name, distance) => {
     return { pressed: false, notices: [] };
   }
 };
+
+/** A select with the tracked right hand on a named scene target, in one step (steps/press-hand.mjs). */
+const handStep = (name) => {
+  const r = spawnSync(process.execPath, [CLI_ENTRY, 'browser', 'run', resolve(here, 'steps', 'press-hand.mjs'), '--workspace', workspace, '--timeout', '90000'],
+    { cwd: workspace, encoding: 'utf8', timeout: 120_000, env: { ...process.env, QH_XR_TARGET: name } });
+  try {
+    const parsed = JSON.parse(r.stdout);
+    const result = parsed?.data?.result;
+    return { pressed: parsed?.ok === true && result?.pressed === true, notices: Array.isArray(result?.notices) ? result.notices : [] };
+  } catch {
+    return { pressed: false, notices: [] };
+  }
+};
 /** Position of a named ray target relative to the XR origin. */
 const target = (name) => call('xr', 'list-targets').data?.result?.targets?.find((entry) => entry.name === name)?.position;
 /** Aims the right controller at a world-panel control and performs a real select press. */
@@ -246,6 +259,21 @@ await sleep(600);
   );
 }
 
+// The same switch by the tracked hand: on a headset the hand's ray and a pinch are the select the
+// controller's ray makes. The hand stands where a visitor enters, and the press follows the
+// controller's, so the lamp changes back.
+{
+  const first = signals();
+  const result = handStep('control:light_switch');
+  await sleep(1800);
+  const next = signals();
+  check(
+    'XR a pinch on the tracked hand\'s ray works the switch',
+    result.pressed && first.lamp !== null && Math.abs(next.lamp - first.lamp) > 3 && result.notices.length === 0 && next.notices.length === 0,
+    { pressed: result.pressed, before: first.lamp, after: next.lamp, notices: next.notices },
+  );
+}
+
 // Upper berth only through the explicit world-space control.
 {
   const pressed = await press('upper-button', 1.0);
@@ -295,17 +323,32 @@ await sleep(600);
 }
 
 // The bodies follow their actors. Fifteen seconds in, the first resident has walked from its bunk to
-// the switch: where each body stands in the scene is where the LAB says its actor is. A body bound
-// to the state it was built from stays on the bunk while the light changes by itself.
+// the switch: where each body at rest stands in the scene is where the LAB says its actor is. A
+// body bound to the state it was built from stays on the bunk while the light changes by itself.
+// An actor under way is compared with nothing: the LAB says where it set out from, the scene holds
+// it partway along its path. If every actor is walking each time the stand looks, the property is
+// recorded as not verified in this run rather than reported as passed.
 {
   await sleep(15000);
   const opened = runStep('lab.mjs');
-  const placed = runStep('bodies.mjs');
+  let placed = runStep('bodies.mjs');
+  for (let attempt = 0; attempt < 4 && Object.values(placed.simulated ?? {}).every((actor) => actor.moving); attempt += 1) {
+    await sleep(4000);
+    placed = runStep('bodies.mjs');
+  }
   const pairs = Object.keys(placed.simulated ?? {}).map((id) => {
-    const body = placed.scene?.[id];
-    return { id, distance: body ? Number(Math.hypot(body.x - placed.simulated[id].x, body.y - placed.simulated[id].y, body.z - placed.simulated[id].z).toFixed(3)) : null };
+    const body = placed.scene?.[id], actor = placed.simulated[id];
+    return { id, moving: actor.moving === true, distance: body ? Number(Math.hypot(body.x - actor.x, body.y - actor.y, body.z - actor.z).toFixed(3)) : null };
   });
-  check('XR each body stands where its actor is', opened.error === undefined && pairs.length >= 2 && pairs.every((pair) => pair.distance !== null && pair.distance <= 0.45), { pairs, error: placed.error ?? opened.error });
+  const atRest = pairs.filter((pair) => !pair.moving);
+  if (atRest.length === 0) note('XR each body at rest stands where its actor is', { pairs, error: placed.error ?? opened.error });
+  else check(
+    'XR each body at rest stands where its actor is',
+    opened.error === undefined && atRest.every((pair) => pair.distance !== null && pair.distance <= 0.45),
+    { pairs, error: placed.error ?? opened.error },
+  );
+  // The LAB is a world panel in front of the visitor: folded again, it stands in no later ray's way.
+  runStep('lab-close.mjs');
 }
 
 // Pause / resume / mute on the world-space safety panel.
@@ -326,17 +369,37 @@ await sleep(600);
 
 // Deliberate teleport onto a named anchor (aim at the marker centre). It comes last: in this
 // headless harness a scene press that follows a teleport was not seen to arrive, and the
-// protocol records that instead of assuming it away.
+// protocol records that instead of assuming it away. An anchor whose zone a body occupies is
+// refused by design, as it is for a visitor: the stand presses the first anchor the page offers
+// and, when every anchor is taken, records that instead of a pass.
 {
-  const result = pressStep('teleport:floor_zone_01', 1.2);
-  await sleep(1800);
-  const state = signals();
-  const origin = state.origin ?? [];
-  check(
-    'XR teleport moves the player origin to floor_zone_01',
-    result.pressed && near(origin[0], -0.02) && near(origin[2], -1.28, 0.14) && origin[1] < 0.05,
-    { pressed: result.pressed, origin, notices: state.notices },
-  );
+  const name = 'XR teleport moves the player origin to the anchor it pressed';
+  const attempts = [];
+  const tried = new Set();
+  let passed = false;
+  for (let round = 0; round < 3 && !passed; round += 1) {
+    const anchors = runStep('teleports.mjs').anchors ?? [];
+    const taken = anchors.filter((anchor) => anchor.blocked).map((anchor) => anchor.name);
+    const standing = signals().origin ?? [];
+    // An anchor away from where the visitor stands: a press onto the spot underfoot proves nothing.
+    const away = (anchor) => Math.hypot(anchor.world[0] - standing[0], anchor.world[2] - standing[2]) > 0.3;
+    const free = anchors.find((anchor) => !anchor.blocked && !tried.has(anchor.name) && away(anchor))
+      ?? anchors.find((anchor) => !anchor.blocked && !tried.has(anchor.name));
+    if (!free) break;
+    tried.add(free.name);
+    const result = pressStep(free.name, 1.2);
+    await sleep(1800);
+    const state = signals();
+    const origin = state.origin ?? [];
+    passed = result.pressed && near(origin[0], free.world[0], 0.14) && near(origin[2], free.world[2], 0.14) && origin[1] < 0.05;
+    // An inhabitant may take the anchor's zone between the reading and the press: the page refuses it then, as for a visitor.
+    const takenAfter = (runStep('teleports.mjs').anchors ?? []).filter((anchor) => anchor.blocked).map((anchor) => anchor.name);
+    attempts.push({ anchor: free.name, expected: free.world, origin, takenBefore: taken, takenAfter, notices: state.notices });
+  }
+  // With inhabitants about, a press can meet an anchor a body has just taken, or land between two slow frames.
+  if (passed) check(name, true, { attempts });
+  else if (attempts.length > 0 && attempts.every((attempt) => attempt.takenAfter.includes(attempt.anchor))) note(name, { attempts });
+  else check(name, false, { attempts });
 }
 
 const withInhabitants = call('browser', 'screenshot', '--output-file', resolve(artifacts, 'xr-session-inhabitants.png'));

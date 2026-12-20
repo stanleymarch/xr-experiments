@@ -1,7 +1,10 @@
 /**
- * Reads where each inhabitant's body stands in the scene and where the simulation says its actor
- * is, in the same task. A body bound to the state it was built from stands still while its actor
- * walks to the switch and changes the light: the room then seems to answer nobody.
+ * Reads where each inhabitant's body stands in the scene and where the LAB says its actor is, in
+ * the same task. A body bound to the state it was built from stands still while its actor walks to
+ * the switch and changes the light: the room then seems to answer nobody.
+ *
+ * The LAB marks an actor that is under way: such a body is partway along its path, so only actors
+ * at rest are compared with their bodies.
  */
 export default async function run({ frame }) {
   return frame.evaluate(() => {
@@ -19,7 +22,7 @@ export default async function run({ frame }) {
       if (!/^(RESIDENT|VISITOR|GUEST)/u.test(title)) continue;
       const text = details.querySelector('pre')?.textContent ?? '';
       const match = /x (-?[\d.]+), y (-?[\d.]+), z (-?[\d.]+)/u.exec(text);
-      if (match) simulated[title] = { x: Number(match[1]), y: Number(match[2]), z: Number(match[3]) };
+      if (match) simulated[title] = { x: Number(match[1]), y: Number(match[2]), z: Number(match[3]), moving: /в пути|on the way/u.test(text) };
     }
     return { scene, simulated };
   });

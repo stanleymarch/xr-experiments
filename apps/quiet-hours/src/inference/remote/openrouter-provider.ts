@@ -7,6 +7,8 @@ import { RemoteProviderError } from './errors.js';
 
 const COMPLETIONS_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const KEY_URL = 'https://openrouter.ai/api/v1/key';
+// A visitor waits at the badge for a key's check: one small request, not the 45 s a generation may take.
+const KEY_CHECK_TIMEOUT_MS = 15_000;
 // Shared across all instances in this page, not one interval per actor/provider.
 let lastDispatchMs = -Infinity;
 let revisionJsonSchema: Record<string, unknown> | undefined;
@@ -27,6 +29,19 @@ const ResponseSchema = z.object({
   usage: UsageSchema.optional(),
   error: z.unknown().optional(),
 });
+const FreeQuotaSchema = z.object({
+  data: z.object({ free_model_daily_requests: z.object({ remaining: z.number().int() }).optional() }),
+});
+
+/** What one check of a key found out. Never the key. */
+export type KeyCheckResult =
+  | { result: 'accepted'; freeRemaining: number | null }
+  /** OpenRouter answered and did not honour the key. */
+  | { result: 'refused'; reason: 'invalid-key' | 'rate-limit' | 'declined' }
+  /** OpenRouter could not be reached in time: nothing is known about the key. */
+  | { result: 'unreachable' }
+  /** OpenRouter answered something that says nothing about the key. */
+  | { result: 'unreadable' };
 
 export interface RemoteProviderStatus extends ProviderStatus {
   lockHeld: boolean | null;
@@ -100,6 +115,38 @@ function retryAt(response: Response): number {
   const date = header === null ? NaN : Date.parse(header);
   return Date.now() + (Number.isFinite(seconds) ? seconds * 1000 :
     Number.isFinite(date) ? Math.max(0, date - Date.now()) : LIMITS.remoteMinIntervalMs);
+}
+
+/**
+ * The one request a key is known by: the free daily quota OpenRouter reports
+ * for it. A session's start and a key's check share it, so both send the same
+ * request under the same rules; `rateLimited` hears of a 429 before it is thrown.
+ */
+async function readFreeQuota(authorization: string, signal: AbortSignal, rateLimited: (retryAtMs: number) => void): Promise<number | null> {
+  const response = await fetch(KEY_URL, { method: 'GET', headers: { Authorization: authorization }, signal,
+    credentials: 'omit', redirect: 'error', cache: 'no-store' });
+  signal.throwIfAborted();
+  if (response.status === 429) rateLimited(retryAt(response));
+  if (!response.ok) throw httpError(response.status);
+  const parsed = FreeQuotaSchema.safeParse(await response.json());
+  signal.throwIfAborted();
+  if (!parsed.success) throw new RemoteProviderError('invalid-response', 'OpenRouter returned invalid key quota metadata.');
+  return parsed.data.data.free_model_daily_requests?.remaining ?? null;
+}
+
+/**
+ * Checks a key with OpenRouter before any session uses it. One request; the
+ * key is neither kept here nor named in what comes back.
+ */
+export async function checkOpenRouterKey(key: string, timeoutMs = KEY_CHECK_TIMEOUT_MS): Promise<KeyCheckResult> {
+  try {
+    return { result: 'accepted', freeRemaining: await readFreeQuota(`Bearer ${key}`, AbortSignal.timeout(timeoutMs), () => undefined) };
+  } catch (error) {
+    if (!(error instanceof RemoteProviderError)) return { result: 'unreachable' };
+    if (error.code === 'rate-limited') return { result: 'refused', reason: 'rate-limit' };
+    if (error.code === 'http-error') return { result: 'refused', reason: error.httpStatus === 401 ? 'invalid-key' : 'declined' };
+    return { result: 'unreadable' };
+  }
 }
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {
@@ -290,19 +337,13 @@ export class OpenRouterProvider implements DecisionProvider {
       try {
         await this.#acquireLock(operationSignal);
         await this.#catalog.requireFreeModel(this.#modelId, operationSignal);
-        const response = await fetch(KEY_URL, { method: 'GET',
-          headers: { Authorization: this.#credentials.header() }, signal: operationSignal,
-          credentials: 'omit', redirect: 'error', cache: 'no-store' });
-        operationSignal.throwIfAborted();
-        if (response.status === 429) this.#publish({ retryAtMs: retryAt(response) });
-        if (!response.ok && response.status !== 404 && response.status !== 405 && response.status !== 501) throw httpError(response.status);
-        let remaining: number | null = null;
-        if (response.ok) {
-          const parsed = z.object({ data: z.object({ free_model_daily_requests:
-            z.object({ remaining: z.number().int() }).optional() }) }).safeParse(await response.json());
-          operationSignal.throwIfAborted();
-          if (!parsed.success) throw new RemoteProviderError('invalid-response', 'OpenRouter returned invalid key quota metadata.');
-          remaining = parsed.data.data.free_model_daily_requests?.remaining ?? null;
+        let remaining: number | null;
+        try {
+          remaining = await readFreeQuota(this.#credentials.header(), operationSignal, (retryAtMs) => this.#publish({ retryAtMs }));
+        } catch (error) {
+          // A proxy without the endpoint answers 404, 405 or 501: the quota is unknown, the key not refused.
+          if (!(error instanceof RemoteProviderError && error.httpStatus !== undefined && [404, 405, 501].includes(error.httpStatus))) throw error;
+          remaining = null;
         }
         this.#publish({ accountFreeRemaining: remaining === null ? null : Math.max(0, remaining) });
         this.#requireBudget();

@@ -49,8 +49,8 @@ export interface LampOutput {
 }
 
 /**
- * Where the bulb cuts in on `ceiling_light`: a dimmed LED gives nothing below a tenth of the
- * control, so the bottom of the switch's range is darkness, never a muted grey.
+ * Where a level on `ceiling_light` cuts in: the lamp gives nothing below a tenth of the control,
+ * so a composition's dim level that lands there is off, and the room is darkness, never a muted grey.
  */
 export const LAMP_CUT_IN = 0.1;
 /**
@@ -64,6 +64,12 @@ export function lampLevel(value: number): number {
   const v = clamp01(value);
   return v <= LAMP_CUT_IN ? 0 : ((v - LAMP_CUT_IN) / (1 - LAMP_CUT_IN)) ** LAMP_RISE;
 }
+
+/**
+ * Whether the lamp burns at a `ceiling_light` value. The switch is a rocker: this is the state
+ * everybody reads it by, the visitor's next press, an inhabitant's light drive and the rocker itself.
+ */
+export const lampOn = (value: number): boolean => lampLevel(value) > 0;
 
 /**
  * The single source of truth for how `ceiling_light` (0..1) relights the
@@ -155,7 +161,7 @@ export function glareTextureData(size = 64): GlareTextureData {
 /**
  * Room-toned image-based light for a lamp level and a window aperture (0..1 each): the colour
  * bands move from the lamp-off to the lamp-on room with the lamp's level, and the intensity is
- * the lamp's share plus the window's; with both dark there is none.
+ * `roomIblIntensity`; with both dark there is none.
  */
 export interface RoomIbl {
   sky: [number, number, number, number];
@@ -172,8 +178,18 @@ export function roomIbl(lamp: number, aperture: number): RoomIbl {
     sky: mix(ROOM_IBL.sky.off, ROOM_IBL.sky.on),
     equator: mix(ROOM_IBL.equator.off, ROOM_IBL.equator.on),
     ground: mix(ROOM_IBL.ground.off, ROOM_IBL.ground.on),
-    intensity: ROOM_IBL.intensity.lamp * l + ROOM_IBL.intensity.window * a,
+    intensity: roomIblIntensity(lamp, aperture),
   };
+}
+
+/**
+ * Intensity of the room's image-based light for a lamp level and a window aperture (0..1 each):
+ * the lamp's share plus the window's, with both dark none. This light is the lamp's own bounce,
+ * so it follows the lamp while it fades, frame by frame; the colour bands wait for the settled
+ * room, as a colour change rebuilds the target.
+ */
+export function roomIblIntensity(lamp: number, aperture: number): number {
+  return ROOM_IBL.intensity.lamp * lampLevel(lamp) + ROOM_IBL.intensity.window * clamp01(aperture);
 }
 
 /** Chromaticity of the ceiling source: a warm-white LED bulb, not amber. */

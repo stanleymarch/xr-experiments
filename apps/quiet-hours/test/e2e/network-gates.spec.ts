@@ -11,13 +11,14 @@
  *           leaves the publish prefix; no OpenRouter, no Hugging Face.
  *   Gate B  REMOTE selected without a key: only the public catalog is read;
  *           /key and /chat/completions are never called.
- *   Gate C  A key is connected and remote autonomy is started: every
- *           generation carries exactly the zero-price guards, and none is sent
- *           before a cognitive turn is due.
+ *   Gate C  A key is connected and remote autonomy is started: the key is
+ *           checked with OpenRouter once as it is connected, every generation
+ *           carries exactly the zero-price guards, and none is sent before a
+ *           cognitive turn is due.
  */
 import { z } from 'zod';
 import type { Request } from '@playwright/test';
-import { COMPLETIONS_URL, KEY_URL, MODELS_URL, ROUTED_MODEL, SENTINEL_KEY, connectRemote, stubOpenRouter } from './fixtures.js';
+import { COMPLETIONS_URL, KEY_URL, MODELS_URL, ROUTED_MODEL, SENTINEL_KEY, connectRemote, keyBadge, stubOpenRouter } from './fixtures.js';
 import { expect, test } from './support.js';
 import type { RequestRecorder } from './support.js';
 import { anyLanguage, closeLab, contains, openApp, openLab, readLabRecord, readSnapshot, readStatus, startSession, ui } from './ui.js';
@@ -119,6 +120,7 @@ test.describe('Gate B: REMOTE selected, no key', () => {
     expect(await authorization(catalog.request), 'the public catalog is read anonymously').toBeUndefined();
     await expect(ui.remote(page), 'the router is explained').toContainText(contains('freeRouterHint'));
     await expect(ui.remote(page).locator('select'), 'no model is chosen here: OpenRouter routes every request').toHaveCount(0);
+    await expect(keyBadge(page), 'no key: the badge says so').toHaveText(anyLanguage('keyBadge.none'));
 
     await ui.refreshCatalog(page).click();
     await expect.poll(() => requests.to(MODELS_URL).length).toBe(2);
@@ -146,6 +148,7 @@ test.describe('Gate B: REMOTE selected, no key', () => {
       await expect(ui.remote(page), 'the catalog failure is visible').toContainText(
         catalog === 'http-500' ? /OpenRouter catalog HTTP 500/u : /OpenRouter catalog could not be fetched or decoded/u,
       );
+      await expect(keyBadge(page), 'the catalog’s failure is not the key’s: no key was given, and the badge says so').toHaveText(anyLanguage('keyBadge.none'));
       expect(requests.to(KEY_URL)).toEqual([]);
       expect(requests.to(COMPLETIONS_URL)).toEqual([]);
       await page.waitForTimeout(2_000);
@@ -161,6 +164,8 @@ test.describe('Gate C: key connected, remote autonomy started', () => {
     await stubOpenRouter(requests, { content: '{"preferences":{"illumination":0.6},"memory":"e2e fixture note","waitSec":20}' });
     await openApp(page);
     await connectRemote(page, requests, SENTINEL_KEY);
+    expect(requests.to(KEY_URL).length, 'the key is checked with OpenRouter once, as it is connected').toBe(1);
+    expect(await authorization(requests.to(KEY_URL)[0].request)).toBe(`Bearer ${SENTINEL_KEY}`);
     await startSession(page, 'remote');
     await page.waitForTimeout(3_000);
     expect(requests.to(COMPLETIONS_URL), 'alone in the room: no cognitive turn is due').toEqual([]);
@@ -170,9 +175,9 @@ test.describe('Gate C: key connected, remote autonomy started', () => {
     await expect.poll(() => requests.to(COMPLETIONS_URL).length, 'the first generation is sent').toBeGreaterThanOrEqual(1);
     const first = requests.to(COMPLETIONS_URL)[0];
     expect(first.at - cohabitationAt, 'not before the first inhabitant is due').toBeGreaterThanOrEqual(1_300);
-    // Initialisation with the connected key precedes the first generation.
-    await expect.poll(() => requests.to(KEY_URL).length, '/key is read once the key is in use').toBeGreaterThanOrEqual(1);
-    expect(await authorization(requests.to(KEY_URL)[0].request)).toBe(`Bearer ${SENTINEL_KEY}`);
+    // The session's initialisation reads the key's quota again before the first generation.
+    await expect.poll(() => requests.to(KEY_URL).length, '/key is read again once the session is in use').toBe(2);
+    expect(await authorization(requests.to(KEY_URL)[1].request)).toBe(`Bearer ${SENTINEL_KEY}`);
     await expect.poll(() => requests.to(COMPLETIONS_URL).length, 'the second inhabitant follows').toBeGreaterThanOrEqual(2);
     const second = requests.to(COMPLETIONS_URL)[1];
     expect(second.at - first.at, 'at most one generation per 6 seconds').toBeGreaterThanOrEqual(5_700);
@@ -212,5 +217,7 @@ test.describe('Gate C: key connected, remote autonomy started', () => {
     expect(labField(await readLabRecord(page, 'provider'), 'attemptsCap')).toBe(30);
     await closeLab(page);
     await ui.exit(page).click();
+    await expect(ui.start(page)).toBeVisible();
+    await expect(keyBadge(page), 'Exit ends the session, not the key').toContainText(contains('keyBadge.connected'));
   });
 });

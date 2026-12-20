@@ -40,7 +40,7 @@ export const CLIMB = {
     x: [LADDER_X - 0.45, ROOM.bunk.x[0] + 0.35] as [number, number],
     z: [ladder.z[0] - 0.03, ladder.z[1] + 0.035] as [number, number],
   },
-  /** Eye height that clears the guard rail (rail top + head margin) before the head may cross onto the berth. */
+  /** Eye height that clears the wood about the ladder's opening (the top of its upright, of the guard rail, plus the head margin) before the head may cross onto the berth. */
   ledgeClearEyesY: ROOM.bunk.railY + 0.035 + 0.12,
   /** Eye height at which the climb is done: the authored seated eye height on the upper berth. */
   topEyesY: VIEWPOINTS.find((item) => item.id === 'upper_bed')!.eyes.y,
@@ -129,9 +129,9 @@ const LEDGE_EDGE = 1e-6;
 /**
  * One frame of climbing: the origin moves opposite to the hand displacement,
  * rate-limited, then clamped to the vertical travel and the ladder footprint.
- * The berth side of the footprint opens only once the eyes clear the rail;
- * below it the body stays on the approach side instead of entering the bunk.
- * Returning from above the rail down onto the berth is always allowed.
+ * The berth side of the footprint is the ladder's own opening: it opens only
+ * once the eyes clear the wood about it; below that the body stays on the
+ * approach side instead of entering the bunk. Coming back down onto the berth is always allowed.
  */
 export function climbStep(from: Vec3, handDelta: Vec3, limits: ClimbLimits): Vec3 {
   let dx = -handDelta.x, dy = -handDelta.y, dz = -handDelta.z;
@@ -258,14 +258,14 @@ export class ClimbHold {
 
 /**
  * The desktop visitor's climb. A page has no hands: the aim takes the ladder
- * and one press is the whole trip, up the boards and over the rail onto the
- * berth, or back down, at the pace of a deliberate climb. Its corners are the
- * ones hands take the body through (the foot, straight up, over the rail).
+ * and one press is the whole trip: up the boards, in over the mattress through
+ * the ladder's opening, along the berth to its seat, or back down, at the pace
+ * of a deliberate climb. Its corners are the ones hands take the body through.
  */
 export const TRAVERSE = {
   /** Origin speed on the boards (m/s). */
   speed: 0.32,
-  /** Origin speed on the level: to the ladder foot, and over the rail at the top (m/s). */
+  /** Origin speed on the level: to the ladder foot, in through the opening and along the berth at the top (m/s). */
   level: 0.5,
   /** How far from the ladder foot the ladder may be taken from (m). */
   reach: 0.9,
@@ -284,6 +284,10 @@ const UPPER = VIEWPOINTS.find((item) => item.id === 'upper_bed')!;
 function ladderTop(): Vec3 {
   return { x: CLIMB.foot.x, y: UPPER.eyes.y - TRAVERSE.eye, z: CLIMB.foot.z };
 }
+/** The origin with the body through the opening and over the mattress: in off the top of the boards, at the ladder. */
+function entry(): Vec3 {
+  return { x: UPPER.eyes.x, y: UPPER.eyes.y - TRAVERSE.eye, z: CLIMB.foot.z };
+}
 /** The origin that puts the eyes where the upper berth's viewpoint seats them. */
 function landing(): Vec3 {
   return { x: UPPER.eyes.x, y: UPPER.eyes.y - TRAVERSE.eye, z: UPPER.eyes.z };
@@ -291,11 +295,11 @@ function landing(): Vec3 {
 
 /**
  * The corners of a trip in layout metres, the first one being where it sets
- * out from or arrives at: up goes the foot, the top of the boards, the landing;
- * down takes the same corners the other way.
+ * out from or arrives at: up goes the foot, the top of the boards, in through
+ * the opening, the landing; down takes the same corners the other way.
  */
 export function ladderTrip(up: boolean): Vec3[] {
-  return up ? [{ ...CLIMB.foot }, ladderTop(), landing()] : [landing(), ladderTop(), { ...CLIMB.foot }];
+  return up ? [{ ...CLIMB.foot }, ladderTop(), entry(), landing()] : [landing(), entry(), ladderTop(), { ...CLIMB.foot }];
 }
 
 /** The top of the aisle-side upright: the part of the ladder a visitor looks to, and the only one in sight from the berth. */

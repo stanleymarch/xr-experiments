@@ -150,13 +150,14 @@ export const ROOM = {
     /**
      * The bunk's own ladder, as in the room: at the foot, on the aisle side,
      * where a climber in the aisle takes it. One upright stands at `z[0]` in
-     * the plane of the guard rails; the far side of the ladder is the bunk's
-     * foot post on the aisle (`z[1]`), which the furniture builds as the
-     * ladder's second upright. Four flat boards run between them out into the
-     * aisle for a foot. The mattress-level rail stops at the upright, so the
-     * ladder is an opening; only the guard rail above runs on across it, the
-     * handhold at the top. `x` is that plane (buildFurniture puts the aisle
-     * rails at `x[0] + 0.035` too); the climb volume uses it.
+     * the plane of the aisle rails and rises to the top of the guard rail; both
+     * rails stop at it (`ladderParts`, `aisleRailSpans`). The far side of the
+     * ladder is the bunk's foot post on the aisle (`z[1]`), which the furniture
+     * builds as the ladder's second upright. Four flat boards run between them
+     * out into the aisle for a foot. Over the ladder the bunk is open from the
+     * mattress up, and that is the way onto it. `x` is that plane
+     * (buildFurniture puts the aisle rails at `x[0] + 0.035` too); the climb
+     * volume uses it.
      */
     ladder: { z: [1.885, 2.265] as [number, number], x: 1.335, rungs: 4 },
   },

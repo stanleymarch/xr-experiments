@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { ROOM, VIEWPOINTS } from '../../../src/environment/room-layout.js';
-import { LADDER_X, ladderParts } from '../../../src/environment/room/ladder.js';
+import { LADDER_X, aisleRailSpans, ladderParts } from '../../../src/environment/room/ladder.js';
 import { humanFits } from '../../../src/interaction/walk.js';
 import {
   CLIMB, ClimbHold, TRAVERSE, climbDriver, climbLimits, climbPull, climbStep, descentStep, ladderInLook, ladderTrip, reachesBerth, releaseTarget, traverseStep,
@@ -33,7 +33,7 @@ function expectPoint(actual: Vec3, x: number, y: number, z: number): void {
 }
 
 describe('climb limits', () => {
-  it('confines the body to the ladder footprint and opens the berth side only above the guard rail', () => {
+  it('confines the body to the ladder footprint and opens the berth side only once the eyes clear the top of the ladder\'s frame', () => {
     const l = limits();
     expect(CLIMB.footprint.x).toEqual([LADDER_X - 0.45, ROOM.bunk.x[0] + 0.35]);
     expect(CLIMB.footprint.z).toEqual([ROOM.bunk.ladder.z[0] - 0.03, ROOM.bunk.ladder.z[1] + 0.035]);
@@ -69,14 +69,27 @@ describe('climb limits', () => {
     expect(releaseTarget()).not.toBe(releaseTarget());
   });
 
-  it('hangs the ladder in the plane of the aisle guard rails, from the floor to the mattress-level rail, never above the guard rail', () => {
+  it('hangs the ladder in the plane of the aisle rails: the upright rises from the floor to the top of the guard rail', () => {
     const [rail] = ladderParts();
     expect(rail.position.x).toBe(ROOM.bunk.x[0] + 0.035);
     expect(rail.position.x - rail.size.x / 2).toBeGreaterThanOrEqual(ROOM.bunk.x[0]);
     expect(rail.position.x + rail.size.x / 2).toBeLessThanOrEqual(ROOM.bunk.x[0] + ROOM.bunk.postSize);
     expect(rail.position.y - rail.size.y / 2).toBe(0);
-    expect(rail.position.y + rail.size.y / 2).toBeCloseTo(ROOM.bunk.railY - 0.15 + 0.035, 12);
-    expect(rail.position.y + rail.size.y / 2).toBeLessThan(ROOM.bunk.railY);
+    expect(rail.position.y + rail.size.y / 2).toBeCloseTo(ROOM.bunk.railY + 0.035, 12);
+  });
+
+  it('leaves the bunk open over the ladder: both aisle rails stop at the upright, and the wood about the opening stays below the head that may cross', () => {
+    const [upright, post] = ladderParts();
+    const opening = { from: upright.position.z + upright.size.z / 2, to: post.position.z - post.size.z / 2 };
+    expect(opening.to - opening.from, 'the clear width between the upright and the post').toBeGreaterThan(0.3);
+    expect(aisleRailSpans().map((rail) => rail.y)).toEqual([ROOM.bunk.railY, ROOM.bunk.railY - 0.15]);
+    for (const rail of aisleRailSpans()) {
+      // Each rail comes from the head end and stops 3 mm short of the upright's face there: no shared plane.
+      expect(rail.z[1], 'the rail stops 3 mm short of the upright').toBeCloseTo(upright.position.z - upright.size.z / 2 - 0.003, 12);
+      expect(rail.z[0]).toBeLessThan(rail.z[1]);
+    }
+    expect(CLIMB.ledgeClearEyesY).toBeGreaterThan(post.position.y + post.size.y / 2);
+    expect(CLIMB.ledgeClearEyesY).toBeGreaterThan(upright.position.y + upright.size.y / 2);
   });
 });
 
@@ -136,7 +149,7 @@ describe('one frame of climbing', () => {
   });
 });
 
-describe('the ledge below the guard rail', () => {
+describe('the ledge below the top of the ladder\'s frame', () => {
   const berth = limits().ledge.rect;
   const outside = { x: berth.x[0] - 0.1, y: 0.1, z: berth.z[0] - 0.05 };
   const intoBerth = { x: -0.02, y: 0, z: -0.02 };
@@ -356,8 +369,21 @@ describe('the climb taken with E on the page', () => {
   const longest = (path: Vec3[]) => Math.max(...path.slice(1).map((point, index) => Math.hypot(point.x - path[index].x, point.y - path[index].y, point.z - path[index].z)));
   /** The samples spent on the boards: above the floor and below the berth. */
   const boards = (path: Vec3[]) => path.filter((point) => point.y > 0.01 && point.y < landing.y - 0.01);
+  /** The samples at which the body crosses the bunk's aisle line: onto the berth (`up`), or back off it. */
+  const crossings = (path: Vec3[], up: boolean) =>
+    path.slice(1).filter((point, index) => (path[index].x < ROOM.bunk.x[0]) === up && (point.x >= ROOM.bunk.x[0]) === up);
+  /** The body came onto the berth, or left it, through the ladder's opening and nowhere else. */
+  const throughTheOpening = (path: Vec3[], up: boolean): void => {
+    const crossed = crossings(path, up);
+    expect(crossed, 'the body crosses the bunk\'s aisle line once').toHaveLength(1);
+    for (const point of crossed) {
+      expect(point.z, 'between the upright and the foot post').toBeGreaterThanOrEqual(ROOM.bunk.ladder.z[0]);
+      expect(point.z).toBeLessThanOrEqual(ROOM.bunk.ladder.z[1]);
+      expect(point.y, 'at the height of the berth').toBeCloseTo(landing.y);
+    }
+  };
 
-  it('up: to the foot, straight up the boards, then over the rail onto the berth, at a climber\'s pace', () => {
+  it('up: to the foot, straight up the boards, in through the opening onto the berth, then along it to the seat, at a climber\'s pace', () => {
     const { path, done } = trip(true, 1 / 60, { x: foot.x - 0.23, y: 0, z: foot.z });
     expect(done, 'the trip ends').toBe(true);
     expect(path.at(-1)).toEqual(landing);
@@ -372,6 +398,7 @@ describe('the climb taken with E on the page', () => {
     // The eyes are level with the berth while the body is still over the foot: only then does it cross onto the berth.
     const top = path.findIndex((point) => point.y >= landing.y - 0.005);
     expect(between(path[top], { x: foot.x, y: landing.y, z: foot.z })).toBe(true);
+    throughTheOpening(path, true);
   });
 
   it('down: off the berth to the ladder\'s top at its height, straight down the boards, and out at the foot', () => {
@@ -384,6 +411,7 @@ describe('the climb taken with E on the page', () => {
     // The body keeps the berth's height until it is over the ladder's top.
     const firstDown = path.findIndex((point) => point.y < landing.y - 0.005);
     expect(between(path[firstDown - 1], { x: foot.x, y: landing.y, z: foot.z })).toBe(true);
+    throughTheOpening(path, false);
   });
 
   it('a long frame carries the climb no further than a tenth of a second of it, so a stalled tab cannot finish the climb', () => {
@@ -410,7 +438,7 @@ describe('the climb taken with E on the page', () => {
 
   it('counts a stretch as level within a centimetre of rise: the eyes come back from the scene in single precision, and the grounded origin rests a few millimetres up', () => {
     const level = (from: Vec3, to: Vec3) => traverseStep(from, [to], 1 / 60).level;
-    expect(level({ x: 1.68, y: 0.4500000119, z: 1.05 }, { x: 1.09, y: 0.45, z: 2.075 }), 'the berth to the ladder top').toBe(true);
+    expect(level({ x: 1.68, y: 0.4500000119, z: 1.05 }, { x: 1.68, y: 0.45, z: 2.075 }), 'the seat along the berth to the opening').toBe(true);
     expect(level({ x: 0.86, y: 0.00695, z: 2.075 }, { x: 1.09, y: 0, z: 2.075 }), 'the floor to the ladder foot').toBe(true);
     expect(level({ x: 1.09, y: 0.45, z: 2.075 }, { x: 1.09, y: 0, z: 2.075 }), 'down the boards').toBe(false);
   });

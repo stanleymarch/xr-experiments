@@ -41,7 +41,7 @@ export const en = {
   freeRouterHint: 'The only route is OpenRouter’s free models router: each request goes to an available free model with the structured output this experience needs, the platform picks that model, and the model that answered is shown in the LAB.',
   'notice.reach.rejected': 'Out of reach: come closer to that control.',
   'notice.ladder.top': 'The upper berth. To climb down by the ladder, press E with nothing under the aim; Floor return brings you down at once.',
-  'notice.pointer.lock.unavailable': 'The pointer cannot be locked here: look with the right button or a drag, act with a click or E.',
+  'notice.pointer.lock.unavailable': 'The pointer cannot be locked here: look with the right button, act with a click or E.',
   'notice.teleport.blocked': 'Teleporting there is blocked.',
   'notice.rate.limited': 'Too soon: the shared light changes at most once every two seconds.',
   'notice.position.invalid': 'That position is not valid.',

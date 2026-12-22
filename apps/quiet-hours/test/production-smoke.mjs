@@ -49,12 +49,14 @@ try {
   // The start screen as a headset browser sees it: VR reported, no WebGPU. Enter VR comes first and Primary, Start without VR beside it, the device verdict in three lines.
   const headset = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   await headset.addInitScript(() => {
-    Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: (mode: string) => Promise.resolve(mode === 'immersive-vr'), addEventListener: () => undefined, removeEventListener: () => undefined } });
+    Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: (mode) => Promise.resolve(mode === 'immersive-vr'), addEventListener: () => undefined, removeEventListener: () => undefined } });
     Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined });
   });
   const headsetPage = await headset.newPage();
   await headsetPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await headsetPage.waitForFunction(() => { const button = document.querySelector('#enter-vr'); return button !== null && !button.disabled; }, null, { timeout: 120_000 });
+  // The boot screen holds the button before the start screen is built; the launch bar is the start screen.
+  await headsetPage.waitForFunction(() => document.querySelectorAll('#ui-root .qh-launch button').length >= 2, null, { timeout: 120_000 });
   const launch = await headsetPage.evaluate(() => ({
     order: [...document.querySelectorAll('#ui-root .qh-launch button')].map((node) => `${node.textContent.trim()}:${node.className}`),
     verdict: [...document.querySelectorAll('.qh-device-verdict > li')].map((node) => node.textContent.trim()),

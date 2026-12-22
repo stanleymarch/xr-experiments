@@ -2,6 +2,9 @@
 /**
  * XR test orchestrator for the managed IWSDK browser session started by
  * `npx @iwsdk/cli dev up --allow-browser-automation --ai-mode agent`.
+ * Start it with IWSDK_GPU=swiftshader on a host whose GPU process dies under frame
+ * load: the steps below assume software GL (~0.5 s an XR frame), and a GPU
+ * process that crashes takes the managed browser with it mid-run.
  *
  * Flow (verified against the 1.2.0 managed runtime):
  *  1. wait until the managed browser reports browserCommandReady;
@@ -121,7 +124,8 @@ const live = runStep('start-procedural.mjs');
 check('live procedural session started', live.error === undefined, JSON.stringify(live));
 
 // 4. explicit entry
-const enter = runStep('enter.mjs');
+// Entered already from the start screen (QH_START_VIA=enter), there is nothing to press again.
+const enter = session().sessionActive ? { skipped: 'entered from the start screen' } : runStep('enter.mjs');
 check('enter step', enter.error === undefined, JSON.stringify(enter));
 
 // 4. session active
@@ -236,7 +240,8 @@ await sleep(600);
   const result = pressStep('control:window_latch', 0.4);
   await sleep(1800);
   const next = signals();
-  const notices = [...result.notices, ...next.notices];
+  // A signal read that failed outright is an empty reading: recorded, not a crash of the whole run.
+  const notices = [...(result?.notices ?? []), ...(next?.notices ?? [])];
   const refused = notices.some((text) => /далеко|reach/iu.test(text));
   const name = 'XR control out of reach is refused visibly, with no side effect';
   const detail = { pressed: result.pressed, notices, before: first.lamp, after: next.lamp };

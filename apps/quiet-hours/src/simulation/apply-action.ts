@@ -36,6 +36,8 @@ const ACTIONS: Record<ActionType, true> = {
 
 /** A standing visitor at the shoulders: what a leaf or a drawer front would push through. */
 const HUMAN_EXTENTS: Vec3 = { x: 0.4, y: 1.7, z: 0.3 };
+/** The refusal of a part that would open through the visitor, for an inhabitant: the one a body answers with a pulse. */
+export const VISITOR_IN_THE_WAY = 'The visitor stands where it would open.';
 const PROP_SIZES = { token: 0.06, cloth: 0.16, container: 0.1 } as const;
 /**
  * The level the shared ceiling lamp takes from anybody, a hand, a body's drive, a composition or a
@@ -138,13 +140,15 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
       if (agent.motion || someoneInTransit(state, actorId)) reject('BUSY');
       const destinations = agent.kind === 'visitor' ? [agent.zoneId === 'entrance_zone' ? OUTSIDE_ZONE_ID : 'entrance_zone'] : adjacentZones(agent.zoneId).filter((id) => id !== OUTSIDE_ZONE_ID).sort((a, b) => Number(zoneById(b)?.kind === 'floor') - Number(zoneById(a)?.kind === 'floor'));
       if (destinations[0] === OUTSIDE_ZONE_ID && state.controls.door < LIMITS.doorOpenThreshold) reject('DOOR_CLOSED');
+      // Asked to go before it came in: it goes from where it stands and never crosses the doorstep.
+      if (agent.kind === 'visitor' && agent.zoneId === OUTSIDE_ZONE_ID && agent.leaveRequestedBy !== null) return exitCascadeChanges(state, actorId, OUTSIDE_ZONE_ID, agent.position);
       for (const target of destinations) {
         const plan = planRoute(state, agent, target, target === OUTSIDE_ZONE_ID);
         if (plan.ok) {
           event.target = target;
           return [{ kind: 'actorMotion', actorId, motion: createMotion(plan, now, event.seq, 'LEAVE', target) }];
         }
-        if (agent.kind === 'visitor') reject(plan.reason);
+        if (agent.kind === 'visitor') reject(plan.reason, plan.blockedBy === undefined ? undefined : `${plan.blockedBy} stands in the way.`);
       }
       reject('OCCUPIED');
     }
@@ -196,9 +200,10 @@ function changesFor(state: WorldState, actorId: ActorId, command: ActionCommand,
         // Nothing opens through a body, neither on the way nor where the part comes to rest.
         const struck = (point: Vec3, extents: Vec3): boolean => storageStruck(command.target, value, point, extents);
         const others = Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId);
-        const inTheWay = others.some((other) => (other.motion ? [other.position, other.motion.to] : [other.position]).some((point) => struck(point, other.body.extents)))
-          || (!human && struck(state.human.position, HUMAN_EXTENTS));
-        if (inTheWay) reject('OCCUPIED', 'A body stands where it would open.');
+        const standing = others.find((other) => (other.motion ? [other.position, other.motion.to] : [other.position]).some((point) => struck(point, other.body.extents)));
+        // Who it is, is said: a body can be called over, and the visitor can step aside.
+        if (standing !== undefined) reject('OCCUPIED', `${standing.actorId} stands where it would open.`);
+        if (!human && struck(state.human.position, HUMAN_EXTENTS)) reject('OCCUPIED', VISITOR_IN_THE_WAY);
         // Whoever opens it must have room to stand beside what opens.
         if (agent && struck(agent.position, agent.body.extents)) reject('OCCUPIED', 'No room to stand beside what opens.');
       }
@@ -369,16 +374,21 @@ export function applyAction(state: WorldState, actorId: ActorId, command: Action
       // A body's own transfer was validated for its old dimensions. Stop at
       // its last supported waypoint rather than carrying new bounds onward.
       const sweep = { radius: footprintRadius(other.body.extents), height: other.body.extents.y };
+      const sweptByDoor = !changedBody && !openedStorage && pathCrossesDoor(remaining);
       const blocked = changedBody ? other.actorId === changedBody.actorId || pathHitsBox(remaining, sweep, grownBox(bodyBox(changedBody.position, changedBody.body.extents), bodyGap(state)))
-        : pathCrossesDoor(remaining) || (openedStorage && storageObstacles(state.controls).some((box) => pathHitsBox(remaining, sweep, box)));
+        : sweptByDoor || (openedStorage && storageObstacles(state.controls).some((box) => pathHitsBox(remaining, sweep, box)));
       if (!blocked) continue;
       const rest = lastRestingWaypoint(other.motion, state.simulationTimeMs, other.zoneId);
       const cause = { seq: event.seq, decisionId: event.decisionId };
-      derived.push(newDerivedEvent(state, other.actorId, 'MOVE', state.simulationTimeMs, [
+      const halted = newDerivedEvent(state, other.actorId, 'MOVE', state.simulationTimeMs, [
         { kind: 'actorMotion', actorId: other.actorId, motion: null },
         { kind: 'actorZone', actorId: other.actorId, before: other.zoneId, after: rest.zone, position: rest.point },
-      ], undefined, cause));
-      if (other.kind === 'visitor' && rest.zone === OUTSIDE_ZONE_ID) derived.push(newDerivedEvent(state, other.actorId, 'LEAVE', state.simulationTimeMs, exitCascadeChanges(state, other.actorId, rest.zone, rest.point), undefined, cause));
+      ], undefined, cause);
+      // Not a body arrived: the journal tells the two apart.
+      halted.motive = 'interrupted';
+      derived.push(halted);
+      // A drawer opened in its path only turns a walking guest back: it waits at the door and walks in again once the way is clear. Only a door shut in its face sends it away.
+      if (other.kind === 'visitor' && rest.zone === OUTSIDE_ZONE_ID && sweptByDoor) derived.push(newDerivedEvent(state, other.actorId, 'LEAVE', state.simulationTimeMs, exitCascadeChanges(state, other.actorId, rest.zone, rest.point), undefined, cause));
     }
   }
   return derived.length ? { status: 'accepted', event, derived } : { status: 'accepted', event };

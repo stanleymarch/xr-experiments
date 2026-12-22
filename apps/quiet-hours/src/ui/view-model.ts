@@ -106,7 +106,7 @@ function eventDetail(event: WorldEvent): string {
       case 'preference': parts.push(`${change.key} ${trim(change.before)}→${trim(change.after)}`); break;
       case 'phase': parts.push(`${change.before}→${change.after}`); break;
       case 'actorZone': parts.push(`${change.before}→${change.after}`); break;
-      case 'actorMotion': parts.push(change.motion ? `heading ${change.motion.reservedZone}` : 'stopped'); break;
+      case 'actorMotion': parts.push(change.motion ? `heading ${change.motion.reservedZone}` : event.motive === 'interrupted' ? 'stopped on the way' : 'arrived'); break;
       case 'actorSound': parts.push(change.sound ? `sound ${change.sound.preset}` : 'sound off'); break;
       case 'actorEmitter': parts.push(`emitter ${trim(change.after)}`); break;
       case 'actorBody': parts.push(`scale ${trim(change.after.scale)}, ${change.after.form}`); break;

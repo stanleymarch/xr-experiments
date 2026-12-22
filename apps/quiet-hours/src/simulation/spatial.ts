@@ -101,9 +101,17 @@ export function sweepHitsBox(a: Vec3, b: Vec3, sweep: BodySweep, box: AABB): boo
  * way from `a` to `b`: the first one found, or none. A body under way is
  * never met, since one body moves at a time.
  */
-function bodyInTheWay(state: WorldState, mover: ActorId, a: Vec3, b: Vec3, sweep: BodySweep): ActorId | undefined {
+function bodyInTheWay(state: WorldState, mover: ActorId, a: Vec3, b: Vec3, sweep: BodySweep, settingOff = false): ActorId | undefined {
   const gap = bodyGap(state);
-  return Object.values(state.agents).find((other) => other.present && other.actorId !== mover && sweepHitsBox(a, b, sweep, grownBox(bodyBox(other.position, other.body.extents), gap)))?.actorId;
+  const dx = b.x - a.x, dz = b.z - a.z;
+  return Object.values(state.agents).find((other) => {
+    if (!other.present || other.actorId === mover) return false;
+    const box = bodyBox(other.position, other.body.extents);
+    // A body sets off from beside another that stands behind it, out of its own footprint: that one is left behind, not met.
+    const behind = (other.position.x - a.x) * dx + (other.position.z - a.z) * dz < 0;
+    if (settingOff && behind && rectDistance(a, { x: [box.min.x, box.max.x], z: [box.min.z, box.max.z] }) >= sweep.radius - EPS) return false;
+    return sweepHitsBox(a, b, sweep, grownBox(box, gap));
+  })?.actorId;
 }
 function segmentClear(state: WorldState, a: Vec3, b: Vec3, sweep: BodySweep, allowed: Set<string>, doorway = false): boolean {
   // A body never crosses the circle around the visitor on its way. The doorway
@@ -190,6 +198,32 @@ function gridAxis(min: number, max: number, step: number): number[] {
   const intervals = Math.max(1, Math.ceil((max - min) / step));
   return Array.from({ length: intervals + 1 }, (_, index) => min + (max - min) * index / intervals);
 }
+
+/**
+ * The way out of the doorway strip: its door's waypoints inside `zoneId`, from
+ * the room out. A guest's way to the door runs from where it rests along them.
+ * Nothing in this aisle can be passed: a body resting in that corridor would
+ * shut the guest in and be shut in with it. Only a zone with a door has one.
+ */
+function doorwayOf(zoneId: ZoneId): { line: Vec3[] } | null {
+  const edge = NAV_EDGES.find((item) => item.kind === 'door' && item.a === zoneId);
+  const zone = zoneById(zoneId);
+  if (edge === undefined || !zone) return null;
+  const inside = edge.waypoints.filter((point) => point.x >= zone.rect.x[0] - EPS && point.x <= zone.rect.x[1] + EPS && point.z >= zone.rect.z[0] - EPS && point.z <= zone.rect.z[1] + EPS);
+  return { line: inside };
+}
+
+/** Whether a body resting at `position` lies within `radius` of the corridor `line`. */
+function inCorridor(position: Vec3, line: readonly Vec3[], radius: number): boolean {
+  for (let index = 1; index < line.length; index++) if (pointSegmentDistanceXZ(position, line[index - 1], line[index]) <= radius) return true;
+  return false;
+}
+
+/** The sweep a guest of this body makes on its way from `zoneId` out through the door. */
+function guestWayRadius(state: WorldState, guest: AgentState, zoneId: ZoneId): number {
+  return footprintRadius(travelExtents(guest.actorId, guest.body.scale, guest.body.form, zoneId, OUTSIDE_ZONE_ID, state.bodyModel));
+}
+
 /**
  * Where a body of `extents` can rest in `zoneId`, best first. When it can
  * rest nowhere because of another body, that body is named: the journal then
@@ -204,6 +238,17 @@ function scanSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: Ac
   const gap = bodyGap(state);
   // Where bodies are solid to each other, the body that stands where this one would rest is named.
   const crowded = new Map<ActorId, number>();
+  // The doorway: a guest resting there keeps its way to the door, and a guest coming to rest there takes a place whose way to the door is clear.
+  const doorway = state.bodyModel === 'posture' ? doorwayOf(zoneId) : null;
+  const self = state.agents[actorId];
+  const keptGuest = doorway !== null && self?.kind !== 'visitor'
+    ? Object.values(state.agents).find((other) => other.present && other.kind === 'visitor' && other.zoneId === zoneId && other.motion === null)
+    : undefined;
+  const resters = doorway !== null && self?.kind === 'visitor'
+    ? Object.values(state.agents).filter((other) => other.present && other.actorId !== actorId && other.motion === null && other.zoneId === zoneId)
+    : [];
+  const keptRadius = doorway !== null && keptGuest !== undefined ? guestWayRadius(state, keptGuest, zoneId) + footprintRadius(extents) + gap : 0;
+  const ownRadius = doorway !== null && self !== undefined ? guestWayRadius(state, self, zoneId) + gap : 0;
   for (const x of gridAxis(zone.rect.x[0] + ix, zone.rect.x[1] - ix, 0.05)) {
     for (const z of gridAxis(zone.rect.z[0] + iz, zone.rect.z[1] - iz, 0.05)) {
       const p = { x, y: zone.y, z };
@@ -214,6 +259,15 @@ function scanSpots(state: WorldState, zoneId: ZoneId, extents: Vec3, actorId: Ac
         continue;
       }
       if (Object.values(state.agents).some((other) => other.actorId !== actorId && other.motion && boxesOverlap(bodyBox(p, extents), grownBox(bodyBox(other.motion.to, other.body.extents), gap)))) continue;
+      if (keptGuest !== undefined && inCorridor(p, [keptGuest.position, ...doorway!.line], keptRadius)) {
+        crowded.set(keptGuest.actorId, (crowded.get(keptGuest.actorId) ?? 0) + 1);
+        continue;
+      }
+      const wedged = doorway === null ? undefined : resters.find((other) => inCorridor(other.position, [p, ...doorway.line], ownRadius + footprintRadius(other.body.extents)));
+      if (wedged !== undefined) {
+        crowded.set(wedged.actorId, (crowded.get(wedged.actorId) ?? 0) + 1);
+        continue;
+      }
       const distance = Math.hypot(x - state.human.position.x, z - state.human.position.z);
       if (distance < LIMITS.headSafetyRadius - EPS) continue;
       points.push({ p, score: Math.min(1, distance), centre: Math.hypot(x - (zone.rect.x[0] + zone.rect.x[1]) / 2, z - (zone.rect.z[0] + zone.rect.z[1]) / 2), safe: !STORAGE.controls.some((control) => storageStruck(control, 1, p, extents)) });
@@ -269,9 +323,9 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
   const queue: RouteNode[] = [{ zone: actor.zoneId, point: actor.position }];
   const seen = new Set<string>();
   const blockers = new Set<ActorId>();
-  const open = (from: Vec3, till: Vec3, allowed: Set<string>, doorway: boolean): boolean => {
+  const open = (from: Vec3, till: Vec3, allowed: Set<string>, doorway: boolean, settingOff: boolean): boolean => {
     // Only bodies that are solid to each other close a way; in a legacy session they pass through one another as they were recorded.
-    const body = state.bodyModel === 'posture' ? bodyInTheWay(state, actor.actorId, from, till, sweep) : undefined;
+    const body = state.bodyModel === 'posture' ? bodyInTheWay(state, actor.actorId, from, till, sweep, settingOff) : undefined;
     if (body !== undefined) {
       blockers.add(body);
       return false;
@@ -281,7 +335,7 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
   for (let cursor = 0; cursor < queue.length; cursor += 1) {
     const current = queue[cursor];
     if (current.zone === to) {
-      const target = spots.find((spot) => open(current.point, spot, hosts(to), current.door === true));
+      const target = spots.find((spot) => open(current.point, spot, hosts(to), current.door === true, current.parent === undefined));
       if (target) {
         const chain: RouteNode[] = [];
         for (let node = current; node.parent; node = node.parent) chain.push(node);
@@ -306,8 +360,8 @@ function routeFor(state: WorldState, actor: AgentState, to: ZoneId, sweep: BodyS
       const internal = edge.kind === 'walk' ? new Set<string>() : hosts(edge.a, edge.b);
       const connector = hosts(current.zone);
       for (const host of internal) connector.add(host);
-      if (!open(current.point, waypoints[0], connector, edge.kind === 'door')) continue;
-      if (waypoints.some((point, index) => index > 0 && !open(waypoints[index - 1], point, internal, edge.kind === 'door'))) continue;
+      if (!open(current.point, waypoints[0], connector, edge.kind === 'door', current.parent === undefined)) continue;
+      if (waypoints.some((point, index) => index > 0 && !open(waypoints[index - 1], point, internal, edge.kind === 'door', false))) continue;
       // Arrival waypoint belongs to the search state: distinct entries to a
       // zone can have different clear connectors. A failed shortest connector
       // must not suppress a valid route through another edge.

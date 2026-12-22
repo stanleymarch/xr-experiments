@@ -1,10 +1,11 @@
 import { ANCHORS, INITIAL_AGENTS, STORAGE, ZONES, exitLimits, storageHandle, zoneById } from '../../environment/room-layout.js';
 import type { StorageControl } from '../../environment/room-layout.js';
 import { sampleActorPosition } from '../../simulation/advance.js';
+import { VISITOR_IN_THE_WAY } from '../../simulation/apply-action.js';
 import { computeExtents, gatheredExtents, postureForZone, UPRIGHT } from '../../simulation/state.js';
-import { actorCanReach, findFreeSpot, footprintRadius, isValidPropPosition, listPropSpots, planPath } from '../../simulation/spatial.js';
+import { actorCanReach, findFreeSpot, footprintRadius, isValidPropPosition, listPropSpots, planPath, planRoute } from '../../simulation/spatial.js';
 import type { PathPlan } from '../../simulation/spatial.js';
-import { HUMAN_ACTOR_ID, LIMITS } from '../../simulation/types.js';
+import { HUMAN_ACTOR_ID, LIMITS, OUTSIDE_ZONE_ID } from '../../simulation/types.js';
 import type { ActionCommand, ActorId, AgentState, Composition, IntentionKind, PreferenceKey, Preferences, ReasonCode, SharedControl, Vec3, WorldEvent, WorldState } from '../../simulation/types.js';
 import type { AgentHost, BehaviourLogEntry, SalientReason } from '../../runtime/contracts.js';
 import { effectivePreferences, RuleActivationEdges } from '../cognition/rules.js';
@@ -47,7 +48,7 @@ export class TurnTaking {
 }
 
 /** How soon a body touches storage again, and how long a noise keeps it wary. */
-const STORAGE_INTERVAL_MS = 45_000, STORAGE_REST_MS = 60_000, NOISE_MEMORY_MS = 4000, NOISE_REST_MS = 20_000;
+const ROOM_WAIT_MS = 15_000, STORAGE_INTERVAL_MS = 45_000, STORAGE_REST_MS = 60_000, VISITOR_REST_MS = 180_000, NOISE_MEMORY_MS = 4000, NOISE_REST_MS = 20_000;
 /** How long a strategy leaves a thing alone: a settled preference or a new way for a long time, waiting for less. */
 const SETTLED_REST_MS = 90_000, WAIT_REST_MS = 75_000;
 /** How long a body that cannot get to the switch goes without the light it wants before it finds another way. */
@@ -91,6 +92,11 @@ export class BehaviourController {
   private lastEventSeq = -1;
   private readonly contests = new Map<string, Contest>();
   private lastStorageMs = -Infinity;
+  /** A pulse owed to the visitor who stands where a part would open, and when each part last got one. */
+  private askVisitor: { key: string } | null = null;
+  private readonly askedVisitor = new Map<string, number>();
+  /** The guests this body invited, for as long as the room remembers them or not. */
+  private readonly invitedGuests = new Set<string>();
   private withdrewAtMs = -Infinity;
   private lightRefusedMs = -1;
   private lightRestUntil = 0;
@@ -107,6 +113,8 @@ export class BehaviourController {
   private flareFrom: number | null = null;
   /** The guest this body has just invited and owes room to, until it has stepped out of the doorway. */
   private roomFor: ActorId | null = null;
+  /** Since when the guest this body invited has been kept waiting for want of room. */
+  private roomForSinceMs: number | null = null;
 
   constructor(private readonly actorId: ActorId, private readonly host: AgentHost, private readonly report: (entry: BehaviourLogEntry) => void, private readonly wake: (id: ActorId, reason: SalientReason) => void, private readonly turns: TurnTaking) {}
 
@@ -119,11 +127,15 @@ export class BehaviourController {
       if (event.addressee === this.actorId) this.calledBy = { by: event.actorId, at: event.simulationTimeMs, hold: event.motive === `drive:${HOLD}` };
       for (const change of event.changes) {
         if (change.kind === 'actorSound' && change.sound && change.sound.gain > 0) this.heardAtMs = Math.max(this.heardAtMs, change.sound.startedAtMs);
-        if (change.kind === 'actorSpawn' && change.actor.kind === 'visitor') this.guestSinceMs.set(change.actor.actorId, now);
+        if (change.kind === 'actorSpawn' && change.actor.kind === 'visitor') {
+          this.guestSinceMs.set(change.actor.actorId, now);
+          if (change.actor.invitedBy === this.actorId) this.invitedGuests.add(change.actor.actorId);
+        }
         // Somebody else moved a shared thing this body had just set: that is one reversion, remembered until it adds up to a strategy.
         if (change.kind === 'control') this.noteMoved(change.target, change.after, now);
         // A guest this body invited, sent away by somebody else: kept in mind for when a guest next comes to mind.
-        if (change.kind === 'leaveRequest' && change.by !== this.actorId && state.agents[change.visitorId]?.invitedBy === this.actorId && !this.notedGuests.has(change.visitorId)) {
+        // Asked to go before it came in, a guest is gone the same tick: the inviter's own record of whom it invited is what the note is written from.
+        if (change.kind === 'leaveRequest' && change.by !== this.actorId && (state.agents[change.visitorId]?.invitedBy === this.actorId || this.invitedGuests.has(change.visitorId)) && !this.notedGuests.has(change.visitorId)) {
           this.notedGuests.add(change.visitorId);
           this.host.submit(this.actorId, { action: 'UPDATE_MEMORY', value: `${change.visitorId}, my guest, was asked to leave by ${change.by ?? 'somebody'} at ${Math.round(now / 1000)} s` }, { motive: 'outcome:guest-turned-away' });
         }
@@ -154,9 +166,23 @@ export class BehaviourController {
     // A lit flare goes out first; a guest asked to leave goes before it answers anybody; an answer to its own raised voice ends its wait; a body spoken to answers before it goes on with its own affairs.
     const answer = this.flareFrom !== null ? null : this.answeredWait();
     const caller = this.flareFrom !== null || answer !== null ? null : this.pendingCall(state, now);
-    if (this.flareFrom !== null) plan = { key: 'flare-out', kind: 'recovery', command: { action: 'SET_LOCAL_LIGHT', target: 'own_emitter', value: this.flareFrom } };
+    if (this.askVisitor !== null) {
+      // The visitor stands where a door of the room would open: one pulse says so, and the part is left alone for a while.
+      plan = { key: this.askVisitor.key, kind: 'recovery', command: { action: 'PLAY_SOUND', target: this.actorId, value: { preset: 'pulse', gain: LIMITS.soundGainMax, frequencyHz: CALL_FREQUENCY_HZ, durationSec: CALL_DURATION_SEC } }, addressee: HUMAN_ACTOR_ID };
+      this.askVisitor = null;
+    } else if (this.flareFrom !== null) plan = { key: 'flare-out', kind: 'recovery', command: { action: 'SET_LOCAL_LIGHT', target: 'own_emitter', value: this.flareFrom } };
     else if (actor.kind === 'visitor' && actor.leaveRequestedBy !== null && !actor.exiting) {
-      plan = { key: 'leave-requested', kind: 'recovery', command: state.controls.door < LIMITS.doorOpenThreshold && actor.zoneId === 'entrance_zone' ? { action: 'SET_DOOR', target: 'door', value: 1 } : { action: 'LEAVE' } };
+      if (actor.zoneId === OUTSIDE_ZONE_ID) {
+        // Asked to go before it came in: it goes from where it stands.
+        plan = { key: 'leave-requested', kind: 'recovery', command: { action: 'LEAVE' } };
+      } else {
+        const next = actor.zoneId === 'entrance_zone' ? OUTSIDE_ZONE_ID : 'entrance_zone';
+        // Its way out is a departure, planned as any way is: a body in it is waited for and called, open storage in it is shut.
+        const way = planRoute(state, actor, next, true);
+        const back = !way.ok && way.blockedBy !== undefined ? this.stepBack(state, actor, state.agents[way.blockedBy]) : null;
+        plan = back ?? this.go(state, 'leave-requested', 'recovery', next, { action: 'LEAVE' })
+          ?? (state.controls.door < LIMITS.doorOpenThreshold && actor.zoneId === 'entrance_zone' ? { key: 'leave-requested', kind: 'recovery', command: { action: 'SET_DOOR', target: 'door', value: 1 } } : null);
+      }
     } else if (answer) this.giveUp(answer.key, `${answer.by} holds its place`, now);
     else if (this.roomFor !== null && state.bodyModel === 'posture') plan = this.makeRoom(state, actor);
     else if (caller) plan = this.answerCall(state, actor, caller, now);
@@ -173,12 +199,24 @@ export class BehaviourController {
     const result = this.host.submit(this.actorId, plan.command, { motive, ...(plan.addressee === undefined ? {} : { addressee: plan.addressee }) });
     this.report({ seq: result.event.seq, simulationTimeMs: result.event.simulationTimeMs, actorId: this.actorId, intention: plan.key, action: plan.command.action, status: result.status, ...(result.event.reasonCode ? { reason: result.event.reasonCode } : {}), motive });
     if (plan.key === 'flare-out') this.flareFrom = null;
+    // A wait for want of room is said once every few seconds, not at every tick.
+    if (plan.key === 'make-room' && result.status === 'accepted') this.blocked.set('make-room', now + 3000);
     if (result.status === 'rejected') {
       // A move put in to be refused is the wait itself, on record with whose body is in the way: not a failed intention.
       if (plan.expected === result.event.reasonCode) { this.active = null; return; }
       if (result.event.reasonCode === 'RATE_LIMITED') { this.blocked.set(plan.key, now + 8000); return; }
       // A body in the way of what would open is not this body's failure: leave that part alone for a while and try another.
-      if (result.event.reasonCode === 'OCCUPIED' && plan.command.action === 'SET_STORAGE') { this.blocked.set(plan.key, now + STORAGE_REST_MS); this.active = null; return; }
+      // The visitor in the way is nobody to wait out: one pulse says so, and that part is left alone for longer.
+      if (result.event.reasonCode === 'OCCUPIED' && plan.command.action === 'SET_STORAGE') {
+        const target = String(plan.command.target), byVisitor = result.event.reasonDetail === VISITOR_IN_THE_WAY;
+        this.blocked.set(plan.key, now + (byVisitor ? VISITOR_REST_MS : STORAGE_REST_MS));
+        this.active = null;
+        if (byVisitor && now - (this.askedVisitor.get(target) ?? -Infinity) >= VISITOR_REST_MS && effectivePreferences(actor.profile, { state, actorId: this.actorId, events }).acousticActivity >= SILENT) {
+          this.askedVisitor.set(target, now);
+          this.askVisitor = { key: `ask-visitor:${target}` };
+        }
+        return;
+      }
       // Somebody else in transit in the narrow room is a momentary condition,
       // not the answer to an invitation or to a guest on the way out: wait, then try again.
       if (result.event.reasonCode === 'BUSY' && (plan.kind === 'invite' || plan.kind === 'rule' || plan.key === 'leave-requested')) { this.blocked.set(plan.key, now + 8000); return; }
@@ -202,7 +240,11 @@ export class BehaviourController {
       this.blockedInvite = true;
       if (plan.kind === 'rule') this.ruleInvites.shift();
       const guest = result.event.changes.find((change) => change.kind === 'actorSpawn');
-      if (guest?.kind === 'actorSpawn') this.roomFor = guest.actor.actorId;
+      if (guest?.kind === 'actorSpawn') {
+        this.roomFor = guest.actor.actorId;
+        this.roomForSinceMs = null;
+        this.invitedGuests.add(guest.actor.actorId);
+      }
     }
     if (plan.command.action === 'SET_LIGHT') this.claim('ceiling_light', plan.command.value, now);
     if (plan.command.action === 'SET_STORAGE') {
@@ -251,31 +293,36 @@ export class BehaviourController {
   /**
    * A step toward `zone`, or what has to be moved out of the way first. Open
    * storage cuts the aisle: a body whose way it blocks shuts what it can
-   * reach, and goes on once the way is clear.
+   * reach, and goes on once the way is clear. A guest's way out is a
+   * departure, not a move: `standing` is the command that takes it there, and
+   * the one put in to be refused while a body stands in its way.
    */
-  private go(state: WorldState, key: string, kind: IntentionKind, zone: string): Plan | null {
+  private go(state: WorldState, key: string, kind: IntentionKind, zone: string, standing?: ActionCommand): Plan | null {
     const actor = state.agents[this.actorId];
-    if (actor.zoneId === zone) return null;
+    if (standing === undefined && actor.zoneId === zone) return null;
     const now = state.simulationTimeMs;
     // An intention at rest stays at rest, whatever shape the wait for it would take.
     if ((this.blocked.get(key) ?? -Infinity) > now) return null;
-    const plan = planPath(state, this.actorId, zone);
+    const plan = planRoute(state, actor, zone, true);
     if (plan.ok) {
       this.wayBlocked = null;
+      if (standing !== undefined) return { key, kind, command: standing };
       const others = Object.values(state.agents).filter((other) => other.present && other.actorId !== this.actorId).map((other) => other.actorId);
       if (this.turns.shouldYield(this.actorId, now, others)) return null;
+      // While a guest this body invited still waits outside for the doorway, nothing of its own takes a place that would shut that guest out. A step to the handle of what blocks the way is not a place: it is passed on the way to making room.
+      if (this.roomFor !== null && !key.startsWith('passage') && !this.leavesRoomForGuest(state, actor, zone)) return null;
       this.turns.onTheWay(this.actorId);
       return { key, kind, command: { action: 'MOVE', target: zone } };
     }
     if (plan.reason === 'BUSY') this.turns.refused(this.actorId, now);
-    if (plan.blockedBy !== undefined) return this.waitOut(state, actor, plan.reason, plan.blockedBy, key, zone, now);
+    if (plan.blockedBy !== undefined) return this.waitOut(state, actor, plan.reason, plan.blockedBy, key, zone, now, standing);
     if (plan.reason !== 'PATH_BLOCKED') return null;
     for (const target of STORAGE.controls) {
       if (state.controls[target] < STORAGE.openThreshold) continue;
       // Would shutting it open the way? Only then is it what stands in the way.
       const probe = structuredClone(state);
       probe.controls[target] = 0;
-      if (!planPath(probe, this.actorId, zone).ok) continue;
+      if (!planRoute(probe, actor, zone, true).ok) continue;
       if (!actorCanReach(state, this.actorId, storageHandle(target, state.controls, actor.position))) {
         // Out of reach from here: come to a place on this side of it from which the handle is in reach.
         const approach = this.approachHandle(state, target);
@@ -288,29 +335,94 @@ export class BehaviourController {
   }
 
   /**
-   * A guest is at the door and the doorway holds one body: the inviter's
-   * next act is to make room for it, one zone aside, a step further when
-   * that is taken, and a wait only when neither is free.
+   * A guest asked to go whose way out a body blocks that cannot step aside,
+   * because the guest itself stands in its path to every bed: in an aisle
+   * this narrow neither passes the other. The guest steps aside to the
+   * nearest place it can reach from which that body has a way to a bed, and
+   * goes out once it has taken it.
+   */
+  private stepBack(state: WorldState, actor: AgentState, blocker: AgentState): Plan | null {
+    if (this.reachesABed(state, blocker)) return null;
+    if ((this.blocked.get('step-back') ?? -Infinity) > state.simulationTimeMs) return null;
+    const here = actor.position;
+    const places = ZONES
+      .filter((zone) => zone.id !== 'entrance_zone')
+      .map((zone) => ({ zone, distance: Math.hypot((zone.rect.x[0] + zone.rect.x[1]) / 2 - here.x, (zone.rect.z[0] + zone.rect.z[1]) / 2 - here.z) }))
+      // A place on the floor before a bunk: a guest stepping aside does not lie down in somebody's bed unless the floor gives it no place.
+      .sort((a, b) => Number(a.zone.kind === 'surface') - Number(b.zone.kind === 'surface') || a.distance - b.distance);
+    for (const { zone } of places) {
+      // Only the room is asked here, and nothing of this body's own waiting is touched: a place tried and found no use must not read as a way taken.
+      if (!planRoute(state, actor, zone.id, true).ok) continue;
+      // A place is room only if the blocked body can pass once the guest stands where it would stand there.
+      const probe = structuredClone(state);
+      const extents = computeExtents(actor.actorId, actor.body.scale, actor.body.form, postureForZone(zone.id), state.bodyModel);
+      const spot = findFreeSpot(probe, zone.id, extents, actor.actorId);
+      if (!spot) continue;
+      Object.assign(probe.agents[actor.actorId], { zoneId: zone.id, position: spot, body: { ...actor.body, extents } });
+      if (this.reachesABed(probe, blocker)) return this.go(state, 'step-back', 'recovery', zone.id);
+    }
+    return null;
+  }
+
+  /** Whether `actor` has an open way to any bed from where it stands. */
+  private reachesABed(state: WorldState, actor: AgentState): boolean {
+    return ZONES.some((zone) => zone.kind === 'surface' && planPath(state, actor.actorId, zone.id).ok);
+  }
+
+  /**
+   * Whether the guest this body invited could still come in were this body
+   * to stand in `zone`: in its own zone, where it stands; elsewhere, where it
+   * would stand there. A guest in or gone asks nothing of it.
+   */
+  private leavesRoomForGuest(state: WorldState, actor: AgentState, zone: string): boolean {
+    const guest = this.roomFor === null ? undefined : state.agents[this.roomFor];
+    if (!guest?.present || guest.zoneId !== OUTSIDE_ZONE_ID) return true;
+    if (zone === actor.zoneId) return planPath(state, guest.actorId, 'entrance_zone').ok;
+    const probe = structuredClone(state);
+    const standing = computeExtents(this.actorId, actor.body.scale, actor.body.form, postureForZone(zone), state.bodyModel);
+    const spot = findFreeSpot(probe, zone, standing, this.actorId);
+    if (!spot) return false;
+    Object.assign(probe.agents[this.actorId], { zoneId: zone, position: spot, body: { ...actor.body, extents: standing } });
+    return planPath(probe, guest.actorId, 'entrance_zone').ok;
+  }
+
+  /**
+   * A guest this body invited waits outside for the doorway: wherever the
+   * inviter rests that would shut that guest out, its next act is to make
+   * room, the nearest place first that the guest could still come in by, a
+   * step further when that is taken; a wait only when nothing is free, and
+   * when nothing would make room for a while, the invitation is taken back,
+   * and kept in mind as a guest shown out.
    */
   private makeRoom(state: WorldState, actor: AgentState): Plan | null {
     const guest = this.roomFor === null ? undefined : state.agents[this.roomFor];
-    if (actor.zoneId !== 'entrance_zone' || !guest?.present) {
+    // The doorway is the guest's until it is in or gone.
+    if (!guest?.present || guest.zoneId !== OUTSIDE_ZONE_ID) {
       this.roomFor = null;
+      this.roomForSinceMs = null;
       return null;
     }
+    if (this.leavesRoomForGuest(state, actor, actor.zoneId)) return null;
     // Room is room only if the guest can come in once it is taken: each place is tried with the inviter standing where it would stand there.
-    const room = (zone: string): Plan | null => {
-      const step = this.go(state, 'make-room', 'invite', zone);
-      if (step?.command.action !== 'MOVE') return step;
-      const probe = structuredClone(state);
-      const standing = computeExtents(this.actorId, actor.body.scale, actor.body.form, postureForZone(zone), state.bodyModel);
-      const spot = findFreeSpot(probe, zone, standing, this.actorId);
-      if (!spot) return null;
-      Object.assign(probe.agents[this.actorId], { zoneId: zone, position: spot, body: { ...actor.body, extents: standing } });
-      return planPath(probe, guest.actorId, 'entrance_zone').ok ? step : null;
-    };
-    const step = openStep(['cabinet_zone', 'floor_zone_01'].map(room));
-    if (step?.command.action === 'MOVE') return step;
+    const room = (zone: string): Plan | null => this.go(state, 'make-room', 'invite', zone);
+    const step = openStep(ZONES
+      .filter((zone) => zone.kind === 'floor' && zone.id !== 'entrance_zone')
+      .sort((a, b) => Math.hypot((a.rect.x[0] + a.rect.x[1]) / 2 - actor.position.x, (a.rect.z[0] + a.rect.z[1]) / 2 - actor.position.z) - Math.hypot((b.rect.x[0] + b.rect.x[1]) / 2 - actor.position.x, (b.rect.z[0] + b.rect.z[1]) / 2 - actor.position.z))
+      .map((zone) => room(zone.id)));
+    if (step !== null && step.command.action !== 'WAIT') {
+      this.roomForSinceMs = null;
+      return step;
+    }
+    if (this.roomForSinceMs === null) this.roomForSinceMs = state.simulationTimeMs;
+    if (state.simulationTimeMs - this.roomForSinceMs >= ROOM_WAIT_MS) {
+      // No room to be had and nothing that would make it: the invitation is taken back rather than left standing at the door.
+      const guestId = guest.actorId;
+      this.roomFor = null;
+      this.roomForSinceMs = null;
+      this.notedGuests.add(guestId);
+      this.host.submit(this.actorId, { action: 'UPDATE_MEMORY', value: `${guestId}, my guest, was asked to leave by me at ${Math.round(state.simulationTimeMs / 1000)} s: no room to let it in` }, { motive: 'outcome:invitation-withdrawn' });
+      return { key: 'make-room', kind: 'invite', command: { action: 'REQUEST_VISITOR_LEAVE', target: guestId } };
+    }
     return { key: 'make-room', kind: 'invite', command: { action: 'WAIT', waitSec: LIMITS.waitSecMin } };
   }
 
@@ -323,7 +435,7 @@ export class BehaviourController {
    * a call can be heard; then it does without, as after any failure. A voice
    * from that body in answer ends the wait at once: the other has decided.
    */
-  private waitOut(state: WorldState, actor: AgentState, reason: ReasonCode, blocker: ActorId, key: string, zone: string, now: number): Plan | null {
+  private waitOut(state: WorldState, actor: AgentState, reason: ReasonCode, blocker: ActorId, key: string, zone: string, now: number, standing?: ActionCommand): Plan | null {
     const waitKey = `wait:${zone}`;
     const last = this.wayBlocked, again = last?.by === blocker && last.key === key;
     // Several wants refused by the same body in one tick are one refusal.
@@ -337,7 +449,7 @@ export class BehaviourController {
       this.giveUp(key, 'Waited long enough', now);
       return null;
     }
-    if (waiting.count === 1) return { key: waitKey, kind: 'recovery', command: { action: 'MOVE', target: zone }, expected: reason };
+    if (waiting.count === 1) return { key: waitKey, kind: 'recovery', command: standing ?? { action: 'MOVE', target: zone }, expected: reason };
     waiting.calledAt ??= now;
     const prefs = effectivePreferences(actor.profile, { state, actorId: this.actorId, events: this.events });
     if (prefs.acousticActivity < SILENT) {

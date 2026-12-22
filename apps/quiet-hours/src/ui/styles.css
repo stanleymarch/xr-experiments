@@ -267,6 +267,9 @@
   padding: var(--qh-s-3) var(--qh-s-4); border-left: 3px solid var(--qh-warning); border-radius: 0 var(--qh-r-panel) var(--qh-r-panel) 0;
   background: color-mix(in srgb, var(--qh-warning) 10%, transparent); font: 400 15px/24px var(--qh-text-font); color: var(--qh-lede);
 }
+#ui-root .qh-device-verdict { margin: var(--qh-s-2) 0 var(--qh-s-3); padding: 0; list-style: none; display: grid; gap: var(--qh-s-1); }
+#ui-root .qh-device-verdict > li::before { content: "—"; margin-right: 0.5em; color: var(--qh-muted, inherit); }
+#ui-root .qh-model-status { margin: var(--qh-s-2) 0; font-weight: 600; }
 #ui-root .qh-progress { height: 6px; margin-top: var(--qh-s-3); border-radius: 999px; background: var(--qh-surface); overflow: hidden; }
 #ui-root .qh-progress > i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--qh-accent); transition: width .3s ease-out; }
 #ui-root .qh-progress[data-indeterminate] > i { width: 34%; animation: qh-progress 1.2s ease-in-out infinite; }

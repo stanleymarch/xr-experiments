@@ -179,6 +179,9 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         lastBehaviourMs = now;
         for (const actor of actors) controllers.get(actor.actorId)!.tick(now, events);
       }
+      // A body's own act may have taken a guest away this very tick (asked to go before it came in): what thinks next is what is still here.
+      const current = host.getState();
+      const thinking = Object.values(current.agents).filter((actor) => actor.present).sort((a, b) => a.actorId.localeCompare(b.actorId));
       for (const waiter of remoteWaiters) if (now >= waiter.at) { remoteWaiters.delete(waiter); waiterCleanup.get(waiter)?.(); waiter.resolve(); }
       if (flight) {
         if (now - flight.startedMs >= timeoutMs) timeoutByFlight.get(flight)?.();
@@ -190,11 +193,11 @@ export function createAgentRuntime(options: AgentRuntimeOptions): AgentRuntime {
         providerReady = ready;
         if (!ready || (provider!.id === 'remote' && now - lastRemoteMs < remoteInterval)) return;
       }
-      const actor = actors.filter((item) => (due.get(item.actorId) ?? Infinity) <= now).sort((a, b) => due.get(a.actorId)! - due.get(b.actorId)! || a.actorId.localeCompare(b.actorId))[0];
+      const actor = thinking.filter((item) => (due.get(item.actorId) ?? Infinity) <= now).sort((a, b) => due.get(a.actorId)! - due.get(b.actorId)! || a.actorId.localeCompare(b.actorId))[0];
       if (!actor) return;
       if (procedural) {
         const input = observation(actor.actorId);
-        observationSeq.set(input, state.nextSeq - 1);
+        observationSeq.set(input, current.nextSeq - 1);
         const start = proceduralStartMs(actor.actorId, cohabitationMs), step = Math.max(0, Math.floor((now - start) / PROCEDURAL_INTERVAL_MS));
         const revision = proceduralRevision(input, options.seed, step);
         const error = finishRevision(actor.actorId, revision, input, { provider: 'procedural-baseline', modelId: 'seeded-profile-cycle', inferenceMs: 0, repairUsed: false, reduced: false });

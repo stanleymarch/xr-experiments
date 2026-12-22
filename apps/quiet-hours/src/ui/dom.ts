@@ -257,6 +257,9 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const modelProgress = element('div', modelBlock, 'qh-progress');
   const modelBar = element('i', modelProgress);
   const modelFiles = element('pre', modelBlock, 'qh-file-list');
+  // One line under the model's name that says what is happening to it now, spoken as it changes.
+  const modelHeadline = element('p', modelBlock, 'qh-model-status');
+  modelHeadline.setAttribute('role', 'status');
   const license = labelled('a', modelBlock, 'license');
   license.target = '_blank'; license.rel = 'noopener noreferrer';
   const licenseNote = element('p', modelBlock, 'qh-muted');
@@ -323,10 +326,12 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   });
 
   const deviceSection = section(start, 'device');
-  const support = element('p', deviceSection);
-  action(deviceSection, 'checkDevice', () => void run(() => bridge.detectDevice()), 'qh-bordered', 'shield');
+  // The check answers in three lines that say what each capability means for this experience.
+  const support = element('ul', deviceSection, 'qh-device-verdict');
+  const verdictVr = element('li', support), verdictFlat = element('li', support), verdictGpu = element('li', support);
+  action(deviceSection, 'checkDevice', () => void run(async () => { await bridge.detectDevice(); feedback('notice.deviceChecked'); }), 'qh-bordered', 'shield');
   labelled('p', deviceSection, 'deviceDetail', 'qh-muted');
-  labelled('p', deviceSection, 'desktopHelp');
+  const desktopHelp = labelled('p', deviceSection, 'desktopHelp');
   labelled('p', deviceSection, 'vrHelp');
   const volume = field(deviceSection, 'volume', 'range');
   volume.min = '0'; volume.max = '1'; volume.step = '0.01';
@@ -335,18 +340,20 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const warning = labelled('p', deviceSection, 'warning', 'qh-warning');
   warning.id = 'qh-start-warning';
 
-  // The launch bar stays within reach while the setup scrolls; Start stays the one Primary action.
+  // The launch bar stays within reach while the setup scrolls. On a headset "Enter VR" is the Primary action; elsewhere Start is.
   const launch = element('div', start, 'qh-launch');
-  const startButton = action(launch, 'start', () => void run(async () => {
+  const startAction = build(launch, 'start', () => void run(async () => {
     const result = await bridge.start(startOptions());
     if (!result.ok) feedback(result.failure ?? 'notice.operation-failed', { detail: '' });
   }), 'qh-primary');
+  const startButton = startAction.button;
   startButton.setAttribute('aria-describedby', warning.id);
   // Read by Start rather than announced: a counter that speaks eighteen times is noise.
   const roomStatus = element('p', launch, 'qh-room-status');
   roomStatus.id = 'qh-room-status';
   launch.prepend(roomStatus);
   startButton.setAttribute('aria-describedby', `${warning.id} ${roomStatus.id}`);
+  let onStartScreen = true;
   const enterVr = existingEnter ?? element('button');
   enterVr.id = 'enter-vr'; enterVr.type = 'button'; enterVr.className = '';
   enterVr.replaceChildren();
@@ -354,7 +361,14 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
   const enterVrLabel = element('span', enterVr);
   translations.push({ element: enterVrLabel, key: 'enterVr' });
   writeText(enterVrLabel, translate(snapshot.language, 'enterVr'));
-  listen(enterVr, 'click', () => bridge.enterXr());
+  listen(enterVr, 'click', () => void run(async () => {
+    // From the start screen one press does both, in this order: the session begins as chosen on the screen, and the headset is entered while the press still counts.
+    if (onStartScreen) {
+      const result = await bridge.start(startOptions());
+      if (!result.ok) { feedback(result.failure ?? 'notice.operation-failed', { detail: '' }); return; }
+    }
+    bridge.enterXr();
+  }));
 
   const sessionsSection = section(start, 'sessions');
   const sessionsList = element('ul', sessionsSection, 'qh-sessions');
@@ -608,10 +622,22 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     exportButton.disabled = !view.canExport;
     roomStatus.hidden = snapshot.room === null;
     writeText(roomStatus, snapshot.room ? translate(snapshot.language, 'roomLoading', snapshot.room) : '');
-    enterVr.disabled = snapshot.screen === 'start' || snapshot.device?.immersiveVr !== true;
+    onStartScreen = view.start;
+    const vrCapable = snapshot.device?.immersiveVr === true;
+    enterVr.disabled = !vrCapable;
+    // A headset browser has no pointer to lock: the keyboard help is not its paragraph.
+    desktopHelp.hidden = vrCapable && !snapshot.device?.pointerLock;
+    // On a headset "Enter VR" is the Primary action of the start screen and Start says it stays flat; elsewhere Start is Primary and Enter VR waits for a session.
+    startButton.classList.toggle('qh-primary', !vrCapable);
+    startButton.classList.toggle('qh-bordered', vrCapable);
+    enterVr.classList.toggle('qh-primary', vrCapable && view.start);
+    enterVr.classList.toggle('qh-bordered', !vrCapable && view.start);
+    writeText(startAction.label, t(vrCapable ? 'startFlat' : 'start'));
     // XR entry is app-owned. Keep this stable node available during a session too.
     if (view.session && enterVr.parentElement !== safetyButtons) safetyButtons.append(enterVr);
-    if (view.start && enterVr.parentElement !== launch) launch.append(enterVr);
+    // On the start screen of a headset the way into VR comes before Start; elsewhere it follows Start.
+    if (view.start && vrCapable) startButton.before(enterVr);
+    else if (view.start && enterVr.parentElement !== launch) launch.append(enterVr);
     if (view.session && languageLabel.parentElement !== safetyHead) safetyHead.append(languageLabel);
     if (view.start && languageLabel.parentElement !== header) header.append(languageLabel);
     enterVr.hidden = snapshot.xrActive;
@@ -619,7 +645,10 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     // Whole and half seconds print cleanly; a raw division shows 25.268100000038147.
     if (doc.activeElement !== seek) seek.value = String(Math.round((snapshot.session?.simulationTimeMs ?? 0) / 100) / 10);
     speed.value = String(snapshot.session?.replaySpeed ?? 1);
-    writeText(support, snapshot.device ? translate(snapshot.language, 'support', { desktop: t(snapshot.device.pointerLock || snapshot.device.touch ? 'yes' : 'no'), vr: t(snapshot.device.immersiveVr ? 'yes' : 'no'), gpu: t(snapshot.device.webgpu ? 'yes' : 'no') }) : t('deviceUnknown'));
+    const device = snapshot.device;
+    writeText(verdictVr, device ? t(device.immersiveVr ? 'deviceVr.yes' : 'deviceVr.no') : t('deviceUnknown'));
+    writeText(verdictFlat, device ? t(device.pointerLock || device.touch ? 'deviceFlat.yes' : 'deviceFlat.no') : '');
+    writeText(verdictGpu, device ? t(device.webgpu ? 'deviceGpu.yes' : 'deviceGpu.no') : '');
     const model = snapshot.model;
     writeText(modelText, model ? `${model.modelId}\n${t('revision')}: ${model.revision}\n${model.dtype}\n${t(`provider.${model.status.state}`)}\n${t('total')}: ${formatBytes(model.totalBytes, snapshot.language)}${model.status.progress === undefined ? '' : `\n${Math.round(model.status.progress * 100)}%`}${model.status.detail ? `\n${model.status.detail}` : ''}` : t('modelMissing'));
     writeText(modelFiles, model?.files.map((file) => `${file.complete ? '[✓]' : '[ ]'} ${file.path} · ${formatBytes(file.bytes, snapshot.language)}`).join('\n') ?? '');
@@ -627,11 +656,17 @@ export function createDomUi(root: HTMLElement, bridge: AppBridge, baseUrl: strin
     modelProgress.hidden = !modelBusy;
     modelProgress.toggleAttribute('data-indeterminate', modelBusy && model?.status.progress === undefined);
     modelBar.style.width = modelBusy && model?.status.progress !== undefined ? `${Math.round(model.status.progress * 100)}%` : '';
+    writeText(modelHeadline, model === null ? t('modelMissing')
+      : model.status.state === 'downloading' ? `${t('provider.downloading')}: ${Math.round((model.status.progress ?? 0) * 100)}% · ${formatBytes(model.status.downloadedBytes ?? 0, snapshot.language)} / ${formatBytes(model.totalBytes, snapshot.language)}`
+      : snapshot.device?.webgpu === false ? t('model.noWebgpu')
+      : ['unavailable', 'cache-unavailable'].includes(model.status.state) ? translate(snapshot.language, 'model.blocked', { detail: model.status.detail ?? '' })
+      : t(`provider.${model.status.state}`));
     license.hidden = !model;
     // The pinned manifest supplies this link; no model output or import string becomes a URL.
     if (model) license.href = model.license.url;
     writeText(licenseNote, model ? `${model.license.name}\n${model.license.note}` : '');
-    download.disabled = !model || ['downloading', 'compiling', 'initializing', 'ready'].includes(model.status.state);
+    // Nothing to press where the model cannot come: no WebGPU in this browser, or the last attempt was refused for good.
+    download.disabled = !model || snapshot.device?.webgpu === false || ['downloading', 'compiling', 'initializing', 'ready', 'unavailable', 'cache-unavailable'].includes(model.status.state);
     cancel.disabled = !model || !['downloading', 'compiling', 'initializing'].includes(model.status.state);
     const remote = snapshot.remote;
     const badge = keyBadge(remote?.key, snapshot.language);

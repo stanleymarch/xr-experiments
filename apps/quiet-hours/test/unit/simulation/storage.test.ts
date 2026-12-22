@@ -69,7 +69,7 @@ describe('the wardrobe and the drawers in the simulation', () => {
     // RESIDENT//02 stands in the quarter-circle the door-side leaf sweeps out.
     Object.assign(state.agents[B], { zoneId: 'entrance_zone', position: { x: 0.8, y: 0, z: 0.5 }, motion: null, reservation: null });
     expect(inStorageSweep('wardrobe', 1, state.agents[B].position, 0.21)).toBe(true);
-    expect(storage(state, A, 'wardrobe', 1).event).toMatchObject({ status: 'rejected', reasonCode: 'OCCUPIED', reasonDetail: 'A body stands where it would open.' });
+    expect(storage(state, A, 'wardrobe', 1).event).toMatchObject({ status: 'rejected', reasonCode: 'OCCUPIED', reasonDetail: 'RESIDENT//02 stands where it would open.' });
     // The visitor there is a body too, for an inhabitant.
     Object.assign(state.agents[B], { zoneId: 'far_bed', position: { x: 1.85, y: 0.45, z: 2.86 } });
     state.human.position = { x: 0.8, y: 0, z: 0.5 };

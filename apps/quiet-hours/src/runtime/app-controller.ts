@@ -850,6 +850,14 @@ export class AppController implements AppBridge {
     session.runtime.metadata.updatedAt = new Date().toISOString();
     const store = this.store;
     const summary = this.consent.tracking ? this.deps.sensors.summary() : null;
+    // Leaving comes before keeping: the way out of XR never waits on storage.
+    if (this.deps.scene.isXrActive()) {
+      try {
+        await this.deps.scene.exitXr();
+      } catch {
+        this.notice('notice.exitXrFailed', 'error', undefined, 10000);
+      }
+    }
     if (store && session.persistent) {
       try {
         await session.runtime.flush();
@@ -861,13 +869,6 @@ export class AppController implements AppBridge {
         if (summary) await store.setPhysicalSummary(session.runtime.metadata.id, summary);
       } catch {
         // The session stays in memory; the memory-only notice already said so.
-      }
-    }
-    if (this.deps.scene.isXrActive()) {
-      try {
-        await this.deps.scene.exitXr();
-      } catch {
-        this.notice('notice.exitXrFailed', 'error', undefined, 10000);
       }
     }
     session.agents?.dispose();
@@ -1108,7 +1109,10 @@ export class AppController implements AppBridge {
 
   async downloadModel(): Promise<void> {
     this.notice('notice.localDownloadStarted', 'info', undefined, 4000);
-    await this.deps.local.download().catch(() => undefined);
+    // Refused — a browser without a usable WebGPU adapter, a cache that cannot be written — is said, not swallowed.
+    await this.deps.local.download().catch((error: unknown) => {
+      this.notice('notice.localDownloadRefused', 'warn', { detail: error instanceof Error ? error.message : String(error ?? '') }, 10_000);
+    });
   }
 
   async cancelDownload(): Promise<void> {

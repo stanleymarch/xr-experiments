@@ -63,18 +63,32 @@ test.describe('start screen', () => {
   }
 
   test.describe('Enter VR', () => {
-    test('is disabled until a session runs', async ({ context, page }) => {
-      test.skip(test.info().project.name === 'mobile-start', 'the mobile project covers the start UI only');
+    test('on an immersive-VR device it is the start screen’s Primary action: one press begins the session as chosen and goes for VR', async ({ context, page }) => {
       await pretendImmersiveVr(context);
       await openApp(page);
-      await expect(ui.enterVr(page), 'no session yet').toBeDisabled();
+      await expect(ui.enterVr(page), 'nothing else has to be pressed first on a headset').toBeEnabled();
+      const launchButtons = page.locator('#ui-root .qh-launch button');
+      await expect(launchButtons.first(), 'the way into VR comes first').toContainText(/Enter VR|Войти в VR/u);
+      await expect(launchButtons.first(), 'and is the Primary action').toHaveClass(/qh-primary/u);
+      await expect(launchButtons.nth(1), 'Start stays, and says that it stays flat').toContainText(/Start without VR|Начать без VR/u);
       await ui.checkDevice(page).click();
-      await expect(ui.enterVr(page), 'a device check alone does not open VR entry').toBeDisabled();
-      await startSession(page, 'procedural');
-      await expect(ui.enterVr(page), 'a running session on an immersive-VR device').toBeEnabled();
+      await expect(page.locator('.qh-device-verdict'), 'the check says what the device can do').toContainText(/Immersive VR: available|Иммерсивный VR: доступен/u);
+      await ui.enterVr(page).click();
+      // Headless Chromium has no real XR session to enter: the session is running on the flat screen all the same, and the way into VR stays open.
+      await expect(page.locator('#ui-root > main.qh-start'), 'the session began from that press').toBeHidden();
+      await expect(ui.enterVr(page), 'still offered during the session').toBeEnabled();
       await ui.exit(page).click();
       await expect(ui.start(page)).toBeVisible();
-      await expect(ui.enterVr(page), 'disabled again after Exit').toBeDisabled();
+      await expect(ui.enterVr(page), 'offered again on the start screen after Exit').toBeEnabled();
+    });
+
+    test('the device check says what a flat browser without VR or WebGPU can and cannot do', async ({ page }) => {
+      await openApp(page);
+      await ui.checkDevice(page).click();
+      const verdict = page.locator('.qh-device-verdict');
+      await expect(verdict).toContainText(/Immersive VR: not available|Иммерсивный VR: в этом браузере недоступен/u);
+      await expect(verdict).toContainText(/WebGPU/u);
+      await expect(page.locator('.qh-model-status'), 'the model says what is happening to it').toContainText(/WebGPU|Загрузка|Downloading|Ожидание|Idle/u);
     });
 
     test('stays disabled without immersive-VR support', async ({ page }) => {

@@ -46,6 +46,22 @@ try {
   check('the document answers 200', response?.status() === 200, response?.status());
   await page.locator('#ui-root h1').waitFor({ timeout: 120_000 });
   check('the start screen mounts', (await page.locator('#ui-root h1').textContent())?.includes('QUIET//HOURS'));
+  // The start screen as a headset browser sees it: VR reported, no WebGPU. Enter VR comes first and Primary, Start without VR beside it, the device verdict in three lines.
+  const headset = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await headset.addInitScript(() => {
+    Object.defineProperty(navigator, 'xr', { configurable: true, value: { isSessionSupported: (mode: string) => Promise.resolve(mode === 'immersive-vr'), addEventListener: () => undefined, removeEventListener: () => undefined } });
+    Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined });
+  });
+  const headsetPage = await headset.newPage();
+  await headsetPage.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
+  await headsetPage.waitForFunction(() => { const button = document.querySelector('#enter-vr'); return button !== null && !button.disabled; }, null, { timeout: 120_000 });
+  const launch = await headsetPage.evaluate(() => ({
+    order: [...document.querySelectorAll('#ui-root .qh-launch button')].map((node) => `${node.textContent.trim()}:${node.className}`),
+    verdict: [...document.querySelectorAll('.qh-device-verdict > li')].map((node) => node.textContent.trim()),
+  }));
+  check('on a headset Enter VR is first and Primary, Start stays flat', /^(Войти в VR|Enter VR):qh-primary/u.test(launch.order[0] ?? '') && /(без VR|without VR)/u.test(launch.order[1] ?? ''), launch.order);
+  check('the device verdict says what the headset can do', launch.verdict.length === 3 && /VR:/u.test(launch.verdict[0]) && /WebGPU/u.test(launch.verdict[2]), launch.verdict.map((line) => line.slice(0, 60)));
+  await headset.close();
   const intelligence = page.locator('#ui-root select').filter({ has: page.locator('option[value="replay"]') }).first();
   await intelligence.selectOption('replay');
   const recording = page.locator('#ui-root select').filter({ has: page.locator('option[value="scripted-demo"]') }).first();

@@ -17,7 +17,7 @@ import { VeilFade, isInsideUpperEnvelope } from './envelope.js';
 import { restingPreview } from './prop-preview.js';
 import { canReachAnchor } from './reach.js';
 import { TELEPORT_TARGETS, teleportTarget } from './teleport-targets.js';
-import { DESKTOP_WALK_SPEED, walkStep } from './walk.js';
+import { WALK_SPEED, stickWalk, walkStep } from './walk.js';
 import { CLIMB, CLIMB_HANDS, ClimbHold, TRAVERSE, climbDriver, climbLimits, climbPull, climbStep, descentStep, ladderInLook, ladderTrip, reachesBerth, releaseTarget, traverseStep } from './climb.js';
 import { eyeTranslation, viewpoint } from './viewpoints.js';
 import type { ClimbHand, TraverseStep } from './climb.js';
@@ -237,8 +237,8 @@ export function createInteractionController(world: World, host: InteractionHost)
       const turn = this.world.getSystem(TurnSystem);
       teleport?.stop();
       if (free) locomotion?.play(); else locomotion?.stop();
-      // The slide engine never moves the visitor on desktop: walk() does, against
-      // the room's own geometry (see walkStep for why the engine is not used).
+      // The slide engine never moves the visitor: walk() and walkByStick() do, against the room's
+      // own geometry (see walkStep for why the engine is not used).
       slide?.stop();
       if (free) turn?.play(); else turn?.stop();
       if (turn && turn.config.turningMethod.peek() !== TurningMethod.SnapTurn) turn.config.turningMethod.value = TurningMethod.SnapTurn;
@@ -262,9 +262,23 @@ export function createInteractionController(world: World, host: InteractionHost)
       host.onNotice(reason === 'paused' ? 'walk.paused' : 'walk.seated');
     }
     /**
+     * One walking step in layout metres, walked toward the look: `forward` and `side` are a
+     * unit vector of where the keys or the stick point, `distance` the step's length, `from` the
+     * floor point the body stands on. The room's own geometry decides the step (see walkStep)
+     * and the tracking origin carries it.
+     */
+    private stepTowardLook(from: Pick<Vec3, 'x' | 'z'>, forward: number, side: number, distance: number): void {
+      const sin = Math.sin(this.angles.y), cos = Math.cos(this.angles.y);
+      // The camera looks down its -Z; layout Z runs opposite to scene Z.
+      const next = walkStep(from, (-sin * forward + cos * side) * distance, (cos * forward + sin * side) * distance);
+      if (next.x === from.x && next.z === from.z) return;
+      const origin = worldToLayout(this.player.position);
+      this.temporary.copy(layoutToWorld({ x: origin.x + next.x - from.x, y: origin.y, z: origin.z + next.z - from.z }));
+      this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
+    }
+    /**
      * Desktop walking (WASD and arrow keys, by physical key code so the layout
-     * does not matter) against the room's own geometry. The origin stays on the
-     * floor and inside the room.
+     * does not matter). The origin stays on the floor and inside the room.
      */
     private walk(delta: number): void {
       if (this.typing()) return;
@@ -272,15 +286,21 @@ export function createInteractionController(world: World, host: InteractionHost)
       const forward = pressed('KeyW') + pressed('ArrowUp') - pressed('KeyS') - pressed('ArrowDown');
       const side = pressed('KeyD') + pressed('ArrowRight') - pressed('KeyA') - pressed('ArrowLeft');
       if (forward === 0 && side === 0) return;
-      // A frame that arrived late (a hidden tab, a slow machine) is not a leap.
-      const distance = (Math.min(delta, 0.25) * DESKTOP_WALK_SPEED) / Math.hypot(forward, side);
-      const sin = Math.sin(this.angles.y), cos = Math.cos(this.angles.y);
-      // The camera looks down its -Z; layout Z runs opposite to scene Z.
-      const here = worldToLayout(this.player.position);
-      const next = walkStep(here, (-sin * forward + cos * side) * distance, (cos * forward + sin * side) * distance);
-      if (next.x === here.x && next.z === here.z) return;
-      this.temporary.copy(layoutToWorld({ ...next, y: 0 }));
-      this.world.getSystem(LocomotionSystem)?.setPlayerPosition(this.temporary);
+      this.stepTowardLook(worldToLayout(this.player.position), forward, side, (Math.min(delta, 0.25) * WALK_SPEED) / Math.hypot(forward, side));
+    }
+    /**
+     * Walking by the left thumbstick in XR: the step the keyboard takes, at the same pace,
+     * against the room's own geometry. The body is where the visitor stands, not the tracking
+     * origin: the step is decided from the eyes on the floor and the origin carries it, so a
+     * lean over a bunk does not let the stick carry the body through it. Without a controller
+     * (hands, gaze) there is no stick and nothing to walk by.
+     */
+    private walkByStick(delta: number): void {
+      const pad = this.input.xr.gamepads.left;
+      const step = pad && stickWalk(pad.getAxesValues('xr-standard-thumbstick') ?? { x: 0, y: 0 }, delta);
+      if (!step) return;
+      const eyes = this.readEyes();
+      this.stepTowardLook(eyes, step.forward, step.side, step.distance);
     }
     /** A climb owns the origin: a hand holds the ladder, the page's trip along it is under way, or a release is still easing back to the floor. */
     private get climbing(): boolean {
@@ -811,8 +831,10 @@ export function createInteractionController(world: World, host: InteractionHost)
       if (!sameAim(nextAim, this.aim)) { this.aim = nextAim; host.onAim(nextAim); }
       if (!this.active) return;
       // Walking moves the origin first; the pose reports where the eyes ended up.
-      if (this.isDesktop() && this.stance === 'floor' && !host.isPaused() && !this.climbing) { this.walk(delta); this.stillness = null; }
-      else if (this.isDesktop()) this.explainStillness();
+      if (this.stance === 'floor' && !host.isPaused() && !this.climbing) {
+        if (this.isDesktop()) { this.walk(delta); this.stillness = null; }
+        else this.walkByStick(delta);
+      } else if (this.isDesktop()) this.explainStillness();
       this.updateClimb(delta);
       this.stepTraversal(delta);
       const position = this.readEyes();

@@ -5,15 +5,15 @@
   taller than the wall above the beds. Sizes are centimetres at entity scale 1; the scene scales
   the panel by 0.9. The panel faces +Z. Its action is a plain button (see safety.uikitml).
   Literal text is ASCII only (see safety.uikitml); the runtime LAB lines are written into
-  #lab-text and #lab-journal by src/ui/xr-panel.ts.
+  #lab-text and #lab-journal by src/ui/xr-panel.ts, which also keeps their line breaks.
 -->
 <style>
   @font-face { font-family: 'Geologica'; src: url('../assets/fonts/Geologica-Regular.ttf'); font-weight: 400; }
   @font-face { font-family: 'Unbounded'; src: url('../assets/fonts/unbounded-bold-latin.ttf'); font-weight: 700; }
-  .qh-lab-panel { width: 88; flex-direction: column; gap: 1.4; padding-top: 2.8; padding-right: 2.8; padding-bottom: 2.8; padding-left: 2.8; background-color: #1c1f24; color: #f2f3f5; border-color: #7c8591; border-width: 0.1; border-radius: 3; }
+  .qh-lab-panel { width: 88; flex-direction: column; gap: 1.4; padding-top: 2.8; padding-right: 2.8; padding-bottom: 2.8; padding-left: 2.8; background-color: #1c1f24; color: #f2f3f5; border-color: #7c8591; border-width: 0.1; border-radius: 3; render-order: 1100; }
   .qh-lab-title { font-family: 'Unbounded'; font-weight: 700; font-size: 3.4; line-height: 1.2; color: #f2f3f5; }
-  .qh-lab-columns { flex-direction: row; gap: 2.4; }
-  .qh-lab-body { width: 40; font-family: 'Geologica'; font-weight: 400; font-size: 2.9; line-height: 1.4; color: #d3d7dd; white-space: pre-line; }
+  .qh-lab-columns { flex-direction: row; gap: 2.4; align-items: flex-start; }
+  .qh-lab-body { width: 40; font-family: 'Geologica'; font-weight: 400; font-size: 2.9; line-height: 1.4; color: #d3d7dd; }
   .qh-lab-close { height: 8; width: 82.4; min-width: 0; padding-top: 0; padding-right: 0; padding-bottom: 0; padding-left: 0; justify-content: center; align-items: center; }
   .qh-lab-action { background-color: #2b3037; border-color: #7c8591; border-width: 0.06; border-radius: 1.2; cursor: pointer; }
   .qh-lab-action:hover { background-color: #3a414a; }

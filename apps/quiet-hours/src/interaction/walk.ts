@@ -2,8 +2,12 @@ import { COLLIDERS } from '../environment/room-layout.js';
 import { pointBoxDistance } from '../simulation/spatial.js';
 import type { Vec3 } from '../simulation/types.js';
 
-/** Desktop walking pace. Meta's comfort ceiling for smooth locomotion without a vignette is 1.4 m/s. */
-export const DESKTOP_WALK_SPEED = 1.2;
+/** Walking pace, on the page and by the thumbstick. Meta's comfort ceiling for smooth locomotion without a vignette is 1.4 m/s. */
+export const WALK_SPEED = 1.2;
+/** A thumbstick pushed less than this is drift, not a step. */
+export const STICK_DEAD_ZONE = 0.2;
+/** No walking step is longer than this, whatever the frame: one that arrived late (a hidden tab, a slow machine) is not a leap. */
+const MAX_STEP_SECONDS = 0.25;
 /** The visitor's body as a circle on the floor; the entrance start lies 0.18 m from the door wall. */
 export const HUMAN_BODY_RADIUS = 0.17;
 /** The body is tested at this height: below the top of every piece of furniture. */
@@ -24,7 +28,7 @@ export function humanFits(point: FloorPoint): boolean {
 }
 
 /**
- * One step of desktop walking in layout metres, decided by the room's own
+ * One step of walking in layout metres, decided by the room's own
  * geometry (walls and furniture of the layout). Each axis moves on its own, so
  * the body slides along what it cannot pass instead of stopping dead. A point
  * that is already tighter than the body (a viewpoint placed close to
@@ -39,6 +43,19 @@ export function walkStep(from: FloorPoint, dx: number, dz: number): FloorPoint {
   let point = from;
   for (let index = 0; index < count; index += 1) point = singleStep(point, dx / count, dz / count);
   return point;
+}
+
+/**
+ * The walking step a thumbstick asks for in one frame: how far forward and
+ * to the side it points (a unit vector; a stick pushed up reads negative and
+ * is forward) and the step's length in metres, or null for drift. The travel
+ * past the dead zone is the pace.
+ */
+export function stickWalk(stick: { x: number; y: number }, delta: number): { forward: number; side: number; distance: number } | null {
+  const pushed = Math.hypot(stick.x, stick.y);
+  if (pushed < STICK_DEAD_ZONE) return null;
+  const pace = Math.min((pushed - STICK_DEAD_ZONE) / (1 - STICK_DEAD_ZONE), 1);
+  return { forward: -stick.y / pushed, side: stick.x / pushed, distance: Math.min(delta, MAX_STEP_SECONDS) * WALK_SPEED * pace };
 }
 
 function singleStep(from: FloorPoint, dx: number, dz: number): FloorPoint {

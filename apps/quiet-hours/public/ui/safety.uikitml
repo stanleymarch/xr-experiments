@@ -5,19 +5,23 @@
   above the wardrobe where every seat can see it): text of about 1 degree, buttons of about
   2.5 degrees, 12 mm and more between targets, a border above 3:1 against the panel, lighter on
   hover. Sizes are centimetres at entity scale 1; the scene scales the panel by 0.9. The panel
-  faces +Z.
+  faces +Z. render-order on the root is inherited by every surface and every text in the panel,
+  so the panel draws after the room's depth-independent safety veil (render order 1000) however
+  late a font's glyph meshes are created; a one-time pass over the loaded objects missed those.
   The actions are plain buttons, not the kit's Button: that component is never narrower than
   80 cm, which cannot fit three across a 64 cm panel.
   Literal text is ASCII only: the production preflight checks literal glyphs against the bundled
   atlas and cannot inspect a custom TTF. RU/EN labels, status, notices, veil and LAB text are
-  written at runtime into these Geologica elements by src/ui/xr-panel.ts.
+  written at runtime into these Geologica elements by src/ui/xr-panel.ts, which also keeps their
+  line breaks by setting white-space on the text component: the component under an element does
+  not inherit it, so a declaration here would draw nothing.
 -->
 <style>
   @font-face { font-family: 'Geologica'; src: url('../assets/fonts/Geologica-Regular.ttf'); font-weight: 400; }
   @font-face { font-family: 'Unbounded'; src: url('../assets/fonts/unbounded-bold-latin.ttf'); font-weight: 700; }
-  .qh-safety-panel { width: 64; flex-direction: column; gap: 1.4; padding-top: 2.8; padding-right: 2.8; padding-bottom: 2.8; padding-left: 2.8; background-color: #1c1f24; color: #f2f3f5; border-color: #7c8591; border-width: 0.1; border-radius: 3; }
+  .qh-safety-panel { width: 64; flex-direction: column; gap: 1.4; padding-top: 2.8; padding-right: 2.8; padding-bottom: 2.8; padding-left: 2.8; background-color: #1c1f24; color: #f2f3f5; border-color: #7c8591; border-width: 0.1; border-radius: 3; render-order: 1100; }
   .qh-safety-title { font-family: 'Unbounded'; font-weight: 700; font-size: 4.2; line-height: 1.15; color: #f2f3f5; }
-  .qh-safety-status { font-family: 'Geologica'; font-weight: 400; font-size: 3.2; line-height: 1.35; color: #d3d7dd; white-space: pre-line; }
+  .qh-safety-status { font-family: 'Geologica'; font-weight: 400; font-size: 3.2; line-height: 1.35; color: #d3d7dd; }
   .qh-safety-row { flex-direction: row; gap: 1.4; }
   .qh-safety-action { width: 18.5; height: 8; padding-top: 0; padding-right: 0; padding-bottom: 0; padding-left: 0; justify-content: center; align-items: center; background-color: #2b3037; border-color: #7c8591; border-width: 0.06; border-radius: 1.2; cursor: pointer; }
   .qh-safety-action:hover { background-color: #3a414a; }
@@ -29,7 +33,7 @@
   .qh-safety-primary:hover { background-color: #f7d69e; }
   .qh-safety-primary:active { background-color: #e7b979; }
   .qh-safety-label { font-family: 'Geologica'; font-weight: 500; font-size: 3.2; line-height: 1.15; width: 100%; text-align: center; }
-  .qh-safety-note { font-family: 'Geologica'; font-weight: 400; font-size: 3; line-height: 1.4; color: #d3d7dd; white-space: pre-line; }
+  .qh-safety-note { font-family: 'Geologica'; font-weight: 400; font-size: 3; line-height: 1.4; color: #d3d7dd; }
 </style>
 <Panel id="qh-safety" class="qh-safety-panel">
   <span class="qh-safety-title">QUIET//HOURS</span>

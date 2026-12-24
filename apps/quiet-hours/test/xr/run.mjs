@@ -135,6 +135,44 @@ const shot = call('browser', 'screenshot', '--output-file', resolve(artifacts, '
 check('in-XR screenshot', shot.ok === true, shot.data?.screenshotPath);
 const device = call('xr', 'get-device-state');
 check('device state readable', device.ok === true, JSON.stringify(device.data?.result?.headset));
+// 4. the world-space panels' text as drawn: every surface and glyph mesh after the room's safety
+//    veil (render order 1100), a glyph group for each font, every character in its font, line
+//    breaks kept. A font's glyph meshes are created when the font arrives, long after the panels
+//    load, so the step is read again until both fonts have theirs.
+{
+  let drawn = { error: 'not read' };
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    drawn = runStep('panel-text.mjs');
+    const ready = Object.values(drawn.panels ?? {}).every((panel) => panel.families.length > 0 && panel.glyphGroups.length >= panel.families.length && panel.glyphGroups.every((group) => group.count > 0) && panel.texts.every((text) => text.loaded));
+    if (drawn.error !== undefined || ready) break;
+    await sleep(3000);
+  }
+  const panels = Object.values(drawn.panels ?? {});
+  const surfaces = panels.flatMap((panel) => panel.surfaces ?? []);
+  check(
+    'XR world panels draw every surface and text after the safety veil',
+    drawn.error === undefined && surfaces.length > 0 && surfaces.every((order) => order === 1100),
+    { surfaces, error: drawn.error },
+  );
+  const safety = drawn.panels?.['safety-panel'] ?? {};
+  check(
+    'XR world panel has drawn glyphs for each of its fonts',
+    drawn.error === undefined && safety.families?.length === 2 && safety.glyphGroups?.length === 2 && safety.glyphGroups.every((group) => group.visible && group.count > 0),
+    { families: safety.families, glyphGroups: safety.glyphGroups, error: drawn.error },
+  );
+  const texts = panels.flatMap((panel) => panel.texts ?? []);
+  check(
+    'XR world panel text has every character in its font',
+    texts.length > 0 && texts.every((text) => text.loaded && text.missing === 0),
+    { missing: texts.filter((text) => text.missing > 0), unloaded: texts.filter((text) => !text.loaded).length, error: drawn.error },
+  );
+  const broken = texts.filter((text) => text.multiline);
+  check(
+    'XR world panel text keeps its line breaks',
+    broken.length > 0 && broken.every((text) => text.whiteSpace === 'pre-line'),
+    { broken, error: drawn.error },
+  );
+}
 
 // 4a. hand climbing of the bunk ladder: the right controller squeezes a rung
 //     and pulls. The step drives the emulated device itself and leaves the
@@ -370,6 +408,43 @@ await sleep(600);
   await sleep(1500);
   const muted = signals();
   check('XR mute on the world panel engages mute', muted.muted === true, { status: muted.status });
+}
+
+// Locomotion by the sticks, as a person on the floor uses them between anchors: the right stick
+// snap-turns once by the configured angle, the left one walks the visitor toward where they look,
+// a step at a time against the room's own geometry, and stops when released. The stick is a
+// device command issued between readings; the page runs its own loop meanwhile.
+{
+  const stick = (device, index, value) => xr('set-gamepad-state', { device, axes: [{ index, value }] });
+  const before = runStep('stick-walk.mjs');
+  stick('controller-right', 0, 1);
+  await sleep(1500);
+  const turned = runStep('stick-walk.mjs');
+  stick('controller-right', 0, 0);
+  await sleep(600);
+  // Eyes over the origin at the entrance, looking down the aisle toward the window. Device
+  // poses are set in the origin's frame, which the snap turns rotate, and a look-at aims from
+  // wherever earlier steps left the emulated headset: the headset is placed over the origin
+  // with the yaw, read in that frame, that faces the window. The walk is decided from where
+  // the eyes stand and goes where they look.
+  xr('set-transform', { device: 'headset', position: { x: 0, y: 1.6, z: 0 }, orientation: { pitch: 0, yaw: turned.windowYawDeg, roll: 0 } });
+  await sleep(800);
+  const facing = runStep('stick-walk.mjs');
+  stick('controller-left', 1, -1);
+  await sleep(3500);
+  const walked = runStep('stick-walk.mjs');
+  stick('controller-left', 1, 0);
+  await sleep(600);
+  const settled = runStep('stick-walk.mjs');
+  const turn = Math.abs(((turned.yawDeg - before.yawDeg + 540) % 360) - 180);
+  const along = (walked.layout[0] - facing.layout[0]) * facing.forward[0] + (walked.layout[2] - facing.layout[2]) * facing.forward[1];
+  const crept = Math.hypot(settled.layout[0] - walked.layout[0], settled.layout[2] - walked.layout[2]);
+  check('XR the right stick snap-turns by the configured angle', before.error === undefined && Math.abs(turn - 45) <= 2, { from: before.yawDeg, to: turned.yawDeg, error: before.error ?? turned.error });
+  check(
+    'XR the left stick walks the visitor toward where they look and stops when released',
+    facing.error === undefined && facing.forward[1] > 0.9 && along >= 0.5 && crept <= 0.05 && walked.layout[1] < 0.05,
+    { from: facing.layout, to: walked.layout, metres: +along.toFixed(3), crept: +crept.toFixed(3), error: walked.error ?? facing.error ?? settled.error },
+  );
 }
 
 // Deliberate teleport onto a named anchor (aim at the marker centre). It comes last: in this

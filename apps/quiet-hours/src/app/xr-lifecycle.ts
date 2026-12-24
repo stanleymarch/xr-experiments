@@ -1,5 +1,5 @@
 import { DoubleSide, Mesh, MeshBasicMaterial, RingGeometry, VisibilityState } from '@iwsdk/core';
-import type { Entity, UIKitMLAsset, World } from '@iwsdk/core';
+import type { Entity, World } from '@iwsdk/core';
 import { createInteractionController } from '../interaction/index.js';
 import type { InteractionController, InteractionHost } from '../interaction/index.js';
 import { TELEPORT_TARGETS } from '../interaction/teleport-targets.js';
@@ -100,10 +100,9 @@ export function installXrLifecycle(
     markerEntities.push(world.createTransformEntity(marker));
     interaction.registerTeleportAnchor(target.zoneId, marker);
   }
-  // Render the safety surfaces after the room's depth-independent safety veil.
-  for (const id of ['safety-panel', 'lab-panel']) {
-    world.requireSceneObject<UIKitMLAsset>(id).traverse((object) => { object.renderOrder = 1100; });
-  }
+  // The panels draw after the room's depth-independent safety veil (render order 1000) through the
+  // render-order their markup declares on the root: inherited, it reaches the glyph meshes a font
+  // creates long after this point, which a one-time traverse over the loaded objects missed.
   const ui = createXrSafetyPanel(world, bridge);
   const unsubscribe = world.visibilityState.subscribe((visibility) => {
     controller.setXrActive(visibility !== VisibilityState.NonImmersive);

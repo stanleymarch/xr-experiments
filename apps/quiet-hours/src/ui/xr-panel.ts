@@ -1,5 +1,5 @@
-import { Vector3 } from '@iwsdk/core';
-import type { UIKit, UIKitMLAsset, World } from '@iwsdk/core';
+import { UIKit, Vector3 } from '@iwsdk/core';
+import type { UIKitMLAsset, World } from '@iwsdk/core';
 import type { AppBridge, AppSnapshot } from '../runtime/contracts.js';
 import type { UiBinding } from './binding.js';
 import { noticeText, translate } from './i18n/index.js';
@@ -53,6 +53,15 @@ export function createXrSafetyPanel(world: World, bridge: AppBridge): UiBinding 
   const veil = safety.requireElementById<UIKit.Text>('veil-text');
   const labText = lab.requireElementById<UIKit.Text>('lab-text');
   const labJournal = lab.requireElementById<UIKit.Text>('lab-journal');
+  /**
+   * Each element's text is drawn by a UIKit Text component under it, and white-space is not an
+   * inherited property: pre-line declared on the element in the markup never reaches that
+   * component, so line breaks written here were collapsed into spaces. Set on the component.
+   */
+  const keepLineBreaks = (element: UIKit.Component<any>): void => {
+    element.children.find((child): child is UIKit.Text => child instanceof UIKit.Text)?.setProperties({ whiteSpace: 'pre-line' });
+  };
+  for (const element of [status, latestNotice, veil, labText, labJournal]) keepLineBreaks(element);
   /** Labels that change only with the language. */
   const labels = [
     [safety.requireElementById<UIKit.Text>('exit-label'), 'exit'],

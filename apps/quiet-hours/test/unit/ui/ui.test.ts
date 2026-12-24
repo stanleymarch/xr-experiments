@@ -1,9 +1,11 @@
 import { readFileSync } from 'node:fs';
+import { UIKit } from '@iwsdk/core';
 import { describe, expect, it } from 'vitest';
 import type { AppBridge, AppSnapshot, LabView, SessionView, WorldView } from '../../../src/runtime/contracts.js';
 import type { AgentObservation, SessionMetrics } from '../../../src/simulation/types.js';
 import { en, ru, NOTICE_CODES, noticeText, translate } from '../../../src/ui/i18n/index.js';
 import { XR_FONT_CHARSET } from '../../../src/ui/xr-charset.js';
+import { installXrFontCharset } from '../../../src/ui/xr-fonts.js';
 import { decisionSource, formatBytes, formatLab, journalLines, latestObservation, selectUiView, selectXrView, writeText } from '../../../src/ui/view-model.js';
 import type { WorldEvent } from '../../../src/simulation/types.js';
 
@@ -168,6 +170,39 @@ describe('world-space panel visibility', () => {
     const drawable = codePointsOf('Geologica-Regular.ttf');
     const missing = [...XR_FONT_CHARSET].filter((character) => character.codePointAt(0)! > 0x20 && !drawable.has(character.codePointAt(0)!));
     expect(missing).toEqual([]);
+  });
+  it('ships a baked Geologica atlas with every character of the charset, so no headset rasterises the font at run time', () => {
+    const atlas = JSON.parse(readFileSync(new URL('../../../public/assets/fonts/geologica.msdf.json', import.meta.url), 'utf8')) as { chars: { char: string }[]; common: { scaleW: number } };
+    const glyphs = new Set(atlas.chars.map((info) => info.char));
+    const missing = [...XR_FONT_CHARSET].filter((character) => !glyphs.has(character));
+    expect(missing, 'a string changed: run node tools/fonts/build-panel-fonts.mjs').toEqual([]);
+    expect(atlas.common.scaleW, 'a page large enough for the whole charset').toBeGreaterThanOrEqual(1024);
+  });
+  it('answers the panel fonts from their baked atlases without the device rasteriser, and falls back to the loader without them', async () => {
+    const original = UIKit.TTFLoader.prototype.loadAsync;
+    let asked = 0;
+    const empty = { pages: [] as string[], chars: [] as never[], info: {} as never, common: {} as never, distanceField: { fieldType: 'msdf', distanceRange: 4 }, kernings: [] };
+    UIKit.TTFLoader.prototype.loadAsync = function (this: UIKit.TTFLoader) { asked += 1; return Promise.resolve({ Fallback: { 400: empty } }); };
+    const restore = installXrFontCharset();
+    const fetchBefore = globalThis.fetch;
+    try {
+      globalThis.fetch = ((input: RequestInfo | URL) => Promise.resolve(new Response(JSON.stringify({ ...empty, marked: String(input) }), { status: 200 }))) as typeof fetch;
+      const served = await UIKit.TTFLoader.prototype.loadAsync('/xr-experiments/iwsdk/quiet-hours/assets/fonts/Geologica-Regular.ttf') as Record<string, Record<number, { marked?: string }>>;
+      expect(asked, 'the device rasteriser is not asked').toBe(0);
+      expect(served.Geologica?.[400]?.marked).toMatch(/assets\/fonts\/geologica\.msdf\.json$/u);
+      globalThis.fetch = (() => Promise.resolve(new Response('missing', { status: 404 }))) as typeof fetch;
+      const both = await UIKit.TTFLoader.prototype.loadAsync([{ url: '/x/assets/fonts/Geologica-Regular.ttf' }, { url: '/x/assets/fonts/unbounded-bold-latin.ttf' }]) as Record<string, unknown>;
+      // An atlas already fetched stays; only the font without one goes to the loader.
+      expect(asked, 'without a baked atlas the loader itself is asked, for that font').toBe(1);
+      expect(Object.keys(both).sort()).toEqual(['Fallback', 'Geologica']);
+      const other = await UIKit.TTFLoader.prototype.loadAsync('/x/assets/other.ttf') as Record<string, unknown>;
+      expect(asked, 'a font that is not a panel font goes straight to the loader').toBe(2);
+      expect(other.Fallback).toBeDefined();
+    } finally {
+      globalThis.fetch = fetchBefore;
+      restore();
+      UIKit.TTFLoader.prototype.loadAsync = original;
+    }
   });
   it('keeps literal panel text inside the bundled atlas so the production preflight stays silent', () => {
     // @iwsdk/vite-plugin-dev's UIKitML preflight flags every literal glyph outside ASCII and a
